@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install Python and dependencies
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format check
+        run: uv run ruff format --check .
+      - name: Type check (domain and application, strict)
+        run: uv run mypy
+      - name: Layer contract
+        run: uv run lint-imports
+      - name: Tests with coverage gate on domain and application
+        run: >
+          uv run pytest
+          --cov=porphyry_geomodel.domain
+          --cov=porphyry_geomodel.application
+          --cov-report=term-missing
+          --cov-fail-under=85

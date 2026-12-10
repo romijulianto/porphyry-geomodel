@@ -1,0 +1,121 @@
+[project]
+name = "porphyry-geomodel"
+version = "0.1.0"
+description = "Open, reproducible 3D geological modelling and resource estimation workflow for a synthetic porphyry Cu-Au deposit."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Romi Julianto", email = "romyjulians@gmail.com" }]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "gempy>=2026.0.3",
+    "geopandas>=1.2.1",
+    "gstools>=1.7.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyproj>=3.8.0",
+    "pyvista>=0.49.3",
+    "pyyaml>=6.0.4",
+    "scipy>=1.18.1",
+    "shapely>=2.2.0",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+pgm = "porphyry_geomodel.interfaces.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.8,<0.13"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.170.36",
+    "import-linter>=2.17",
+    "mypy>=2.4.1",
+    "pandas-stubs>=3.1.2.261202",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "D", "C4", "PT", "RUF"]
+ignore = ["D203", "D213"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Docstrings are required for the public API of domain and application only.
+"tests/**" = ["D"]
+"src/porphyry_geomodel/infrastructure/**" = ["D"]
+"src/porphyry_geomodel/interfaces/**" = ["D"]
+"src/porphyry_geomodel/__init__.py" = ["D"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/porphyry_geomodel/domain", "src/porphyry_geomodel/application"]
+plugins = []
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "gstools.*", "gempy.*", "pyvista.*", "pyproj.*", "geopandas.*", "shapely.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["slow: runs the full synthetic generator on the default config"]
+
+[tool.coverage.run]
+branch = true
+source = ["porphyry_geomodel"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "\\.\\.\\."]
+
+[tool.importlinter]
+root_package = "porphyry_geomodel"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Clean architecture layers (ADR-0002)"
+type = "layers"
+layers = [
+  "porphyry_geomodel.interfaces",
+  "porphyry_geomodel.infrastructure",
+  "porphyry_geomodel.application",
+  "porphyry_geomodel.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain depends on the standard library and numpy only"
+type = "forbidden"
+source_modules = ["porphyry_geomodel.domain"]
+forbidden_modules = [
+  "pandas", "scipy", "matplotlib", "gstools", "gempy", "pyvista", "pydantic",
+  "pydantic_settings", "typer", "yaml", "pyproj", "geopandas", "shapely",
+]
+
+[[tool.importlinter.contracts]]
+name = "Application depends on domain (and numpy) only"
+type = "forbidden"
+source_modules = ["porphyry_geomodel.application"]
+forbidden_modules = [
+  "pandas", "scipy", "matplotlib", "gstools", "gempy", "pyvista", "pydantic",
+  "pydantic_settings", "typer", "yaml", "pyproj", "geopandas", "shapely",
+  "porphyry_geomodel.infrastructure", "porphyry_geomodel.interfaces",
+]

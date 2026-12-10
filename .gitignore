@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+*.egg-info/
+
+# Generated data and outputs (repository rule: generated outputs stay out of git)
+data/processed/
+data/raw/truth/
+outputs/
+site/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
