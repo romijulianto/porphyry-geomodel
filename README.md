@@ -14,7 +14,7 @@
 > the location is fictional, and any overlap with real tenements, forest areas or communities is
 > coincidental.
 
-![3D geological model: topography, porphyry stock, dyke and drillholes coloured by copper grade](docs/figures/geology_model.png)
+![3D geological model: topography, porphyry stock, dyke and drillholes coloured by copper grade in doubling log classes, mine-grid axes, scale bar and north arrow](docs/figures/geology_model.png)
 
 **Live:** [site](https://romijulianto.github.io/porphyry-geomodel/) ·
 [interactive web map](https://romijulianto.github.io/porphyry-geomodel/map.html) ·
@@ -49,6 +49,7 @@ Because the truth is known, every step has a measurable result instead of an opi
 | Illustrative resource statement | 78 Mt at 0.25 % Cu and 0.25 g/t Au (200 kt Cu, 620 koz Au) inside an illustrative pit shell above an NSR cut-off of US$9/t, with tonnage from the measured core densities; rounded to two significant figures and two decimals. **Synthetic data, illustrative only: not JORC 2012 or KCMI 2017 compliant, no Competent Person** |
 | Targeting | Fuzzy prospectivity against the true footprint: ROC AUC 0.977 (95 % seeded bootstrap interval 0.970 to 0.984 by cells, 0.960 to 0.994 by 100 m blocks) on only 18 positive cells (1.1 ha), 0.973 without the drilling-derived contact layer, 0.983 on average over four blocked spatial cross-validation folds that hold 2 to 10 positive cells each. The geochemical layer grids the soil survey alone; rock chips are posted as points. A consistency check, not a blind test: the surface data and the truth come from the same synthetic geometry |
 | Interoperability | 6 export formats plus 4 package header profiles of the drillhole CSV, with self round-trip checks of the repository's own writers and readers (CSV, OMF, DXF, GOCAD TSurf, Surpac `.str` strings with the repository's own `.tri` table, block CSV with a JSON sidecar); dip sign and field names checked against vendor help for Leapfrog, Datamine and Micromine, Surpac unverified; no Surpac DTM is written; not tested in any mining package |
+| QGIS deliverables | `gis/qgis/` holds a QGIS 4.2.3 project (relative GeoPackage sources, A3 permit layout, one atlas page per drill target, rendered PNG and PDF) and a Processing model for permit overlap in hectares that matches the pipeline table within 0.0005 ha; built headless with a local QGIS, not a dependency of this package; a project saved by QGIS 4 may not open in QGIS 3.x (TD-025) |
 | GIS and geodesy | Project GeoPackage with 32 layers checked, 0 data-standard violations; deliverables in SRGI2013 / UTM 50S (EPSG:9490) with heights above EGM2008; mine grid fitted to control points; CRS round trip below 0.0001 mm |
 
 The one honest weakness is stated up front: the implicit model over-extends the porphyry stock

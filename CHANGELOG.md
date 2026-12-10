@@ -5,6 +5,13 @@ Keep a Changelog. All data are synthetic and the location is fictional.
 
 ## [Unreleased]
 
+### Phase 3: GIS deliverables (spec 004, AC77-AC81, ADR-0025)
+
+- **QGIS project (AC77, AC78).** `gis/qgis/` holds a QGIS 4.2.3 project built headless with PyQGIS (relative GeoPackage sources, A3 permit layout, atlas per drill target, rendered PNG and PDF), a Processing model `permit_overlap_ha.model3` run with `qgis_process` and compared with the pipeline overlap table (largest difference 0.0005 ha), and the ArcGIS Pro equivalents. A stdlib test checks the `.qgz`. No repository dependency was added.
+- **Interop (AC79).** Datamine and Micromine dip signs confirmed against vendor help and followed; the Datamine profile now writes positive-down dip; Surpac stays unverified. Export count is 6 formats plus 4 drillhole header profiles, derived from code.
+- **3D figures (AC80).** Scale bar, north arrow, mine-grid axes and Cu doubling log classes.
+- **Targeting (AC81).** Soil gridded alone, rock chips posted; AUC 0.977 with a seeded bootstrap interval (0.960 to 0.994 by block) and 18 positive cells.
+
 ### Phase 2: review remediation (spec 003, AC25-AC56)
 
 Three workstreams, integrated on `main` with ADR-0017. Every number in the documents comes from the
