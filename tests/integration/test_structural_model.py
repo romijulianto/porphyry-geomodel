@@ -99,3 +99,30 @@ def test_interop_round_trips_and_derives_footprint(settings: Settings, built) ->
     assert footprint.area_m2 > 10_000
     assert footprint.contours
     assert path.exists()
+
+
+def test_gltf_scene_has_one_file_per_layer_and_a_cu_shell(settings: Settings, built) -> None:  # type: ignore[no-untyped-def]
+    import json
+
+    from porphyry_geomodel.infrastructure.viz.gltf_export import write_gltf_scene
+
+    bundle = gc.assembler(settings).execute()
+    assert bundle.blocks is not None
+    centroids = bundle.blocks.definition.centroids()
+    x = centroids[:, 0]
+    # a smooth fake Cu field so the iso-surface exists (the estimation step is not run here)
+    bundle.blocks.extra["cu_ok"] = 0.6 * (1.0 - np.abs(x - x.mean()) / (np.ptp(x) / 2.0))
+    out = settings.paths.outputs_dir / "gltf-test"
+    files = write_gltf_scene(bundle, out, cu_max_pct=1.0, shell_level_pct=0.3)
+    meta = json.loads((out / "scene.json").read_text(encoding="utf-8"))
+    ids = {layer["id"] for layer in meta["layers"]}
+    assert {"topography", "stock", "dyke", "drillholes", "cu_shell"} <= ids
+    for layer in meta["layers"]:
+        gltf = json.loads((out / layer["file"]).read_text(encoding="utf-8"))
+        assert gltf["asset"]["version"] == "2.0"
+        assert gltf["meshes"]
+        assert gltf["accessors"]
+    holes = json.loads((out / "gltf" / "drillholes.gltf").read_text(encoding="utf-8"))
+    assert "COLOR_0" in holes["meshes"][0]["primitives"][0]["attributes"]
+    assert sum(f.stat().st_size for f in files) < 5_000_000
+    assert meta["synthetic"] is True

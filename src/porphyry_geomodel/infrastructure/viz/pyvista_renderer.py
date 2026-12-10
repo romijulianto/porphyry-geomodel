@@ -7,6 +7,7 @@ import pyvista as pv
 
 from porphyry_geomodel.domain.interchange import InteropBundle
 from porphyry_geomodel.infrastructure.viz import scene
+from porphyry_geomodel.infrastructure.viz.gltf_export import write_gltf_scene
 from porphyry_geomodel.infrastructure.viz.web_viewer import write_viewer
 
 pv.OFF_SCREEN = True
@@ -34,6 +35,7 @@ class PyVistaRenderer:
         ]
         files = [f for f in files if f is not None]
         files.append(write_viewer(bundle, self._viewer, self._cu_max))
+        files.extend(write_gltf_scene(bundle, self._figures / "gltf-scene", self._cu_max))
         return files
 
     # -- helpers -------------------------------------------------------------------------
