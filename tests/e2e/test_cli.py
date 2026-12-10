@@ -35,6 +35,9 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     assert (tmp_path / "outputs" / "qaqc" / "duplicates.png").exists()
     assert (tmp_path / "processed" / "composites.csv").exists()
     assert "flagged batches" in result.output
+    assert (tmp_path / "outputs" / "field" / "field_mapping_template.gpkg").exists()
+    assert (tmp_path / "outputs" / "field" / "field_import_report.md").exists()
+    assert "standards:" in result.output
 
 
 def test_clean_variant_passes_strict_validation_and_defects_fail_it(tmp_path: Path) -> None:

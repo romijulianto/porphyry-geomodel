@@ -1,6 +1,7 @@
 """Phase 4a ``pgm`` sub-commands (crs, geochem, gis, standards, target, maps, field)."""
 
 import time
+from datetime import date
 from pathlib import Path
 from typing import Annotated
 
@@ -149,11 +150,53 @@ def standards_check(
         raise typer.Exit(code=1)
 
 
+field_app = typer.Typer(help="Field data collection: template, sample dataset and import.")
+
+
+@field_app.command("template")
+def field_template(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Write field_mapping_template.gpkg (value lists and constraints) and a sample dataset."""
+    s = Settings.from_yaml(config)
+    path, n_triggers = gc.build_field_template(s)
+    sample, counts = gc.write_field_sample(s)
+    typer.echo(f"field: template {path} ({n_triggers} constraint triggers)")
+    typer.echo(f"field: sample dataset {sample}: {sum(counts.values())} records {counts}")
+
+
+@field_app.command("import")
+def field_import(
+    source: Annotated[
+        Path | None, typer.Argument(help="Returned field GeoPackage (default: the sample).")
+    ] = None,
+    config: ConfigOption = DEFAULT_CONFIG,
+    real: Annotated[
+        bool, typer.Option("--real", help="Mark the loaded records as real (not synthetic).")
+    ] = False,
+) -> None:
+    """Validate a returned field GeoPackage, load valid records, report the invalid ones."""
+    s = Settings.from_yaml(config)
+    path = source or gc.sample_path(s)
+    if not path.exists():
+        typer.echo(f"field: {path} does not exist (run 'pgm field template' first)")
+        raise typer.Exit(code=2)
+    result = gc.build_import_field(s).execute(
+        path, date.today(), synthetic=not real, origin=f"field import of {path.name}"
+    )
+    typer.echo(
+        f"field: loaded {result.n_accepted} of {sum(result.total.values())} records "
+        f"into {gc.gpkg_path(s)}; rejected {len(result.rejected)} "
+        f"(see {gc.field_dir(s) / 'field_import_report.md'})"
+    )
+    for r in result.rejected[:10]:
+        typer.echo(f"  rejected {r.layer} row {r.row} {r.record_id or '(no id)'}: {r.reasons[0]}")
+
+
 def register(app: typer.Typer) -> None:
     """Attach the Phase 4a commands to the main application."""
     for command in (crs, geochem, gis, target, external, maps):
         app.command()(command)
     app.add_typer(standards_app, name="standards")
+    app.add_typer(field_app, name="field")
 
 
 def run_chain(config: Path) -> None:
@@ -163,4 +206,6 @@ def run_chain(config: Path) -> None:
     gis(config)
     target(config)
     maps(config)
+    field_template(config)
+    field_import(None, config)
     standards_check(None, config)

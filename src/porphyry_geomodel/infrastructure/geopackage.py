@@ -30,8 +30,24 @@ META_COLUMNS = [
 ]
 
 
+def _tighten(series: pd.Series) -> pd.Series:
+    """Give object columns holding only numbers (and missing values) a numeric dtype."""
+    if series.dtype != object:
+        return series
+    present = series.dropna()
+    if present.empty or any(isinstance(v, bool) for v in present):
+        return series
+    if all(isinstance(v, int) for v in present):
+        return series.astype("Int64")
+    if all(isinstance(v, int | float) for v in present):
+        return series.astype("float64")
+    return series
+
+
 def _frame(layer: LayerData) -> pd.DataFrame | gpd.GeoDataFrame:
     df = pd.DataFrame({k: list(v) for k, v in layer.columns.items()})
+    for name in df.columns:
+        df[name] = _tighten(df[name])
     if layer.geometries is None:
         return df
     geometry = shapely.from_wkt(list(layer.geometries))
@@ -60,6 +76,11 @@ class GeoPackagePublisher:
                 frame.to_file(self._path, layer=layer.name, driver="GPKG", index=False)
             else:
                 pyogrio.write_dataframe(frame, self._path, layer=layer.name, driver="GPKG")
+        self._write_contents_metadata(layers)
+        self._upsert_meta(layers)
+
+    def register_metadata(self, layers: Sequence[LayerData]) -> None:
+        """Record title, source, CRS, date, synthetic flag and license for layers already written."""
         self._write_contents_metadata(layers)
         self._upsert_meta(layers)
 

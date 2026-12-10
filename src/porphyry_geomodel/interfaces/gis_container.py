@@ -8,6 +8,7 @@ import numpy as np
 from porphyry_geomodel.application.build_permit import BuildPermit, Permit, permit_layers
 from porphyry_geomodel.application.check_standards import CheckStandards
 from porphyry_geomodel.application.crs_report import ReportCrsChain
+from porphyry_geomodel.application.import_field_data import ImportFieldData
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
 from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
 from porphyry_geomodel.domain.crs import MineGridTransform
@@ -15,6 +16,12 @@ from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.external_data import fetch_all
+from porphyry_geomodel.infrastructure.field_gpkg import (
+    FieldTemplateWriter,
+    GeoPackageFieldSource,
+    GeoPackageFieldStore,
+    write_field_dataset,
+)
 from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
 from porphyry_geomodel.infrastructure.geopackage import GeoPackagePublisher
 from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspector
@@ -23,6 +30,10 @@ from porphyry_geomodel.infrastructure.ofr_deposits import deposit_layer
 from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.infrastructure.surface_store import SurfaceCsvStore
+from porphyry_geomodel.infrastructure.synthetic.field_sample import (
+    FieldSampleConfig,
+    FieldSampleGenerator,
+)
 from porphyry_geomodel.infrastructure.synthetic.surface import SurfaceSurveyGenerator
 from porphyry_geomodel.infrastructure.targeting_io import (
     ProjectEvidenceSource,
@@ -237,3 +248,59 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
     )
     renderer = MapRenderer(conv, maps_dir(settings), m.figures_dir, m.dpi, m.small_dpi)
     return permit, renderer.render_all(data, permit), notes
+
+
+def field_dir(settings: Settings) -> Path:
+    """Folder of the field template, the sample dataset and the import reports."""
+    return settings.gis.field.field_dir or settings.paths.outputs_dir / "field"
+
+
+def template_path(settings: Settings) -> Path:
+    """The empty field mapping template (QField / QGIS)."""
+    return field_dir(settings) / "field_mapping_template.gpkg"
+
+
+def sample_path(settings: Settings) -> Path:
+    """The sample field dataset as returned from the field (with invalid records)."""
+    return field_dir(settings) / "field_survey_sample.gpkg"
+
+
+def build_field_template(settings: Settings) -> tuple[Path, int]:
+    """Write the template; returns its path and the number of constraint triggers."""
+    created = settings.gis.geodb.created
+    writer = FieldTemplateWriter(
+        CodeListRepository().load(), date.fromisoformat(created) if created else None
+    )
+    path = template_path(settings)
+    return path, writer.write(path)
+
+
+def write_field_sample(settings: Settings) -> tuple[Path, dict[str, int]]:
+    """Generate the sample dataset (valid and deliberately invalid records)."""
+    f = settings.gis.field
+    config = FieldSampleConfig(
+        f.seed,
+        date.fromisoformat(f.survey_date),
+        f.n_outcrop,
+        f.n_rockchip,
+        f.n_soil_rows,
+        f.n_soil_cols,
+    )
+    records = FieldSampleGenerator(config, build_transform(settings), build_crs_chain(settings))
+    path = sample_path(settings)
+    return path, write_field_dataset(path, records.generate())
+
+
+def build_import_field(settings: Settings) -> ImportFieldData:
+    """Import use case: validate returned field data and append it to the project GeoPackage."""
+    transform = build_transform(settings)
+    return ImportFieldData(
+        GeoPackageFieldSource(),
+        GeoPackageFieldStore(gpkg_path(settings)),
+        build_publisher(settings),
+        build_crs_chain(settings),
+        CodeListRepository().load(),
+        DirectoryReportSink(field_dir(settings)),
+        (transform.utm_e0, transform.utm_n0),
+        settings.gis.field.max_distance_m,
+    )

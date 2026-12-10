@@ -94,6 +94,19 @@ class MapsSettings(_Model):
     )
 
 
+class FieldSettings(_Model):
+    """Field mapping template, sample dataset and import limits (UC-7)."""
+
+    field_dir: Path | None = None  # default: <outputs_dir>/field
+    seed: int = 20260314
+    survey_date: str = "2026-03-14"  # ISO date of the sample survey
+    n_outcrop: int = 12
+    n_rockchip: int = 10
+    n_soil_rows: int = 4
+    n_soil_cols: int = 5
+    max_distance_m: float = 5000.0  # accepted distance of a record from the project centre
+
+
 class GisSettings(_Model):
     """Phase 4a settings; every field has a documented default."""
 
@@ -103,3 +116,4 @@ class GisSettings(_Model):
     targeting: TargetingSettings = Field(default_factory=TargetingSettings)
     permit: PermitSettings = Field(default_factory=PermitSettings)
     maps: MapsSettings = Field(default_factory=MapsSettings)
+    field: FieldSettings = Field(default_factory=FieldSettings)
