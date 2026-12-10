@@ -272,6 +272,34 @@ class MetadataRule:
         return out
 
 
+class VerticalDatumRule:
+    """Layers with a Z coordinate name their vertical datum in ``meta_layer.vertical_datum``.
+
+    A Z value without a datum is ambiguous by tens of metres here: ellipsoidal height and
+    EGM2008 height differ by the geoid undulation (about 48 m at the site).
+    """
+
+    rule = StandardRule.VERTICAL_DATUM
+
+    def check(self, ctx: CheckContext) -> list[StandardViolation]:
+        """Flag 3D layers whose metadata carries no vertical datum (EPSG code of the height CRS)."""
+        out: list[StandardViolation] = []
+        for info in ctx.layers:
+            if info.geometry_type is None or not base_geometry(info.geometry_type)[1]:
+                continue
+            value = str((ctx.metadata.get(info.name) or {}).get("vertical_datum") or "").strip()
+            if "EPSG:" not in value:
+                out.append(
+                    _v(
+                        self.rule,
+                        info.name,
+                        "3D layer without a vertical datum (meta_layer.vertical_datum "
+                        "must name the height CRS by EPSG code)",
+                    )
+                )
+        return out
+
+
 DEFAULT_RULES: tuple[StandardRuleCheck, ...] = (
     NamingRule(),
     ThemeRule(),
@@ -282,6 +310,7 @@ DEFAULT_RULES: tuple[StandardRuleCheck, ...] = (
     PrimaryKeyRule(),
     CrsRule(),
     MetadataRule(),
+    VerticalDatumRule(),
 )
 
 

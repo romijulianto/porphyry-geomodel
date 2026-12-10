@@ -102,6 +102,18 @@ def test_rule_geometry_suffix_family_and_z_and_table() -> None:
     assert StandardRule.GEOMETRY in rules(run(LayerInfo("dh_x_pt", None, None, ())))
 
 
+def test_rule_vertical_datum_is_required_for_z_layers_only() -> None:
+    z_layer = LayerInfo("dh_trace_ln3d", "LineString Z", 32750, ())
+    assert StandardRule.VERTICAL_DATUM in rules(run(z_layer))
+    assert StandardRule.VERTICAL_DATUM in rules(run(z_layer, {"vertical_datum": "  "}))
+    assert StandardRule.VERTICAL_DATUM in rules(run(z_layer, {"vertical_datum": "metres"}))
+    assert StandardRule.VERTICAL_DATUM not in rules(
+        run(z_layer, {"vertical_datum": "EGM2008 height (EPSG:3855)"})
+    )
+    flat = LayerInfo("dh_collar_pt", "Point", 32750, ())
+    assert StandardRule.VERTICAL_DATUM not in rules(run(flat))
+
+
 def test_rule_field_name() -> None:
     bad = LayerInfo("dh_collar_pt", "Point", 32750, ("hole_id", "HoleType"))
     assert StandardRule.FIELD_NAME in rules(run(bad))

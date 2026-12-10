@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from typing import Final
 
 DEFAULT_LICENSE: Final = "CC BY 4.0 (synthetic data)"
+ELEVATION_DATUM: Final = (
+    "EGM2008 height (EPSG:3855): orthometric height H above the geoid, metres; "
+    "with SRGI2013 / UTM zone 50S (EPSG:9490) an ad-hoc compound CRS. "
+    "Ellipsoidal h = H + N (N from EGM2008 through PROJ); RL = elevation + 1000 m"
+)
 SYNTHETIC_SOURCE: Final = "porphyry-geomodel synthetic generator (fictional Bukit Hijau prospect)"
 
 
@@ -29,6 +34,7 @@ class LayerData:
     source: str = SYNTHETIC_SOURCE
     license: str = DEFAULT_LICENSE
     synthetic: bool = True
+    vertical_datum: str = ""  # required for layers with a Z coordinate (STD-VDATUM)
 
     def __post_init__(self) -> None:
         """Columns and geometries must have one entry per feature."""

@@ -103,6 +103,16 @@ def test_every_spatial_layer_declares_its_epsg(gis_workspace: GisWorkspace) -> N
     assert set(srs.values()) == {9490}
 
 
+def test_three_d_layers_carry_the_vertical_datum_in_the_metadata(
+    gis_workspace: GisWorkspace,
+) -> None:
+    meta = pyogrio.read_dataframe(gis_workspace.gpkg, layer="meta_layer").set_index("layer_name")
+    for name in ("dh_trace_ln3d", "dh_composite_pt3d"):
+        text = str(meta.loc[name, "vertical_datum"])
+        assert "EPSG:3855" in text
+        assert "orthometric" in text
+
+
 def test_meta_layer_has_the_required_metadata(gis_workspace: GisWorkspace) -> None:
     meta = pyogrio.read_dataframe(gis_workspace.gpkg, layer="meta_layer").set_index("layer_name")
     assert set(EXPECTED) <= set(meta.index)

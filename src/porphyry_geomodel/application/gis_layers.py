@@ -6,6 +6,7 @@ import numpy as np
 
 from porphyry_geomodel.application.crs_report import CrsReport
 from porphyry_geomodel.application.gis_model import (
+    ELEVATION_DATUM,
     LayerData,
     wkt_linestring_z,
     wkt_point,
@@ -70,6 +71,7 @@ def drillhole_layers(
         geometry_type="LineString Z",
         epsg=utm_epsg,
         title="Desurveyed drillhole traces (minimum curvature, Z = elevation)",
+        vertical_datum=ELEVATION_DATUM,
         columns={
             "hole_id": [h.collar.hole_id for h in holes],
             "max_depth_m": [h.collar.max_depth for h in holes],
@@ -85,6 +87,7 @@ def drillhole_layers(
         geometry_type="Point Z",
         epsg=utm_epsg,
         title="Composites at interval midpoints (Z = elevation)",
+        vertical_datum=ELEVATION_DATUM,
         columns={
             "hole_id": [c.hole_id for c in located],
             "from_m": [c.from_m for c in located],

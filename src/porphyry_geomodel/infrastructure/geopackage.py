@@ -27,6 +27,7 @@ META_COLUMNS = [
     "license",
     "geometry_type",
     "n_features",
+    "vertical_datum",
 ]
 
 
@@ -113,9 +114,12 @@ class GeoPackagePublisher:
                 "license": [layer.license for layer in layers],
                 "geometry_type": [layer.geometry_type or "None" for layer in layers],
                 "n_features": [layer.n_features for layer in layers],
+                "vertical_datum": [layer.vertical_datum for layer in layers],
             }
         )
         old = self._existing_meta()
+        if "vertical_datum" not in old.columns:
+            old["vertical_datum"] = ""
         old = old[~old["layer_name"].isin(rows["layer_name"])]
         merged = pd.concat([old, rows], ignore_index=True) if len(old) else rows
         merged = merged.sort_values("layer_name").reset_index(drop=True)

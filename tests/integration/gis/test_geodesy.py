@@ -30,7 +30,8 @@ def test_srgi2013_epsg_codes_come_from_the_database(report: GeodesyReport) -> No
     assert d.projected.epsg == 9490
     assert d.projected.name == "SRGI2013 / UTM zone 50S"
     assert d.reference_epoch == 2012.0
-    assert d.compound is not None and "INAGeoid2020" in d.compound.name
+    assert d.compound is not None
+    assert "INAGeoid2020" in d.compound.name
 
 
 def test_wgs84_differs_from_srgi2013_by_about_eighteen_centimetres(report: GeodesyReport) -> None:

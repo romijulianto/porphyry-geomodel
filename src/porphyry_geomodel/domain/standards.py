@@ -34,6 +34,7 @@ class StandardRule(StrEnum):
     CRS_ALLOWED = "STD-CRS-ALLOWED"
     METADATA = "STD-META"
     PRIMARY_KEY = "STD-PK"
+    VERTICAL_DATUM = "STD-VDATUM"
 
 
 @dataclass(frozen=True)

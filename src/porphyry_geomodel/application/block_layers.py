@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from porphyry_geomodel.application.gis_model import (
+    ELEVATION_DATUM,
     LayerData,
     wkt_point,
     wkt_polygon,
@@ -128,6 +129,7 @@ class BuildBlockLayers:
             name="bm_block_pt3d",
             geometry_type="Point Z",
             epsg=self.utm_epsg,
+            vertical_datum=ELEVATION_DATUM,
             title=(
                 f"Estimated block centroids, classified and Cu >= {self.params.min_cu_pct:g} % "
                 f"(every {s} block, Z = elevation)"
