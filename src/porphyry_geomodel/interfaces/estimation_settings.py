@@ -7,7 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from porphyry_geomodel.application.estimation_models import (
     ContactParams,
     EdaParams,
+    HaloParams,
     KnaParams,
+    OrientationParams,
     ResourceParams,
     SearchRule,
     ValidationParams,
@@ -207,10 +209,35 @@ class KnaSettings(_Model):
     variance_tolerance: float = 0.01
 
 
+class HaloSettings(_Model):
+    """Proximal-halo sub-domain (``HaloParams``, spec 004 AC70)."""
+
+    enabled: bool = True
+    fraction: float = 0.25  # of the drop from the first bin to the distal mean
+    bin_m: float = 10.0
+    max_m: float = 300.0
+    min_count: int = 20
+    distance_m: float | None = None  # states the distance instead of reading it from the profile
+
+
+class OrientationSettings(_Model):
+    """Fan against geological orientation (``OrientationParams``, spec 004 AC71)."""
+
+    enabled: bool = True
+    domains: tuple[str, ...] = OrientationParams().domains
+    rmse_tolerance: float = 0.01
+    weak_contrast: float = 0.10
+
+
 class ContactSettings(_Model):
-    """Contact analysis between two domains (``ContactParams``)."""
+    """Contact analysis between two domains (``ContactParams``).
+
+    With the proximal halo split off, ``pair`` is analysed against the proximal halo and
+    ``halo_pair`` (proximal / distal) is analysed as well.
+    """
 
     pair: tuple[str, str] = ("POR_HYP", "HALO_HYP")
+    halo_pair: tuple[str, str] = ("HALO_PROX", "HALO_HYP")
     bin_m: float = 8.0
     max_m: float = 80.0
     jump_ratio: float = 0.5
@@ -226,6 +253,8 @@ class EstimationSettings(_Model):
     search: SearchSettings = Field(default_factory=SearchSettings)
     kna: KnaSettings = Field(default_factory=KnaSettings)
     contact: ContactSettings = Field(default_factory=ContactSettings)
+    halo: HaloSettings = Field(default_factory=HaloSettings)
+    orientation: OrientationSettings = Field(default_factory=OrientationSettings)
     validation: ValidationSettings = Field(default_factory=ValidationSettings)
     resource: ResourceSettings = Field(default_factory=ResourceSettings)
     docs_dir: str | None = None  # curated figures are copied here (for example docs/figures)
@@ -259,7 +288,22 @@ class EstimationSettings(_Model):
 
     def contact_params(self) -> ContactParams:
         """Contact analysis parameters."""
-        return ContactParams(**self.contact.model_dump())
+        return ContactParams(**self.contact.model_dump(exclude={"halo_pair"}))
+
+    def halo_params(self) -> HaloParams:
+        """Proximal-halo parameters."""
+        return HaloParams(**self.halo.model_dump())
+
+    def orientation_params(self) -> OrientationParams:
+        """Orientation test parameters (the geological azimuth is the variography's)."""
+        o = self.orientation
+        return OrientationParams(
+            enabled=o.enabled,
+            domains=o.domains,
+            geological=(self.variography.azimuth_deg, 0.0, 0.0),
+            rmse_tolerance=o.rmse_tolerance,
+            weak_contrast=o.weak_contrast,
+        )
 
     def validation_params(self) -> ValidationParams:
         """Validation parameters."""

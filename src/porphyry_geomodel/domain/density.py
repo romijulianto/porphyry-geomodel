@@ -13,7 +13,11 @@ import numpy as np
 
 from porphyry_geomodel.domain.core_records import DensityMeasurement
 from porphyry_geomodel.domain.drillhole import LithologyInterval
-from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, estimation_domain
+from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, HALO_PROX, estimation_domain
+
+#: Density is a property of the rock: the proximal halo is a grade sub-domain of the halo and
+#: takes the halo's density, so it has no row of its own.
+DENSITY_DOMAINS = tuple(d for d in ALL_DOMAINS if d != HALO_PROX)
 
 
 @dataclass(frozen=True)
@@ -53,7 +57,7 @@ def density_samples_by_domain(
 def summarise_densities(
     samples: Sequence[tuple[str, float]],
     min_count: int,
-    domains: Sequence[str] = ALL_DOMAINS,
+    domains: Sequence[str] = DENSITY_DOMAINS,
 ) -> tuple[DomainDensity, ...]:
     """Count, mean and standard deviation per domain; the mean is used from ``min_count`` on."""
     if min_count < 2:

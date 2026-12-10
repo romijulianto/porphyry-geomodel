@@ -20,6 +20,7 @@ GRAMS_PER_OZ = 31.1034768
 #: estimation domain -> metallurgical domain
 MET_DOMAIN = {
     "POR_HYP": "hypogene",
+    "HALO_PROX": "hypogene",
     "HALO_HYP": "hypogene",
     "SUPERGENE": "supergene",
     "OXIDE": "oxide",

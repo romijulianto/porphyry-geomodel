@@ -39,6 +39,7 @@ FIGURES = (
     ("est_variogram_POR_HYP_cu.png", "Directional variograms and fitted model, stock Cu"),
     ("est_kna.png", "Kriging neighbourhood analysis: parent block size and search"),
     ("est_contact_profile.png", "Grade against distance to the stock contact"),
+    ("est_halo_profile.png", "Halo grade against distance to the stock: proximal halo"),
     ("est_swath_all_cu.png", "Swath plot: kriged, nearest-neighbour and composite Cu"),
     ("est_truth_scatter.png", "Estimated against true Cu at block centres"),
     ("est_visual_check_section.png", "Visual check: composites over kriged blocks"),

@@ -1,13 +1,16 @@
 """Parameter objects and result objects of the estimation use cases."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from numpy.typing import NDArray
 
+from porphyry_geomodel.domain.block_model import BlockModelDefinition
+from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.contact import BoundaryChoice, ContactProfile
 from porphyry_geomodel.domain.declustering import DeclusterResult
 from porphyry_geomodel.domain.estimate_validation import ErrorMetrics, SwathProfile
+from porphyry_geomodel.domain.halo import DistanceProfile, HaloDistance, Trend
 from porphyry_geomodel.domain.metallurgy import SpeciesRecovery
 from porphyry_geomodel.domain.pit import PitEconomics
 from porphyry_geomodel.domain.resource import (
@@ -92,6 +95,8 @@ class VariographyParams:
     samples_per_composite: float = 2.0
     thin_domain_m: float = 60.0
     unfold_thin: bool = True
+    #: shells around the stock: thin in the holes but never a flat sheet, so never unfolded
+    shells: tuple[str, ...] = ("HALO_PROX",)
     max_points: int = 6000
     min_pairs: int = 30
     min_composites: int = 150
@@ -200,7 +205,7 @@ class KnaParams:
         (6, 6, 3),
         (8, 8, 4),
     )
-    domains: tuple[str, ...] = ("POR_HYP", "HALO_HYP")
+    domains: tuple[str, ...] = ("POR_HYP", "HALO_PROX", "HALO_HYP")
     element: str = "cu"
     n_test: int = 500
     informed_m: float = 30.0
@@ -284,6 +289,61 @@ class ContactResult:
         other = b if domain == a else a
         d = self.distance[other]
         return other, np.isfinite(d) & (np.abs(d) <= self.choice.distance_m)
+
+
+@dataclass(frozen=True)
+class HaloParams:
+    """Proximal-halo sub-domain (spec 004 AC70, ``domain.halo``).
+
+    The distance is chosen from the profile of halo Cu against the 3D distance to the modelled
+    stock (bins of ``bin_m`` to ``max_m``; ``fraction`` of the drop to the distal mean), unless
+    ``distance_m`` states it.
+    """
+
+    enabled: bool = True
+    fraction: float = 0.25
+    bin_m: float = 10.0
+    max_m: float = 300.0
+    min_count: int = 20
+    distance_m: float | None = None
+    element: str = "cu"
+
+
+@dataclass(frozen=True)
+class HaloResult:
+    """The proximal-halo distance, the evidence and the split of blocks and composites."""
+
+    params: HaloParams
+    distance_m: float  # 0: the halo is not split
+    reason: str
+    choice: HaloDistance | None
+    profile: DistanceProfile
+    definition: BlockModelDefinition
+    block_distance: Array  # 3D distance of each block to the nearest stock block (m)
+    proximal: NDArray[np.bool_]  # blocks within ``distance_m`` of the stock
+    trends: tuple[tuple[str, Trend], ...]
+    split_profiles: tuple[tuple[str, DistanceProfile], ...] = ()
+
+    def distance_at(self, xyz: Array) -> Array:
+        """Distance to the stock of the block holding each point (``nan`` outside the grid)."""
+        idx = self.definition.indices_of(xyz)
+        return np.where(idx >= 0, self.block_distance[np.maximum(idx, 0)], np.nan)
+
+    def proximal_at(self, xyz: Array) -> NDArray[np.bool_]:
+        """Whether each point lies in the proximal halo (by the block that holds it)."""
+        if self.distance_m <= 0:
+            return np.zeros(len(xyz), dtype=bool)
+        d = self.distance_at(xyz)
+        return np.isfinite(d) & (d <= self.distance_m)
+
+    def apply(self, blocks: BlockModel) -> BlockModel:
+        """The block model with ``stock_dist_m`` and the ``halo_prox`` flag."""
+        extra = {
+            **blocks.extra,
+            "stock_dist_m": self.block_distance,
+            "halo_prox": self.proximal.astype(float),
+        }
+        return replace(blocks, extra=extra)
 
 
 @dataclass(frozen=True)
@@ -451,6 +511,60 @@ class Fan:
     angles_deg: Array
     score: Array
     chosen_deg: float
+
+
+@dataclass(frozen=True)
+class OrientationParams:
+    """Fan against geological orientation, by leave-one-hole-out cross-validation (AC71).
+
+    The fan orientation is kept only if its cross-validation RMSE is at least
+    ``rmse_tolerance`` (relative) below that of the geological orientation; a tie goes to the
+    geology, the prior. A fan whose score varies by less than ``weak_contrast`` of its largest
+    value has no clear minimum: its angle is undetermined.
+    """
+
+    enabled: bool = True
+    domains: tuple[str, ...] = ("POR_HYP", "HALO_PROX", "HALO_HYP", "SUPERGENE")
+    element: str = "cu"
+    geological: tuple[float, float, float] = (315.0, 0.0, 0.0)
+    rmse_tolerance: float = 0.01
+    weak_contrast: float = 0.10
+
+
+@dataclass(frozen=True)
+class OrientationCandidate:
+    """Leave-one-hole-out cross-validation of one orientation."""
+
+    label: str  # "fan" or "geological"
+    orientation: tuple[float, float, float]
+    n: int
+    mean_error: float
+    rmse: float
+    slope: float
+    ranges: tuple[float, float, float]
+    passed: bool  # the variogram fit passed its acceptance criteria
+
+
+@dataclass(frozen=True)
+class OrientationRow:
+    """The comparison for one domain and the choice."""
+
+    domain: str
+    element: str
+    fan: OrientationCandidate | None  # None: the fit already uses the geological orientation
+    geological: OrientationCandidate | None
+    chosen: str
+    reason: str
+    contrasts: tuple[tuple[str, float, float], ...] = ()  # (fan plane, angle, contrast)
+    weak: tuple[str, ...] = ()  # fan planes without a clear minimum
+
+
+@dataclass(frozen=True)
+class OrientationResult:
+    """Every domain compared."""
+
+    rows: tuple[OrientationRow, ...]
+    params: OrientationParams
 
 
 @dataclass(frozen=True)

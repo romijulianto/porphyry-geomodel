@@ -146,9 +146,9 @@ class ReportResources:
         d = blocks.definition
         cu = blocks.extra["cu_ok"]
         au = blocks.extra["au_ok"]
-        dom_idx = np.nan_to_num(
-            blocks.extra["est_domain"], nan=ALL_DOMAINS.index(WASTE)
-        ).astype(np.int64)
+        dom_idx = np.nan_to_num(blocks.extra["est_domain"], nan=ALL_DOMAINS.index(WASTE)).astype(
+            np.int64
+        )
         reportable = estimated & (klass >= 1)
         met, rec_cu, rec_au, metallurgy = self._metallurgy(blocks, dom_idx, reportable, tonnes)
         nsr = nsr_from_recovery(cu, au, rec_cu, rec_au, econ)

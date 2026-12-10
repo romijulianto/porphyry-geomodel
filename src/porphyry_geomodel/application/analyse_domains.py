@@ -7,6 +7,7 @@ The top-cut of each domain and element is chosen from its log-probability plot, 
 and cutting curve (``domain.top_cut``, AC25), not from a fixed percentile.
 """
 
+from collections.abc import Callable
 from dataclasses import replace
 
 import numpy as np
@@ -24,6 +25,7 @@ from porphyry_geomodel.domain.composite import Composite
 from porphyry_geomodel.domain.declustering import DeclusterResult, decluster
 from porphyry_geomodel.domain.estimation_domains import (
     ESTIMATION_DOMAINS,
+    HALO_PROX,
     WASTE,
     composite_estimation_domain,
 )
@@ -49,14 +51,27 @@ class AnalyseDomains:
         self._params = params or EdaParams()
         self._writer = writer
 
-    def execute(self) -> EdaResult:
-        """Return the samples and statistics of every estimation domain with composites."""
+    def execute(
+        self, proximal: Callable[[NDArray[np.float64]], NDArray[np.bool_]] | None = None
+    ) -> EdaResult:
+        """Return the samples and statistics of every estimation domain with composites.
+
+        ``proximal`` tells which positions lie in the proximal halo (``DefineProximalHalo``):
+        their halo composites form ``HALO_PROX`` (spec 004 AC70).
+        """
         p = self._params
         composites = [
             replace(c, domain=composite_estimation_domain(c.domain))
             for c in self._loader.load()
             if c.cu_pct is not None and c.au_ppm is not None
         ]
+        if proximal is not None:
+            halo = [i for i, c in enumerate(composites) if c.domain == "HALO_HYP"]
+            if halo:
+                xyz = np.array([[composites[i].x, composites[i].y, composites[i].z] for i in halo])
+                for i, near in zip(halo, proximal(xyz), strict=True):
+                    if near:
+                        composites[i] = replace(composites[i], domain=HALO_PROX)
         min_length = p.min_length_fraction * p.composite_length_m
         samples: dict[str, DomainSamples] = {}
         domains: dict[str, DomainEda] = {}

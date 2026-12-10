@@ -6,7 +6,14 @@ from pathlib import Path
 
 import numpy as np
 
-from porphyry_geomodel.application.estimation_models import ContactResult, KnaResult, KnaRow
+from porphyry_geomodel.application.estimation_models import (
+    ContactResult,
+    HaloResult,
+    KnaResult,
+    KnaRow,
+    OrientationCandidate,
+    OrientationResult,
+)
 from porphyry_geomodel.infrastructure.estimation.charts import (
     BLUE,
     GREY,
@@ -162,17 +169,20 @@ def _row(r: KnaRow) -> str:
 
 
 class FileContactWriter:
-    """``contact_profile.csv``, ``contact_report.md`` and ``contact_profile.png``."""
+    """``<stem>_profile.csv``, ``<stem>_report.md`` and ``<stem>_profile.png``."""
 
-    def __init__(self, directory: Path) -> None:
-        """Write below ``directory`` (``outputs/estimation``)."""
+    def __init__(self, directory: Path, stem: str = "contact") -> None:
+        """Write below ``directory`` (``outputs/estimation``); ``stem`` names the files."""
         self._dir = directory
+        self._stem = stem
 
     def write(self, result: ContactResult) -> None:
         """Mean grade per distance bin for each element, the far means and the decision."""
         self._dir.mkdir(parents=True, exist_ok=True)
         a, b = result.params.pair
-        with (self._dir / "contact_profile.csv").open("w", newline="", encoding="utf-8") as fh:
+        with (self._dir / f"{self._stem}_profile.csv").open(
+            "w", newline="", encoding="utf-8"
+        ) as fh:
             w = csv.writer(fh, lineterminator="\n")
             w.writerow(["element", "distance_from_m", "distance_to_m", "n", "mean"])
             for element, prof in result.profiles.items():
@@ -205,7 +215,7 @@ class FileContactWriter:
         fig.suptitle(f"Contact {a} / {b}: {result.choice.kind} boundary", fontsize=10)
         _footer(fig)
         fig.tight_layout()
-        _save(fig, self._dir / "contact_profile.png")
+        _save(fig, self._dir / f"{self._stem}_profile.png")
         c = result.choice
         lines = [
             f"# Contact analysis {a} / {b}",
@@ -218,8 +228,175 @@ class FileContactWriter:
             "",
             f"**Decision: {c.kind} boundary** ({c.reason}).",
             "",
-            "Figure: `contact_profile.png`; table: `contact_profile.csv`.",
+            f"Figure: `{self._stem}_profile.png`; table: `{self._stem}_profile.csv`.",
         ]
-        (self._dir / "contact_report.md").write_text(
+        (self._dir / f"{self._stem}_report.md").write_text(
             "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
         )
+
+
+class FileHaloWriter:
+    """``halo_profile.csv``, ``halo_report.md`` and ``halo_profile.png`` (spec 004 AC70)."""
+
+    def __init__(self, directory: Path) -> None:
+        """Write below ``directory`` (``outputs/estimation``)."""
+        self._dir = directory
+
+    def write(self, result: HaloResult) -> None:
+        """The profile of halo Cu against distance to the stock, the split and the trends."""
+        self._dir.mkdir(parents=True, exist_ok=True)
+        prof = result.profile
+        with (self._dir / "halo_profile.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, lineterminator="\n")
+            w.writerow(["distance_from_m", "distance_to_m", "n", "mean"])
+            for lo, hi, n, m in zip(
+                prof.edges[:-1], prof.edges[1:], prof.count, prof.mean, strict=True
+            ):
+                w.writerow([f"{lo:g}", f"{hi:g}", int(n), _num(float(m), 4)])
+        self._plot(result)
+        e = result.params.element
+        lines = [
+            "# Proximal halo",
+            "",
+            "Synthetic, fictional deposit: illustrative only, not JORC 2012 / KCMI 2017 compliant.",
+            "",
+            f"Halo composites (`HALO_HYP` before the split) against the 3D distance from the block "
+            f"that holds them to the nearest block of the modelled stock, bins of "
+            f"{result.params.bin_m:g} m. Blocks and composites are split by the same distance.",
+            "",
+            f"**Decision:** {result.reason}.",
+            "",
+            f"| Part | Distance (m) | Composites | Mean {e} ({UNITS.get(e, '')}) | CV "
+            "| Trend per 100 m | First / last bin mean |",
+            "|---|---|---:|---:|---:|---:|---:|",
+        ]
+        for name, t in result.trends:
+            lines.append(
+                f"| {name} | {t.lo_m:g} to {min(t.hi_m, result.params.max_m):.0f} | {t.n} | "
+                f"{_num(t.mean, 4)} | {_num(t.cv, 2)} | {_num(t.slope_per_100m, 4)} | "
+                f"{_num(t.end_ratio, 1)} |"
+            )
+        lines += [
+            "",
+            "The trend is what a stationary domain should not carry: the least-squares change "
+            "of the grade per 100 m of distance from the stock, and the ratio of the mean of the "
+            "first to the last distance bin. The split is worth making when each part carries "
+            "less of it than the undivided halo.",
+            "",
+            "Figure: `halo_profile.png`; table: `halo_profile.csv`.",
+        ]
+        (self._dir / "halo_report.md").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
+        )
+
+    def _plot(self, result: HaloResult) -> None:
+        prof = result.profile
+        e = result.params.element
+        fig, ax = plt.subplots(figsize=(8, 4.2))
+        twin = ax.twinx()
+        twin.bar(prof.centres, prof.count, width=0.9 * np.diff(prof.edges), color=GREY, alpha=0.25)
+        twin.set_ylabel("composites")
+        ax.set_zorder(twin.get_zorder() + 1)
+        ax.patch.set_visible(False)
+        ax.plot(prof.centres, prof.mean, "o-", color=BLUE, ms=3, label="halo mean")
+        for (name, t), colour in zip(
+            [x for x in result.trends if x[0] != "halo (undivided)"],
+            (VERMILION, ORANGE),
+            strict=False,
+        ):
+            hi = min(t.hi_m, result.params.max_m)
+            ax.hlines(t.mean, t.lo_m, hi, color=colour, lw=2, label=f"{name} mean")
+        if result.distance_m > 0:
+            ax.axvline(result.distance_m, color="black", ls="--", lw=0.9)
+            ax.annotate(
+                f"proximal / distal at {result.distance_m:g} m",
+                xy=(result.distance_m, 0.97),
+                xycoords=("data", "axes fraction"),
+                xytext=(4, 0),
+                textcoords="offset points",
+                fontsize=8,
+                va="top",
+            )
+        ax.set_xlabel("3D distance to the modelled stock (m)")
+        ax.set_ylabel(f"{e.capitalize()} mean ({UNITS.get(e, '')})")
+        ax.legend(fontsize=7, loc="upper right")
+        ax.grid(alpha=0.25)
+        ax.set_title("Halo grade against distance to the stock", fontsize=10)
+        _footer(fig)
+        fig.tight_layout()
+        _save(fig, self._dir / "halo_profile.png")
+
+
+class FileOrientationWriter:
+    """``orientation_test.csv`` and ``orientation_test.md`` (spec 004 AC71, ADR-0022)."""
+
+    def __init__(self, directory: Path) -> None:
+        """Write below ``directory`` (``outputs/estimation``)."""
+        self._dir = directory
+
+    def write(self, result: OrientationResult) -> None:
+        """One row per domain and orientation, and the choice."""
+        self._dir.mkdir(parents=True, exist_ok=True)
+        header = [
+            "domain", "element", "orientation", "azimuth_deg", "plunge_deg", "rotation_deg",
+            "range_major_m", "range_semi_m", "range_minor_m", "fit_passed", "n", "mean_error",
+            "rmse", "slope", "chosen",
+        ]  # fmt: skip
+        with (self._dir / "orientation_test.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, lineterminator="\n")
+            w.writerow(header)
+            for r in result.rows:
+                for c in (r.fan, r.geological):
+                    if c is None:
+                        continue
+                    w.writerow(
+                        [r.domain, r.element, c.label, *(f"{v:g}" for v in c.orientation),
+                         *(f"{v:.0f}" for v in c.ranges), "yes" if c.passed else "no", c.n,
+                         _num(c.mean_error, 5), _num(c.rmse, 5), _num(c.slope),
+                         "yes" if c.label == r.chosen else ""]
+                    )  # fmt: skip
+        p = result.params
+        az, pl, rot = p.geological
+        lines = [
+            "# Orientation test: variogram fans against the geological orientation",
+            "",
+            "Synthetic, fictional deposit: illustrative only, not JORC 2012 / KCMI 2017 compliant.",
+            "",
+            f"For each main domain the {p.element} variogram is fitted in the orientation the "
+            f"fans found and in the geological orientation (azimuth {az:g}, plunge {pl:g}, "
+            f"rotation {rot:g}: the stock's elongation, flat). Both are cross-validated by "
+            "leaving out one hole at a time and kriging its composites at point support from the "
+            "other holes with the same search. The fan orientation is kept only if its RMSE is "
+            f"at least {100 * p.rmse_tolerance:g} % lower; a tie goes to the geology. A fan "
+            f"whose score varies by less than {100 * p.weak_contrast:g} % has no clear minimum.",
+            "",
+            "| Domain | Orientation | Azimuth / plunge / rotation | Ranges (m) | Fit passed "
+            "| Composites | Mean error | RMSE | Slope | Chosen |",
+            "|---|---|---|---|---|---:|---:|---:|---:|---|",
+        ]
+        for r in result.rows:
+            for c in (r.fan, r.geological):
+                if c is not None:
+                    lines.append(_orientation_row(r.domain, c, c.label == r.chosen))
+        lines += ["", "| Domain | Decision | Fans: plane, angle, contrast | No clear minimum |",
+                  "|---|---|---|---|"]  # fmt: skip
+        for r in result.rows:
+            fans = "; ".join(f"{pl} {a:g} deg, {100 * c:.0f} %" for pl, a, c in r.contrasts)
+            lines.append(
+                f"| {r.domain} | {r.chosen}: {r.reason} | {fans or 'n/a'} | "
+                f"{', '.join(r.weak) or 'none'} |"
+            )
+        lines += ["", "Table: `orientation_test.csv`. Reconciliation with the geology: ADR-0022."]
+        (self._dir / "orientation_test.md").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
+        )
+
+
+def _orientation_row(domain: str, c: OrientationCandidate, chosen: bool) -> str:
+    o = " / ".join(f"{v:g}" for v in c.orientation)
+    rng = " / ".join(f"{v:.0f}" for v in c.ranges)
+    return (
+        f"| {domain} | {c.label} | {o} | {rng} | {'yes' if c.passed else 'no'} | {c.n} | "
+        f"{_num(c.mean_error, 4)} | {_num(c.rmse, 4)} | {_num(c.slope)} | "
+        f"{'yes' if chosen else ''} |"
+    )

@@ -36,7 +36,7 @@ from porphyry_geomodel.application.estimation_models import (
 )
 from porphyry_geomodel.application.estimation_ports import KnaWriter, NeighbourhoodProbe
 from porphyry_geomodel.domain.blocks import BlockModel
-from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, block_domain_index
+from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, model_domain_index
 from porphyry_geomodel.domain.kriging import block_variance, discretisation_offsets
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
 
@@ -66,7 +66,7 @@ class AnalyseNeighbourhood:
         """Run the four sweeps and return every candidate with the plan chosen."""
         p, rule = self._p, self._rule
         d = blocks.definition
-        domain_index = block_domain_index(blocks.lithology, blocks.weathering)
+        domain_index = model_domain_index(blocks)
         domains = [n for n in p.domains if n in eda.samples and (n, p.element) in fits]
         rng = np.random.default_rng(p.seed)
         informed: dict[str, NDArray[np.int64]] = {}

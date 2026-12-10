@@ -6,6 +6,8 @@ from pathlib import Path
 from porphyry_geomodel.application.analyse_contacts import AnalyseContacts
 from porphyry_geomodel.application.analyse_domains import AnalyseDomains
 from porphyry_geomodel.application.analyse_neighbourhood import AnalyseNeighbourhood
+from porphyry_geomodel.application.compare_orientations import CompareOrientations
+from porphyry_geomodel.application.define_halo import DefineProximalHalo
 from porphyry_geomodel.application.desurvey_holes import DesurveyHoles
 from porphyry_geomodel.application.estimate_grades import EstimateGrades
 from porphyry_geomodel.application.estimation_models import ResourceParams, SequentialCuPlan
@@ -17,6 +19,7 @@ from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.density import density_samples_by_domain, summarise_densities
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.csv_repository import CuratedDataMissingError
+from porphyry_geomodel.infrastructure.estimation.distance import EuclideanDistanceTransform
 from porphyry_geomodel.infrastructure.estimation.estimators import (
     InverseDistanceEstimator,
     KrigingNeighbourhoodProbe,
@@ -26,7 +29,9 @@ from porphyry_geomodel.infrastructure.estimation.estimators import (
 from porphyry_geomodel.infrastructure.estimation.pit_solver import MaxFlowClosureSolver
 from porphyry_geomodel.infrastructure.estimation.plan_writers import (
     FileContactWriter,
+    FileHaloWriter,
     FileKnaWriter,
+    FileOrientationWriter,
 )
 from porphyry_geomodel.infrastructure.estimation.stores import (
     CsvDuplicateSource,
@@ -75,6 +80,48 @@ def build_contact_analysis(settings: Settings) -> AnalyseContacts:
     """Grade against distance to the POR / HALO contact; hard or soft boundary."""
     return AnalyseContacts(
         settings.estimation.contact_params(), FileContactWriter(estimation_dir(settings))
+    )
+
+
+def build_contact_analyses(settings: Settings, halo_split: bool) -> list[AnalyseContacts]:
+    """The stock contact and, with the proximal halo split off, the proximal / distal one."""
+    if not halo_split:
+        return [build_contact_analysis(settings)]
+    params = settings.estimation.contact_params()
+    a, b = params.pair
+    stock = replace(params, pair=(a, "HALO_PROX") if b == "HALO_HYP" else params.pair)
+    halo = replace(params, pair=settings.estimation.contact.halo_pair)
+    out = estimation_dir(settings)
+    return [
+        AnalyseContacts(stock, FileContactWriter(out)),
+        AnalyseContacts(halo, FileContactWriter(out, "halo_contact")),
+    ]
+
+
+def build_halo_definition(settings: Settings) -> DefineProximalHalo | None:
+    """Proximal-halo split (``None`` when disabled)."""
+    e = settings.estimation
+    if not e.halo.enabled:
+        return None
+    return DefineProximalHalo(
+        EuclideanDistanceTransform(), e.halo_params(), FileHaloWriter(estimation_dir(settings))
+    )
+
+
+def build_orientation_test(
+    settings: Settings, fitting: FitVariograms
+) -> CompareOrientations | None:
+    """Fan against geological orientation by leave-one-hole-out (``None`` when disabled)."""
+    e = settings.estimation
+    params = e.orientation_params()
+    if not params.enabled:
+        return None
+    return CompareOrientations(
+        fitting,
+        LocalOrdinaryKriging(),
+        e.search_rule(),
+        params,
+        FileOrientationWriter(estimation_dir(settings)),
     )
 
 

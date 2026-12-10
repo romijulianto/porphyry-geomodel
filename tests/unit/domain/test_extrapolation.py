@@ -27,3 +27,12 @@ def test_depth_below_the_deepest_sample_within_the_footprint() -> None:
 def test_depth_bands_are_labelled_by_elevation() -> None:
     labels = depth_band(np.array([1405.0, 1399.9, 1200.0, 1150.0]), 100.0)
     assert labels.tolist() == ["RL 1400-1500", "RL 1300-1400", "RL 1200-1300", "RL 1100-1200"]
+
+
+def test_block_indices_of_points_are_vectorised_and_minus_one_outside() -> None:
+    from porphyry_geomodel.domain.block_model import BlockModelDefinition
+
+    d = BlockModelDefinition(0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 3, 2, 2)
+    pts = np.array([[5.0, 5.0, 5.0], [25.0, 15.0, 15.0], [35.0, 0.0, 0.0]])
+    got = d.indices_of(pts)
+    assert got.tolist() == [d.index_of(5, 5, 5), d.index_of(25, 15, 15), -1]

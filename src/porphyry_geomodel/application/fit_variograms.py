@@ -90,8 +90,18 @@ class FitVariograms:
             self._store.save(fits)
         return fits
 
+    def refit(
+        self, ds: DomainSamples, orientation: tuple[float, float, float]
+    ) -> dict[tuple[str, str], FittedVariogram]:
+        """Both elements of a domain fitted in a given orientation (the orientation test)."""
+        pairs = self._duplicates.load() if self._duplicates is not None else None
+        return self._fit_domain(ds, pairs, orientation)
+
     def _fit_domain(
-        self, ds: DomainSamples, pairs: DuplicatePairs | None
+        self,
+        ds: DomainSamples,
+        pairs: DuplicatePairs | None,
+        forced: tuple[float, float, float] | None = None,
     ) -> dict[tuple[str, str], FittedVariogram]:
         p = self._params
         thin = self._is_thin(ds)
@@ -102,7 +112,7 @@ class FitVariograms:
             xyz = frame.unfold(ds.xyz)
         local = _in_domain(pairs, ds) if pairs is not None else None
         out: dict[tuple[str, str], FittedVariogram] = {}
-        orientation: tuple[float, float, float] | None = None
+        orientation: tuple[float, float, float] | None = forced
         for element in ELEMENTS:
             values = ds.values[element]
             floor = 0.0
@@ -115,11 +125,14 @@ class FitVariograms:
             )  # fmt: skip
             first = self._fitter.fit(request)
             fit = first
-            if orientation is not None and not _passed(fit):
+            if forced is not None:
+                meta = {**fit.model.meta, "orientation_from": "geology (orientation test)"}
+                fit = replace(fit, model=replace(fit.model, meta=meta))
+            elif orientation is not None and not _passed(fit):
                 own = self._fitter.fit(replace(request, orientation=None))
                 if _passed(own) or _worst(own) < _worst(fit):
                     fit = own
-            if p.use_fans and not _passed(fit):
+            if forced is None and p.use_fans and not _passed(fit):
                 # an orientation comes from the fans only when the data support a model that
                 # passes: otherwise the geological orientation steers the model and the search
                 prior = (p.azimuth_deg, 0.0, 0.0)
@@ -138,7 +151,9 @@ class FitVariograms:
         return out
 
     def _is_thin(self, ds: DomainSamples) -> bool:
-        """A sheet: the median intersected thickness is below ``thin_domain_m``."""
+        """A sheet: the median intersected thickness is below ``thin_domain_m`` (not a shell)."""
+        if ds.domain in self._params.shells:
+            return False
         geometry = hole_geometry(ds.hole_index, ds.along_m, ds.xyz, ds.lengths)
         return geometry.along_hole_p50 < self._params.thin_domain_m
 

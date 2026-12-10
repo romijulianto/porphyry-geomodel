@@ -19,6 +19,7 @@ CURATED_ESTIMATE = (
     "variograms/variogram_POR_HYP_cu.png",
     "kna.png",
     "contact_profile.png",
+    "halo_profile.png",
     "swaths/swath_all_cu.png",
     "visual_check_section.png",
     "truth_scatter.png",
@@ -42,13 +43,35 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
     """Domains, variography, local kriging (OK, NN, IDW), validation and block model grades."""
     s = Settings.from_yaml(config)
     started = time.perf_counter()
-    eda = ec.build_domain_analysis(s).execute()
+    store = ec.build_grade_store(s)
+    blocks = store.load()
+    domains = ec.build_domain_analysis(s)
+    eda = domains.execute()
+    halo_use_case = ec.build_halo_definition(s)
+    if halo_use_case is not None:
+        halo = halo_use_case.execute(blocks, eda)
+        typer.echo(f"  proximal halo: {halo.reason}")
+        for part, t in halo.trends:
+            typer.echo(
+                f"    {part}: {t.n} composites, mean {t.mean:.4f}, CV {t.cv:.2f}, trend "
+                f"{t.slope_per_100m:+.4f} per 100 m, first/last bin {t.end_ratio:.1f}"
+            )
+        blocks = halo.apply(blocks)
+        if halo.distance_m > 0:
+            eda = domains.execute(halo.proximal_at)
     typer.echo(
         "estimate: domains "
         + ", ".join(f"{n} {d.n}" for n, d in eda.domains.items())
         + f" composites; {eda.waste_composites} dyke composites excluded"
     )
-    fits = ec.build_variogram_fit(s).execute(eda)
+    fitting = ec.build_variogram_fit(s)
+    fits = fitting.execute(eda)
+    orientation = ec.build_orientation_test(s, fitting)
+    if orientation is not None:
+        fits, test = orientation.execute(eda, fits)
+        for row in test.rows:
+            weak = f"; no clear minimum: {', '.join(row.weak)}" if row.weak else ""
+            typer.echo(f"  orientation {row.domain}: {row.chosen} ({row.reason}){weak}")
     for (domain, element), f in sorted(fits.items()):
         m = f.model
         r = m.effective_ranges()
@@ -57,12 +80,11 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
             f"  variogram {domain} {element}: nugget {m.nugget:.4g}, sill {m.total_sill:.4g}, "
             f"ranges {r[0]:.0f}/{r[1]:.0f}/{r[2]:.0f} m{tag}"
         )
-    contacts = ec.build_contact_analysis(s).execute(eda)
-    if contacts is not None:
-        c = contacts.choice
-        typer.echo(f"  contact {' / '.join(contacts.params.pair)}: {c.kind} boundary ({c.reason})")
-    store = ec.build_grade_store(s)
-    blocks = store.load()
+    split = "HALO_PROX" in eda.samples
+    contacts = [r for a in ec.build_contact_analyses(s, split) if (r := a.execute(eda)) is not None]
+    for contact in contacts:
+        c = contact.choice
+        typer.echo(f"  contact {' / '.join(contact.params.pair)}: {c.kind} boundary ({c.reason})")
     kna = ec.build_neighbourhood_analysis(s)
     plan = kna.execute(blocks, eda, fits).plan if kna is not None else None
     if plan is not None:
