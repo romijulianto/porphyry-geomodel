@@ -9,6 +9,7 @@ from scipy.spatial import cKDTree
 
 from porphyry_geomodel.application.estimation_models import EstimationRequest, SearchParams
 from porphyry_geomodel.domain.neighbourhood import select_neighbours
+from porphyry_geomodel.domain.variography import rotation_axes
 
 Array = NDArray[np.float64]
 
@@ -28,8 +29,7 @@ class ChunkNeighbours:
 
 def scaled(xyz: Array, search: SearchParams) -> Array:
     """Coordinates in the search ellipsoid frame: the ellipsoid becomes the unit sphere."""
-    a = np.radians(search.azimuth_deg)
-    axes = np.array([[np.sin(a), np.cos(a), 0.0], [np.cos(a), -np.sin(a), 0.0], [0.0, 0.0, 1.0]])
+    axes = rotation_axes(search.azimuth_deg, search.plunge_deg, search.rotation_deg)
     return (xyz @ axes.T) / np.asarray(search.radii)
 
 

@@ -14,11 +14,12 @@ from porphyry_geomodel.infrastructure.estimation.estimators import (
     NearestNeighbourEstimator,
 )
 from porphyry_geomodel.infrastructure.estimation.stores import (
+    CsvDuplicateSource,
     FileGradeBlockStore,
     FileVariogramStore,
     NpzTruthSource,
 )
-from porphyry_geomodel.infrastructure.estimation.variography import GstoolsVariogramFitter
+from porphyry_geomodel.infrastructure.estimation.variography import CorrelogramVariogramFitter
 from porphyry_geomodel.infrastructure.estimation.writers import (
     FileEdaWriter,
     FileResourceWriter,
@@ -38,17 +39,20 @@ def build_domain_analysis(settings: Settings) -> AnalyseDomains:
     c = settings.composite
     return AnalyseDomains(
         CsvCompositeSource(settings.paths.processed_dir),
-        settings.estimation.eda_params(c.cap_cu_percentile, c.cap_au_percentile, c.cap_min_count),
+        settings.estimation.eda_params(c.length_m),
         FileEdaWriter(estimation_dir(settings)),
     )
 
 
 def build_variogram_fit(settings: Settings) -> FitVariograms:
-    """Variography with the gstools-based fitter."""
+    """Variography: fans, standardised variograms, downhole nugget and duplicate floor."""
+    raw = settings.paths.raw_dir
+    duplicates = CsvDuplicateSource(raw) if (raw / "qc.csv").exists() else None
     return FitVariograms(
-        GstoolsVariogramFitter(),
+        CorrelogramVariogramFitter(),
         settings.estimation.variography_params(settings.synth.seed),
         FileVariogramStore(estimation_dir(settings) / "variograms"),
+        duplicates,
     )
 
 

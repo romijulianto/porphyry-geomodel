@@ -5,6 +5,8 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+import numpy as np
+
 from porphyry_geomodel.application.estimation_models import (
     ELEMENTS,
     UNITS,
@@ -16,7 +18,7 @@ from porphyry_geomodel.application.estimation_models import (
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimation_domains import MAIN_DOMAINS
 from porphyry_geomodel.domain.resource import ResourceRow
-from porphyry_geomodel.infrastructure.estimation import charts
+from porphyry_geomodel.infrastructure.estimation import charts, eda_charts
 from porphyry_geomodel.infrastructure.formatting import significant as _sig
 
 DISCLAIMER = (
@@ -38,14 +40,14 @@ def _f(v: float, nd: int = 3) -> str:
 
 
 class FileEdaWriter:
-    """``domain_statistics.csv``, ``eda_report.md`` and ``declustering.png``."""
+    """``domain_statistics.csv``, ``top_cut.csv``, ``eda_report.md`` and the EDA figures."""
 
     def __init__(self, directory: Path) -> None:
         """Write below ``directory`` (``outputs/estimation``)."""
         self._dir = directory
 
     def write(self, eda: EdaResult) -> None:
-        """Persist tables and chart."""
+        """Persist tables and charts."""
         header = [
             "domain", "element", "n", "n_holes", "cap", "raw_mean", "capped_mean", "capped_std",
             "capped_cv", "capped_max", "declustered_mean", "naive_mean", "cell_size_m",
@@ -54,34 +56,119 @@ class FileEdaWriter:
         for name, d in eda.domains.items():
             for e in ELEMENTS:
                 c, k = d.capped[e], d.decluster[e]
+                cap = d.cap[e]
                 rows.append(
-                    [name, e, d.n, d.n_holes, f"{d.cap[e]:.4f}", f"{d.raw[e].mean:.4f}",
-                     f"{c.mean:.4f}", f"{c.std:.4f}", f"{c.cv:.3f}", f"{c.maximum:.4f}",
-                     f"{k.declustered_mean:.4f}", f"{k.naive_mean:.4f}", f"{k.cell_size_m:g}"]
+                    [name, e, d.n, d.n_holes, "" if cap is None else f"{cap:.4f}",
+                     f"{d.raw[e].mean:.4f}", f"{c.mean:.4f}", f"{c.std:.4f}", f"{c.cv:.3f}",
+                     f"{c.maximum:.4f}", f"{k.declustered_mean:.4f}", f"{k.naive_mean:.4f}",
+                     f"{k.cell_size_m:g}"]
                 )  # fmt: skip
         self._dir.mkdir(parents=True, exist_ok=True)
         with (self._dir / "domain_statistics.csv").open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh, lineterminator="\n")
             w.writerow(header)
             w.writerows(rows)
+        self._top_cut_csv(eda)
+        _w(self._dir / "eda_report.md", self._markdown(eda))
+        charts.plot_declustering(eda, self._dir / "declustering.png")
+        for name, d in eda.domains.items():
+            eda_charts.plot_top_cut(
+                d, eda.samples[name], self._dir / "top_cut" / f"top_cut_{name}.png"
+            )
+        eda_charts.plot_composite_lengths(
+            {n: s.lengths for n, s in eda.samples.items()}, eda.composite_length_m,
+            self._dir / "composite_lengths.png",
+        )  # fmt: skip
+
+    def _top_cut_csv(self, eda: EdaResult) -> None:
+        with (self._dir / "top_cut.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, lineterminator="\n")
+            w.writerow(
+                ["domain", "element", "n", "cv_raw", "top_decile_metal", "top_percentile_metal",
+                 "log_probability_departure", "cap", "samples_cut", "metal_removed_pct",
+                 "cv_capped", "reason"]
+            )  # fmt: skip
+            for name, d in eda.domains.items():
+                for e in ELEMENTS:
+                    t = d.top_cut[e]
+                    w.writerow(
+                        [name, e, t.n, f"{t.cv_raw:.3f}", f"{t.deciles.top_decile_share:.4f}",
+                         f"{t.deciles.top_percentile_share:.4f}", "yes" if t.departure else "no",
+                         "" if t.cap is None else f"{t.cap:.4f}", t.samples_cut,
+                         f"{100 * t.metal_removed:.3f}", f"{t.cv_capped:.3f}", t.reason]
+                    )  # fmt: skip
+
+    @staticmethod
+    def _markdown(eda: EdaResult) -> str:
+        r = eda.top_cut_rules
         lines = [
             "# Estimation domains and composite statistics (synthetic, fictional deposit)",
             "",
-            f"Composites are capped per estimation domain at the {eda.capping_percentiles['cu']:g}th "
-            f"(Cu) and {eda.capping_percentiles['au']:g}th (Au) percentile. {eda.waste_composites} "
-            "composites in the barren dyke (WASTE) are excluded: the dyke is a hard boundary and "
-            "is not estimated.",
+            f"{eda.waste_composites} composites in the barren dyke (WASTE) are excluded: the dyke "
+            "is a hard boundary and is not estimated. Statistics are length-weighted.",
             "",
-            "| Domain | Composites | Holes | Cu cap % | Cu mean | Cu declustered | Cu CV | Au cap g/t | "
-            "Au mean | Au declustered | Au CV | Cell m | Cu-Au r |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "## 1. Composite lengths (AC26)",
+            "",
+            f"Nominal length {eda.composite_length_m:g} m: two whole 2 m samples (no sample is "
+            "split), at most half the 10 m bench and block height (every bench holds two or "
+            "more composites, so the block discretisation in z is informed), and the lag of the "
+            "downhole variogram, whose first lags fix the nugget (ADR-0008). Composites shorter "
+            f"than {eda.min_length_m:g} m (half the nominal length: slivers between two "
+            "contacts) are excluded from estimation; the others carry their length as a weight "
+            "in every statistic and in declustering. Distribution: `composite_lengths.png`.",
+            "",
+            "| Domain | Composites used | Excluded (short) | Min (m) | Median (m) | Max (m) | "
+            "Below nominal |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        for name, d in eda.domains.items():
+            lens = eda.samples[name].lengths
+            short = int((lens < eda.composite_length_m - 1e-6).sum())
+            lines.append(
+                f"| {name} | {d.n} | {d.n_short_excluded} | {lens.min():.1f} | "
+                f"{np.median(lens):.1f} | {lens.max():.1f} | {short} |"
+            )
+        lines += [
+            "",
+            "## 2. Top-cut per domain and element (AC25)",
+            "",
+            "The top-cut is chosen from the log-probability plot (a line fitted to the "
+            f"P{100 * r.main_lower:g}-P{100 * r.main_upper:g} main population; a cap only where "
+            f"the upper tail rises more than {r.departure_log:g} log units above it), the decile "
+            f"analysis (cap if the top percentile holds more than {100 * r.percentile_top:g} % of "
+            f"the metal, or the top decile more than {100 * r.decile_top:g} % with a top "
+            f"percentile above {r.percentile_ratio:g} times the 98-99th) and the cutting curve "
+            "(`top_cut/top_cut_<domain>.png`). It is not a fixed percentile.",
+            "",
+            "| Domain | Element | CV | Top decile metal | Top percentile metal | Tail departure | "
+            "Cap | Samples cut | Metal removed |",
+            "|---|---|---:|---:|---:|:--:|---:|---:|---:|",
+        ]
+        for name, d in eda.domains.items():
+            for e in ELEMENTS:
+                t = d.top_cut[e]
+                lines.append(
+                    f"| {name} | {e.upper()} ({UNITS[e]}) | {t.cv_raw:.2f} | "
+                    f"{100 * t.deciles.top_decile_share:.1f} % | "
+                    f"{100 * t.deciles.top_percentile_share:.1f} % | "
+                    f"{'yes' if t.departure else 'no'} | "
+                    f"{'none' if t.cap is None else f'{t.cap:.3f}'} | {t.samples_cut} | "
+                    f"{100 * t.metal_removed:.2f} % |"
+                )
+        lines += [
+            "",
+            "## 3. Domain statistics",
+            "",
+            "| Domain | Composites | Holes | Cu mean | Cu declustered | Cu CV | Au mean | "
+            "Au declustered | Au CV | Cell m | Cu-Au r |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         for name, d in eda.domains.items():
             cu, au = d.capped["cu"], d.capped["au"]
             lines.append(
-                f"| {name} | {d.n} | {d.n_holes} | {d.cap['cu']:.3f} | {cu.mean:.3f} | "
-                f"{d.decluster['cu'].declustered_mean:.3f} | {cu.cv:.2f} | {d.cap['au']:.3f} | "
-                f"{au.mean:.3f} | {d.decluster['au'].declustered_mean:.3f} | {au.cv:.2f} | "
+                f"| {name} | {d.n} | {d.n_holes} | {cu.mean:.3f} | "
+                f"{d.decluster['cu'].declustered_mean:.3f} | {cu.cv:.2f} | {au.mean:.3f} | "
+                f"{d.decluster['au'].declustered_mean:.3f} | {au.cv:.2f} | "
                 f"{d.decluster['cu'].cell_size_m:g} | {d.correlation:.2f} |"
             )
         lines += [
@@ -90,8 +177,7 @@ class FileEdaWriter:
             "size is the one with the minimum declustered mean (figure `declustering.png`).",
             "",
         ]
-        _w(self._dir / "eda_report.md", "\n".join(lines))
-        charts.plot_declustering(eda, self._dir / "declustering.png")
+        return "\n".join(lines)
 
 
 class FileValidationWriter:

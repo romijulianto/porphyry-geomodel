@@ -12,38 +12,71 @@ from porphyry_geomodel.application.estimation_models import (
     VariographyParams,
 )
 from porphyry_geomodel.domain.resource import ClassificationRules, DensityTable, MetalPrices
+from porphyry_geomodel.domain.top_cut import TopCutRules
 
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class TopCutSettings(_Model):
+    """Top-cut selection rules (ADR-0008, AC25)."""
+
+    main_lower: float = 0.50
+    main_upper: float = 0.95
+    departure_log: float = 0.50
+    decile_top: float = 0.40
+    percentile_top: float = 0.10
+    percentile_ratio: float = 2.0
+    min_n: int = 30
+
+
 class EdaSettings(_Model):
-    """Declustering cell sizes (capping percentiles come from the ``composite`` section)."""
+    """Declustering cell sizes, the top-cut rules and the short-composite limit."""
 
     decluster_sizes: tuple[float, ...] = (20, 30, 40, 50, 60, 80, 100, 125, 150, 200)
     decluster_z_factor: float = 1.0
     decluster_offsets: int = 16
+    top_cut: TopCutSettings = Field(default_factory=TopCutSettings)
+    min_length_fraction: float = 0.5
 
 
 class VariographySettings(_Model):
-    """Experimental variogram and fitting parameters."""
+    """Variography parameters (``VariographyParams``, ADR-0008)."""
 
     azimuth_deg: float = 315.0
+    use_fans: bool = True
+    fan_step_deg: float = 15.0
+    fan_reference_m: float = 100.0
     lag_m: float = 20.0
-    n_lags: int = 15
-    vertical_lag_m: float = 8.0
-    n_vertical_lags: int = 30
+    min_lag_m: float = 8.0
+    lag_fraction: float = 0.5
+    max_lags: int = 15
     angle_tolerance_deg: float = 22.5
+    experimental_schedule: tuple[tuple[float, float], ...] = (
+        (22.5, 20.0),
+        (22.5, 40.0),
+        (30.0, 30.0),
+        (45.0, 20.0),
+    )
     bandwidth_m: float = 60.0
+    downhole_lag_m: float = 4.0
+    downhole_lags: int = 15
+    nugget_lags: int = 3
+    samples_per_composite: float = 2.0
+    thin_domain_m: float = 60.0
+    unfold_thin: bool = True
     max_points: int = 6000
     min_pairs: int = 30
     min_composites: int = 150
     structure_kind: str = "spherical"
     max_structures: int = 2
-    min_range_m: float = 10.0
-    max_range_m: float = 500.0
-    max_sill_ratio: float = 1.2
+    allow_zonal: bool = True
+    min_range_m: float = 5.0
+    max_range_m: float = 600.0
+    sill_band: tuple[float, float] = (0.8, 1.2)
+    max_misfit: float = 0.10
+    bound_margin: float = 0.02
 
 
 class SearchSettings(_Model):
@@ -104,16 +137,16 @@ class EstimationSettings(_Model):
     docs_dir: str | None = None  # curated figures are copied here (for example docs/figures)
     ofr_file: Path = Path("data/external/PorCuTX2008.txt")
 
-    def eda_params(self, cap_cu: float, cap_au: float, cap_min_count: int) -> EdaParams:
-        """Domain statistics parameters (capping from the composite configuration)."""
+    def eda_params(self, composite_length_m: float) -> EdaParams:
+        """Domain statistics parameters (the nominal length comes from the composite section)."""
         e = self.eda
         return EdaParams(
             decluster_sizes=e.decluster_sizes,
             decluster_z_factor=e.decluster_z_factor,
             decluster_offsets=e.decluster_offsets,
-            cap_cu_percentile=cap_cu,
-            cap_au_percentile=cap_au,
-            cap_min_count=cap_min_count,
+            top_cut=TopCutRules(**e.top_cut.model_dump()),
+            composite_length_m=composite_length_m,
+            min_length_fraction=e.min_length_fraction,
         )
 
     def variography_params(self, seed: int) -> VariographyParams:

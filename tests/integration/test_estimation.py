@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from porphyry_geomodel.application.estimation_models import (
     EstimationRequest,
     SearchParams,
+    SearchRule,
     VariogramRequest,
     VariographyParams,
 )
@@ -25,8 +26,13 @@ from porphyry_geomodel.infrastructure.estimation.estimators import (
     LocalOrdinaryKriging,
     NearestNeighbourEstimator,
 )
-from porphyry_geomodel.infrastructure.estimation.stores import FileGradeBlockStore, NpzTruthSource
-from porphyry_geomodel.infrastructure.estimation.variography import GstoolsVariogramFitter
+from porphyry_geomodel.infrastructure.estimation.search import scaled
+from porphyry_geomodel.infrastructure.estimation.stores import (
+    CsvDuplicateSource,
+    FileGradeBlockStore,
+    NpzTruthSource,
+)
+from porphyry_geomodel.infrastructure.estimation.variography import CorrelogramVariogramFitter
 from porphyry_geomodel.infrastructure.interop.block_csv import read_block_csv, write_block_csv
 from porphyry_geomodel.interfaces.cli import app
 from tests.conftest import CI_SMALL
@@ -101,20 +107,29 @@ def test_fitter_recovers_a_known_anisotropic_range() -> None:
     )
     srf = gs.SRF(model, seed=11, mode_no=400)
     rng = np.random.default_rng(2)
-    collars = rng.uniform(0, 600, (60, 2))
+    collars = rng.uniform(0, 600, (300, 2))  # ~35 m spacing: enough pairs for the fans
     z = np.arange(0.0, 200.0, 4.0)
     xyz = np.array([[x, y, 200.0 - d] for x, y in collars for d in z])
+    holes = np.repeat(np.arange(len(collars)), len(z))
+    along = np.tile(z + 2.0, len(collars))
     values = np.asarray(srf((xyz[:, 0], xyz[:, 1], xyz[:, 2]))) + 3.0
-    params = VariographyParams(
-        max_structures=1, min_composites=10, max_points=4000, n_lags=12, lag_m=25.0
+    params = VariographyParams(max_structures=1, min_composites=10, max_points=8000, lag_m=25.0)
+    request = VariogramRequest(
+        "T", "cu", xyz, values, params, holes, along, np.full(len(values), 4.0)
     )
-    fit = GstoolsVariogramFitter().fit(VariogramRequest("T", "cu", xyz, values, params))
+    fit = CorrelogramVariogramFitter().fit(request)
     r = fit.model.effective_ranges()
-    assert r[0] > r[1]  # major (N315) longer than the semi-major
+    assert r[0] > r[1]  # major longer than the semi-major
     assert 0.5 * 120 < r[0] < 2.5 * 120
-    assert fit.model.total_sill == pytest.approx(1.0, abs=0.45)
-    assert len(fit.experimental) == 3
-    assert fit.experimental[0].direction == "major"
+    # the fans find the N315 elongation (an axis: 315 and 135 are the same direction)
+    off = abs(fit.model.azimuth_deg - 315.0) % 180.0
+    assert min(off, 180.0 - off) <= 15.0
+    assert abs(fit.model.plunge_deg) <= 15
+    assert fit.model.total_sill == pytest.approx(float(np.var(values)), rel=0.25)
+    assert [e.direction for e in fit.experimental] == ["major", "semi-major", "minor", "downhole"]
+    assert fit.nugget_source == "downhole intercept"
+    assert fit.assessment is not None
+    assert fit.assessment.passed
     assert fit.model.meta["n_structures"] == 1
 
 
@@ -265,7 +280,7 @@ def fabricate(tmp_path: Path) -> Path:
             "min_composites": 100,
             "max_structures": 1,
             "lag_m": 25,
-            "n_lags": 10,
+            "max_lags": 10,
             "max_points": 3000,
             "min_range_m": 15,
         },
@@ -318,3 +333,42 @@ def test_estimate_and_report_commands_on_a_fabricated_deposit(tmp_path: Path) ->
     all_rows = [r for r in rows if r["domain"] == "All" and r["class"] == "All classes"]
     tonnes = {float(r["cutoff_cu_pct"]): float(r["tonnes"]) for r in all_rows}
     assert tonnes[0.2] >= tonnes[0.3] >= tonnes[0.4] > 0
+
+
+def test_duplicate_source_pairs_field_duplicates_with_their_parent_interval(tmp_path: Path) -> None:
+    (tmp_path / "assay.csv").write_text(
+        "sample_id,hole_id,from_m,to_m,cu_pct,au_ppm,batch_id\n"
+        "S1,BH001,0.00,2.00,0.50,0.30,B1\n"
+        "S2,BH001,2.00,4.00,0.40,<0.005,B1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "qc.csv").write_text(
+        "sample_id,batch_id,qc_type,crm_id,parent_sample_id,preceding_sample_id,cu_pct,au_ppm\n"
+        "Q1,B1,crm,CRM-L,,S1,0.25,0.24\n"
+        "Q2,B1,duplicate,,S2,,0.44,0.01\n",
+        encoding="utf-8",
+    )
+    pairs = CsvDuplicateSource(tmp_path).load()
+    assert pairs.hole_ids == ("BH001",)
+    assert pairs.depth_m.tolist() == [3.0]
+    assert pairs.original["cu"].tolist() == [0.40]
+    assert pairs.duplicate["cu"].tolist() == [0.44]
+    assert np.isnan(pairs.original["au"][0])  # below detection: not a number
+
+
+def test_search_ellipsoid_follows_the_plunge_of_the_variogram() -> None:
+    flat = SearchParams((100.0, 50.0, 10.0), 0.0)
+    plunging = SearchParams((100.0, 50.0, 10.0), 0.0, plunge_deg=90.0)
+    down = np.array([[0.0, 0.0, -100.0]])  # 100 m straight down
+    assert np.linalg.norm(scaled(down, flat)) == pytest.approx(10.0)
+    assert np.linalg.norm(scaled(down, plunging)) == pytest.approx(1.0)
+
+
+def test_search_rule_carries_plunge_and_rotation() -> None:
+    model = VariogramModel(
+        0.0, (Structure("spherical", 1.0, (200.0, 100.0, float("inf"))),), 120.0,
+        plunge_deg=30.0, rotation_deg=10.0,
+    )  # fmt: skip
+    s = SearchRule(min_radius_m=50.0, max_radius_m=300.0).params(model)
+    assert (s.azimuth_deg, s.plunge_deg, s.rotation_deg) == (120.0, 30.0, 10.0)
+    assert s.radii == (200.0, 100.0, 300.0)  # an infinite (zonal) range takes the largest radius

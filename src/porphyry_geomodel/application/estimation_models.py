@@ -14,7 +14,13 @@ from porphyry_geomodel.domain.resource import (
     ResourceRow,
 )
 from porphyry_geomodel.domain.statistics import Summary
-from porphyry_geomodel.domain.variography import ExperimentalVariogram, VariogramModel
+from porphyry_geomodel.domain.top_cut import TopCutChoice, TopCutRules
+from porphyry_geomodel.domain.variography import (
+    ExperimentalVariogram,
+    FitAssessment,
+    UnfoldedFrame,
+    VariogramModel,
+)
 
 Array = NDArray[np.float64]
 ELEMENTS = ("cu", "au")
@@ -39,36 +45,69 @@ class EdaParams:
     )
     decluster_z_factor: float = 1.0
     decluster_offsets: int = 16
-    cap_cu_percentile: float = 99.5
-    cap_au_percentile: float = 99.5
-    cap_min_count: int = 30
+    top_cut: TopCutRules = field(default_factory=TopCutRules)
+    composite_length_m: float = 4.0
+    min_length_fraction: float = 0.5  # shorter composites are excluded from estimation
 
 
 @dataclass(frozen=True)
 class VariographyParams:
-    """Experimental variogram and fitting parameters (see ``docs/methodology.md``)."""
+    """Variography parameters (``docs/methodology.md`` section 7, ADR-0008).
+
+    Orientation comes from variogram fans (horizontal, then the vertical plane of the best
+    azimuth, then the plane across the major axis) unless ``use_fans`` is off, in which case
+    ``azimuth_deg`` with zero plunge is used. Experimental variograms are normalised by the
+    sample variance (sill = 1) and stop at ``lag_fraction`` of the domain extent along each axis.
+    The nugget is fixed from the downhole variogram (pairs along the hole, ``downhole_lag_m``
+    apart), never below the measurement error of the duplicates. A domain whose median
+    intersected thickness is below ``thin_domain_m`` is a sheet: flat orientation, and its
+    across-sheet range is bounded by its 90th-percentile thickness. ``experimental_schedule``
+    lists (angle tolerance, largest lag) pairs tried narrowest first until a fit passes.
+    """
 
     azimuth_deg: float = 315.0
+    use_fans: bool = True
+    fan_step_deg: float = 15.0
+    fan_reference_m: float = 100.0
+    fan_max_points: int = 3000
     lag_m: float = 20.0
-    n_lags: int = 15
-    vertical_lag_m: float = 8.0
-    n_vertical_lags: int = 30
+    min_lag_m: float = 8.0
+    lag_fraction: float = 0.5
+    max_lags: int = 15
     angle_tolerance_deg: float = 22.5
+    experimental_schedule: tuple[tuple[float, float], ...] = (
+        (22.5, 20.0),
+        (22.5, 40.0),
+        (30.0, 30.0),
+        (45.0, 20.0),
+    )
     bandwidth_m: float = 60.0
+    downhole_lag_m: float = 4.0
+    downhole_lags: int = 15
+    nugget_lags: int = 3
+    samples_per_composite: float = 2.0
+    thin_domain_m: float = 60.0
+    unfold_thin: bool = True
     max_points: int = 6000
     min_pairs: int = 30
     min_composites: int = 150
     structure_kind: str = "spherical"
     max_structures: int = 2
-    min_range_m: float = 10.0
-    max_range_m: float = 500.0
-    max_sill_ratio: float = 1.2  # total sill <= ratio x sample variance (penalised)
+    allow_zonal: bool = True
+    min_range_m: float = 5.0
+    max_range_m: float = 600.0
+    sill_band: tuple[float, float] = (0.8, 1.2)
+    max_misfit: float = 0.10
+    bound_margin: float = 0.02
     seed: int = 20261210
 
 
 @dataclass(frozen=True)
 class SearchParams:
-    """Search ellipsoid (radii along the variogram axes) and neighbourhood rules."""
+    """Search ellipsoid (radii along the variogram axes) and neighbourhood rules.
+
+    The axes are those of the variogram: ``rotation_axes(azimuth_deg, plunge_deg, rotation_deg)``.
+    """
 
     radii: tuple[float, float, float]
     azimuth_deg: float
@@ -77,6 +116,8 @@ class SearchParams:
     max_per_hole: int = 4
     candidates: int = 64
     max_distance_m: float | None = None  # blocks farther than this from every sample are skipped
+    plunge_deg: float = 0.0
+    rotation_deg: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -108,6 +149,8 @@ class SearchRule:
             max_per_hole=self.max_per_hole,
             candidates=self.candidates,
             max_distance_m=self.max_distance_m,
+            plunge_deg=model.plunge_deg,
+            rotation_deg=model.rotation_deg,
         )
 
 
@@ -134,7 +177,12 @@ class ResourceParams:
 
 @dataclass(frozen=True)
 class DomainSamples:
-    """The capped composites of one estimation domain."""
+    """The capped composites of one estimation domain.
+
+    ``weights`` are the declustering weights multiplied by the composite length (normalised to
+    sum to ``n``), so statistics are length-weighted. ``along_m`` is the composite midpoint
+    depth along its hole (for downhole variograms and contact profiles).
+    """
 
     domain: str
     xyz: Array
@@ -142,12 +190,34 @@ class DomainSamples:
     hole_ids: tuple[str, ...]
     values: dict[str, Array]  # capped grades, "cu" in % and "au" in g/t
     raw: dict[str, Array]
-    weights: dict[str, Array]  # declustering weights per element (sum to n)
+    weights: dict[str, Array]  # length x declustering weights per element (sum to n)
+    lengths: Array = field(default_factory=lambda: np.zeros(0))
+    along_m: Array = field(default_factory=lambda: np.zeros(0))
 
     @property
     def n(self) -> int:
         """Number of composites."""
         return len(self.xyz)
+
+
+@dataclass(frozen=True)
+class DuplicatePairs:
+    """Field duplicates and their parent samples, located by hole and midpoint depth."""
+
+    hole_ids: tuple[str, ...]
+    depth_m: Array
+    original: dict[str, Array]
+    duplicate: dict[str, Array]
+
+    def select(self, mask: NDArray[np.bool_]) -> "DuplicatePairs":
+        """The pairs where ``mask`` is true."""
+        idx = np.flatnonzero(mask)
+        return DuplicatePairs(
+            tuple(self.hole_ids[i] for i in idx),
+            self.depth_m[idx],
+            {k: v[idx] for k, v in self.original.items()},
+            {k: v[idx] for k, v in self.duplicate.items()},
+        )
 
 
 @dataclass(frozen=True)
@@ -157,12 +227,15 @@ class DomainEda:
     domain: str
     n: int
     n_holes: int
-    cap: dict[str, float]
+    cap: dict[str, float | None]  # None: no cap needed (AC25)
     raw: dict[str, Summary]
     capped: dict[str, Summary]
     declustered: dict[str, Summary]
     decluster: dict[str, DeclusterResult]
     correlation: float  # Cu-Au on the capped composites, declustered
+    top_cut: dict[str, TopCutChoice] = field(default_factory=dict)
+    n_short_excluded: int = 0
+    lengths: Summary | None = None
 
 
 @dataclass(frozen=True)
@@ -172,29 +245,66 @@ class EdaResult:
     domains: dict[str, DomainEda]
     samples: dict[str, DomainSamples]
     waste_composites: int
-    capping_percentiles: dict[str, float]
+    top_cut_rules: TopCutRules = field(default_factory=TopCutRules)
+    composite_length_m: float = 4.0
+    min_length_m: float = 2.0
 
 
 @dataclass(frozen=True)
 class VariogramRequest:
-    """Everything a fitter needs for one domain and element."""
+    """Everything a fitter needs for one domain and element.
+
+    ``nugget_floor`` is the measurement-error variance of a composite from the duplicates (in
+    grade units squared, ``0`` when unknown). ``orientation`` fixes azimuth, plunge and rotation
+    (for example to reuse the Cu orientation for Au); ``None`` lets the fitter search the fans.
+    """
 
     domain: str
     element: str
     xyz: Array
     values: Array
     params: VariographyParams
+    hole_index: NDArray[np.int64] = field(default_factory=lambda: np.zeros(0, dtype=np.int64))
+    along_m: Array = field(default_factory=lambda: np.zeros(0))
+    lengths: Array = field(default_factory=lambda: np.zeros(0))
+    nugget_floor: float = 0.0
+    orientation: tuple[float, float, float] | None = None
+    thin: bool = False
+
+
+@dataclass(frozen=True)
+class Fan:
+    """Continuity (pair-weighted mean normalised gamma up to a reference lag) per angle."""
+
+    plane: str  # "horizontal", "vertical" or "across"
+    angles_deg: Array
+    score: Array
+    chosen_deg: float
 
 
 @dataclass(frozen=True)
 class FittedVariogram:
-    """A fitted model with the experimental variograms and the goodness of fit."""
+    """A fitted model with its experimental evidence and the acceptance of the fit.
+
+    ``model`` is in grade units (used by kriging). ``experimental`` and ``downhole`` hold
+    normalised semivariances (divided by ``sample_variance``); ``directions`` are the unit
+    vectors of the experimental variograms, in the same order.
+    """
 
     model: VariogramModel
     experimental: tuple[ExperimentalVariogram, ...]
     n_samples: int
     sample_variance: float
     borrowed_from: str | None = None
+    directions: tuple[Array, ...] = ()
+    downhole: ExperimentalVariogram | None = None
+    fans: tuple[Fan, ...] = ()
+    assessment: FitAssessment | None = None
+    nugget_source: str = ""
+    upper_bounds: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    thin: bool = False
+    fit_window: tuple[NDArray[np.bool_], ...] = ()
+    frame: UnfoldedFrame | None = None
 
 
 @dataclass(frozen=True)

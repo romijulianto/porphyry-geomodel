@@ -1,15 +1,37 @@
-"""Use case: fit a nested anisotropic variogram model per estimation domain and element."""
+"""Use case: fit a nested anisotropic variogram model per estimation domain and element.
+
+Per domain (ADR-0008): the drilling geometry decides whether the domain is a thin sheet; a
+sheet is unfolded against its base (``UnfoldedFrame``) before the fit and the frame travels
+with the fit so the estimate uses the same coordinates. The duplicates falling in the domain
+give the measurement-error floor of the nugget. Gold is fitted in the orientation found for
+copper, so both elements share one search ellipsoid per domain.
+"""
 
 from dataclasses import replace
 
+import numpy as np
+
 from porphyry_geomodel.application.estimation_models import (
     ELEMENTS,
+    DomainSamples,
+    DuplicatePairs,
     EdaResult,
     FittedVariogram,
     VariogramRequest,
     VariographyParams,
 )
-from porphyry_geomodel.application.estimation_ports import VariogramFitter, VariogramStore
+from porphyry_geomodel.application.estimation_ports import (
+    DuplicateSource,
+    VariogramFitter,
+    VariogramStore,
+)
+from porphyry_geomodel.domain.variography import (
+    UnfoldedFrame,
+    base_points,
+    hole_geometry,
+    measurement_nugget,
+    relative_error_variance,
+)
 
 
 class FitVariograms:
@@ -20,23 +42,23 @@ class FitVariograms:
         fitter: VariogramFitter,
         params: VariographyParams | None = None,
         store: VariogramStore | None = None,
+        duplicates: DuplicateSource | None = None,
     ) -> None:
-        """Wire the fitter, the parameters and an optional store."""
+        """Wire the fitter, the parameters, an optional store and the duplicates."""
         self._fitter = fitter
         self._params = params or VariographyParams()
         self._store = store
+        self._duplicates = duplicates
 
     def execute(self, eda: EdaResult) -> dict[tuple[str, str], FittedVariogram]:
         """Fitted variograms keyed by ``(domain, element)``."""
         p = self._params
+        pairs = self._duplicates.load() if self._duplicates is not None else None
         fits: dict[tuple[str, str], FittedVariogram] = {}
-        for name, ds in eda.samples.items():
+        for ds in eda.samples.values():
             if ds.n < p.min_composites:
                 continue
-            for element in ELEMENTS:
-                fits[(name, element)] = self._fitter.fit(
-                    VariogramRequest(name, element, ds.xyz, ds.values[element], p)
-                )
+            fits.update(self._fit_domain(ds, pairs))
         if fits:
             donor = max({d for d, _ in fits}, key=lambda d: eda.samples[d].n)
             for name in eda.samples:
@@ -53,3 +75,49 @@ class FitVariograms:
         if self._store is not None:
             self._store.save(fits)
         return fits
+
+    def _fit_domain(
+        self, ds: DomainSamples, pairs: DuplicatePairs | None
+    ) -> dict[tuple[str, str], FittedVariogram]:
+        p = self._params
+        geometry = hole_geometry(ds.hole_index, ds.along_m, ds.xyz, ds.lengths)
+        thin = geometry.along_hole_p50 < p.thin_domain_m
+        frame: UnfoldedFrame | None = None
+        xyz = ds.xyz
+        if thin and p.unfold_thin:
+            frame = UnfoldedFrame(
+                *base_points(ds.hole_index, ds.xyz, ds.lengths, geometry.direction)
+            )
+            xyz = frame.unfold(ds.xyz)
+        local = _in_domain(pairs, ds) if pairs is not None else None
+        out: dict[tuple[str, str], FittedVariogram] = {}
+        orientation: tuple[float, float, float] | None = None
+        for element in ELEMENTS:
+            values = ds.values[element]
+            floor = 0.0
+            if local is not None and local.depth_m.size:
+                rel = relative_error_variance(local.original[element], local.duplicate[element])
+                floor = measurement_nugget(rel, values, p.samples_per_composite)
+            request = VariogramRequest(
+                ds.domain, element, xyz, values, p, ds.hole_index, ds.along_m, ds.lengths,
+                floor, orientation, thin,
+            )  # fmt: skip
+            fit = replace(self._fitter.fit(request), frame=frame)
+            out[(ds.domain, element)] = fit
+            if orientation is None:
+                m = fit.model
+                orientation = (m.azimuth_deg, m.plunge_deg, m.rotation_deg)
+        return out
+
+
+def _in_domain(pairs: DuplicatePairs, ds: DomainSamples) -> DuplicatePairs:
+    """Duplicate pairs whose parent lies within a composite of the domain (same hole)."""
+    lookup = {h: i for i, h in enumerate(ds.hole_ids)}
+    keep = np.zeros(len(pairs.hole_ids), dtype=bool)
+    for k, (hole, depth) in enumerate(zip(pairs.hole_ids, pairs.depth_m, strict=True)):
+        index = lookup.get(hole)
+        if index is None:
+            continue
+        sel = ds.hole_index == index
+        keep[k] = bool(np.any(np.abs(ds.along_m[sel] - depth) <= 0.5 * ds.lengths[sel]))
+    return pairs.select(keep)

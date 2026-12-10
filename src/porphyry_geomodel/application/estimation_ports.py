@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from porphyry_geomodel.application.estimation_models import (
+    DuplicatePairs,
     EdaResult,
     EstimationOutput,
     EstimationRequest,
@@ -24,6 +25,14 @@ class CompositeLoader(Protocol):
 
     def load(self) -> list[Composite]:
         """All composites (with positions and capped grades)."""
+        ...
+
+
+class DuplicateSource(Protocol):
+    """Field duplicates with their parents (for the measurement-error part of the nugget)."""
+
+    def load(self) -> DuplicatePairs:
+        """Every duplicate pair."""
         ...
 
 

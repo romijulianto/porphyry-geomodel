@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from porphyry_geomodel.application.estimation_models import FittedVariogram
+from porphyry_geomodel.application.estimation_models import DuplicatePairs, FittedVariogram
 from porphyry_geomodel.domain.blocks import BlockModel
-from porphyry_geomodel.infrastructure.estimation.charts import plot_variograms
+from porphyry_geomodel.infrastructure.estimation.variogram_charts import plot_variograms
 from porphyry_geomodel.infrastructure.interop.block_csv import read_block_csv, write_block_csv
 
 Array = NDArray[np.float64]
@@ -49,6 +49,20 @@ class FileGradeBlockStore:
         meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
+def _floats(values: Array) -> list[float | None]:
+    return [float(v) if np.isfinite(v) else None for v in values]
+
+
+def _experimental(e: object) -> dict[str, object]:
+    lags, gamma, pairs = (getattr(e, k) for k in ("lags", "gamma", "pairs"))
+    return {
+        "direction": getattr(e, "direction"),  # noqa: B009
+        "lags_m": _floats(lags),
+        "gamma_standardised": _floats(gamma),
+        "pairs": [int(v) for v in pairs],
+    }
+
+
 class FileVariogramStore:
     """One JSON and one PNG per domain and element, plus ``variogram_models.csv``."""
 
@@ -57,41 +71,92 @@ class FileVariogramStore:
         self._dir = directory
 
     def save(self, fits: dict[tuple[str, str], FittedVariogram]) -> None:
-        """Write models, plots and the summary table."""
+        """Write models, evidence, acceptance, plots and the summary table."""
         self._dir.mkdir(parents=True, exist_ok=True)
         rows = []
         for (domain, element), fit in sorted(fits.items()):
             m = fit.model
             data = m.to_dict()
             data["borrowed_from"] = fit.borrowed_from
-            data["experimental"] = [
-                {
-                    "direction": e.direction,
-                    "lags_m": [float(v) for v in e.lags],
-                    "gamma": [None if not np.isfinite(v) else float(v) for v in e.gamma],
-                    "pairs": [int(v) for v in e.pairs],
-                }
-                for e in fit.experimental
-            ]
+            data["nugget_source"] = fit.nugget_source
+            data["thin_domain"] = fit.thin
+            data["unfolded"] = fit.frame is not None
+            data["experimental"] = [_experimental(e) for e in fit.experimental]
+            data["directions"] = [[float(v) for v in d] for d in fit.directions]
+            data["fit_window"] = [[bool(v) for v in w] for w in fit.fit_window]
+            data["downhole"] = _experimental(fit.downhole) if fit.downhole is not None else None
+            data["fans"] = [
+                {"plane": f.plane, "angles_deg": _floats(f.angles_deg), "score": _floats(f.score),
+                 "chosen_deg": f.chosen_deg}
+                for f in fit.fans
+            ]  # fmt: skip
             (self._dir / f"variogram_{domain}_{element}.json").write_text(
                 json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
             if fit.borrowed_from is None:
                 plot_variograms(fit, self._dir / f"variogram_{domain}_{element}.png")
-            for i, s in enumerate(m.structures, 1):
+            a = fit.assessment
+            verdict = "" if a is None else ("pass" if a.passed else "FAIL")
+            worst = "" if a is None else f"{max(v for v in a.misfit if v == v):.3f}"
+            for i, st in enumerate(m.structures, 1):
                 rows.append(
                     [domain, element, fit.borrowed_from or "", fit.n_samples,
-                     f"{fit.sample_variance:.5f}", f"{m.nugget:.5f}", i, s.kind,
-                     f"{s.sill:.5f}", *(f"{r:.0f}" for r in s.ranges), f"{m.azimuth_deg:g}"]
+                     f"{fit.sample_variance:.5f}", f"{m.nugget:.5f}",
+                     f"{m.nugget / fit.sample_variance:.3f}" if fit.sample_variance else "",
+                     fit.nugget_source, i, st.kind, f"{st.sill:.5f}",
+                     *(f"{r:.0f}" if np.isfinite(r) else "inf" for r in st.ranges),
+                     f"{m.azimuth_deg:g}", f"{m.plunge_deg:g}", f"{m.rotation_deg:g}",
+                     "yes" if fit.frame is not None else "no", verdict, worst]
                 )  # fmt: skip
         with (self._dir / "variogram_models.csv").open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh, lineterminator="\n")
             w.writerow(
                 ["domain", "element", "borrowed_from", "n_samples", "sample_variance", "nugget",
-                 "structure", "kind", "sill", "range_major_m", "range_semi_major_m",
-                 "range_vertical_m", "azimuth_deg"]
+                 "nugget_standardised", "nugget_source", "structure", "kind", "sill",
+                 "range_major_m", "range_semi_major_m", "range_minor_m", "azimuth_deg",
+                 "plunge_deg", "rotation_deg", "unfolded", "acceptance", "worst_misfit"]
             )  # fmt: skip
             w.writerows(rows)
+
+
+class CsvDuplicateSource:
+    """Field duplicates of ``qc.csv`` joined to their parent interval in ``assay.csv``."""
+
+    def __init__(self, raw_dir: Path) -> None:
+        """Read ``qc.csv`` and ``assay.csv`` below ``raw_dir``."""
+        self._dir = raw_dir
+
+    def load(self) -> DuplicatePairs:
+        """Every field duplicate with its parent; non-numeric grades become ``nan``."""
+        with (self._dir / "assay.csv").open(encoding="utf-8", newline="") as fh:
+            parents = {r["sample_id"]: r for r in csv.DictReader(fh)}
+        holes: list[str] = []
+        depth: list[float] = []
+        original: dict[str, list[float]] = {"cu": [], "au": []}
+        duplicate: dict[str, list[float]] = {"cu": [], "au": []}
+        with (self._dir / "qc.csv").open(encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                parent = parents.get(row.get("parent_sample_id") or "")
+                if row.get("qc_type") != "duplicate" or parent is None:
+                    continue
+                holes.append(parent["hole_id"])
+                depth.append(0.5 * (float(parent["from_m"]) + float(parent["to_m"])))
+                for key, column in (("cu", "cu_pct"), ("au", "au_ppm")):
+                    original[key].append(_number(parent.get(column)))
+                    duplicate[key].append(_number(row.get(column)))
+        return DuplicatePairs(
+            tuple(holes),
+            np.array(depth, dtype=float),
+            {k: np.array(v, dtype=float) for k, v in original.items()},
+            {k: np.array(v, dtype=float) for k, v in duplicate.items()},
+        )
+
+
+def _number(text: str | None) -> float:
+    try:
+        return float(text) if text not in (None, "") else float("nan")
+    except ValueError:
+        return float("nan")
 
 
 class NpzTruthSource:

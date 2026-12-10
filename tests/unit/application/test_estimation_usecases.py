@@ -8,6 +8,7 @@ import pytest
 from porphyry_geomodel.application.analyse_domains import AnalyseDomains
 from porphyry_geomodel.application.estimate_grades import EstimateGrades
 from porphyry_geomodel.application.estimation_models import (
+    DuplicatePairs,
     EdaParams,
     EdaResult,
     EstimationOutput,
@@ -26,6 +27,7 @@ from porphyry_geomodel.domain.block_model import BlockModelDefinition
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.composite import Composite
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
+from porphyry_geomodel.domain.top_cut import TopCutRules
 from porphyry_geomodel.domain.variography import Structure, VariogramModel
 
 
@@ -58,15 +60,17 @@ def composites() -> list[Composite]:
 
 def test_analyse_domains_groups_caps_and_excludes_waste() -> None:
     eda = AnalyseDomains(
-        Loader(composites()), EdaParams(decluster_sizes=(20.0, 50.0), cap_min_count=10)
+        Loader(composites()), EdaParams(decluster_sizes=(20.0, 50.0), top_cut=TopCutRules(min_n=10))
     ).execute()
     assert set(eda.domains) == {"POR_HYP", "HALO_HYP", "SUPERGENE"}
     assert eda.waste_composites == 4
     por = eda.domains["POR_HYP"]
     assert por.n == 160
     assert por.n_holes == 4
-    assert por.capped["cu"].maximum <= por.raw["cu"].maximum
-    assert por.cap["cu"] == pytest.approx(por.capped["cu"].maximum)
+    # a smooth grade ramp has no outlier population: no cap, nothing removed (AC25)
+    assert por.cap["cu"] is None
+    assert por.top_cut["cu"].metal_removed == 0.0
+    assert por.capped["cu"].maximum == pytest.approx(por.raw["cu"].maximum)
     assert eda.samples["POR_HYP"].weights["cu"].sum() == pytest.approx(160)
     assert por.decluster["cu"].declustered_mean == pytest.approx(min(por.decluster["cu"].means))
     assert por.decluster["cu"].declustered_mean > 0
@@ -91,7 +95,7 @@ class CountingFitter:
 
 def test_small_domains_borrow_the_model_of_the_largest() -> None:
     eda = AnalyseDomains(
-        Loader(composites()), EdaParams(decluster_sizes=(30.0,), cap_min_count=10)
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
     ).execute()
     fitter = CountingFitter()
     fits = FitVariograms(fitter, VariographyParams(min_composites=100)).execute(eda)
@@ -143,7 +147,7 @@ def fitted(eda: EdaResult) -> dict[tuple[str, str], FittedVariogram]:
 
 def test_estimate_grades_restricts_to_domain_blocks_and_adds_extra_columns() -> None:
     eda = AnalyseDomains(
-        Loader(composites()), EdaParams(decluster_sizes=(30.0,), cap_min_count=10)
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
     ).execute()
     est = estimators()
     out = EstimateGrades(est, SearchRule(), ResourceParams()).execute(
@@ -196,7 +200,7 @@ class FakeTruth:
 
 def test_validation_mean_check_truth_errors_and_swaths() -> None:
     eda = AnalyseDomains(
-        Loader(composites()), EdaParams(decluster_sizes=(30.0,), cap_min_count=10)
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
     ).execute()
     out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
         small_blocks(), eda, fitted(eda)
@@ -248,7 +252,7 @@ class MemoryStore:
 
 def test_report_resources_tonnage_and_class_split() -> None:
     eda = AnalyseDomains(
-        Loader(composites()), EdaParams(decluster_sizes=(30.0,), cap_min_count=10)
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
     ).execute()
     blocks = small_blocks()
     out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
@@ -277,3 +281,112 @@ def test_report_resources_tonnage_and_class_split() -> None:
 def test_report_resources_needs_an_estimated_block_model() -> None:
     with pytest.raises(ValueError, match="pgm estimate"):
         ReportResources(MemoryStore(small_blocks())).execute()
+
+
+def test_analyse_domains_caps_an_outlier_population_and_reports_the_metal_removed() -> None:
+    rng = np.random.default_rng(7)
+    rows = []
+    for h in range(10):
+        for i in range(60):
+            cu = float(np.exp(rng.normal(-1.2, 0.4)))
+            rows.append(comp(f"H{h}", i, "POR-HYP", cu, 0.3, 30.0 * h))
+    rows += [comp("H0", 70 + k, "POR-HYP", g, 0.3, 0.0) for k, g in enumerate((6.0, 9.0, 15.0))]
+    eda = AnalyseDomains(Loader(rows), EdaParams(decluster_sizes=(30.0,))).execute()
+    por = eda.domains["POR_HYP"]
+    choice = por.top_cut["cu"]
+    assert choice.departure
+    assert por.cap["cu"] == choice.cap
+    assert choice.samples_cut == 3
+    assert 0.0 < choice.metal_removed < 0.2
+    assert eda.samples["POR_HYP"].values["cu"].max() == pytest.approx(choice.cap)
+    assert por.cap["au"] is None  # gold has no outliers here
+
+
+def test_short_composites_are_excluded_from_estimation_and_statistics_are_length_weighted() -> None:
+    rows = [comp("H0", i, "POR-HYP", 0.4, 0.3, 0.0) for i in range(40)]
+    rows += [comp("H1", i, "POR-HYP", 0.2, 0.3, 50.0) for i in range(40)]
+    # a 1 m sliver at a contact (below half the nominal 4 m) and a 2 m residual
+    rows.append(replace(comp("H1", 40, "POR-HYP", 5.0, 0.3, 50.0), to_m=161.0))
+    rows.append(replace(comp("H0", 40, "POR-HYP", 0.1, 0.3, 0.0), to_m=162.0))
+    eda = AnalyseDomains(
+        Loader(rows), EdaParams(decluster_sizes=(1.0e6,), composite_length_m=4.0)
+    ).execute()
+    por = eda.domains["POR_HYP"]
+    assert por.n == 81
+    assert por.n_short_excluded == 1
+    assert eda.samples["POR_HYP"].n == 81
+    assert eda.samples["POR_HYP"].lengths.min() == pytest.approx(2.0)
+    # the declustered mean weights every composite by its cell weight times its length
+    ds = eda.samples["POR_HYP"]
+    cell = por.decluster["cu"].weights
+    expected = np.average(ds.values["cu"], weights=cell * ds.lengths)
+    assert por.declustered["cu"].mean == pytest.approx(expected)
+    assert por.decluster["cu"].declustered_mean == pytest.approx(expected)
+    assert ds.weights["cu"].sum() == pytest.approx(81)
+    assert por.raw["cu"].mean == pytest.approx(np.average(ds.raw["cu"], weights=ds.lengths))
+
+
+class RecordingFitter(CountingFitter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests: list[VariogramRequest] = []
+
+    def fit(self, request: VariogramRequest) -> FittedVariogram:
+        self.requests.append(request)
+        fit = super().fit(request)
+        model = replace(fit.model, plunge_deg=60.0, rotation_deg=30.0, azimuth_deg=120.0)
+        return replace(fit, model=model)
+
+
+class Duplicates:
+    def __init__(self, pairs: DuplicatePairs) -> None:
+        self.pairs = pairs
+
+    def load(self) -> DuplicatePairs:
+        return self.pairs
+
+
+def sheet_composites() -> list[Composite]:
+    """Holes through a thick POR stock and a 12 m supergene sheet whose base dips east."""
+    out = []
+    for h in range(6):
+        x = 40.0 * h
+        for i in range(30):
+            out.append(comp(f"H{h}", i, "POR-HYP", 0.4 + 0.01 * i, 0.3, x))
+        for i in range(3):
+            c = comp(f"H{h}", 40 + i, "VCL-SUP", 1.0 + 0.1 * i, 0.2, x)
+            out.append(replace(c, z=50.0 - 0.25 * x - 4.0 * i))
+    return out
+
+
+def test_fit_variograms_unfolds_thin_domains_reuses_the_cu_orientation_and_floors_the_nugget() -> (
+    None
+):
+    eda = AnalyseDomains(
+        Loader(sheet_composites()),
+        EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10)),
+    ).execute()
+    pairs = DuplicatePairs(
+        hole_ids=("H0", "H1", "H2"),
+        depth_m=np.array([2.0, 6.0, 162.0]),  # two POR samples, one supergene sample
+        original={"cu": np.array([0.4, 0.5, 1.0]), "au": np.array([0.3, 0.3, 0.2])},
+        duplicate={"cu": np.array([0.44, 0.45, 1.0]), "au": np.array([0.3, 0.3, 0.2])},
+    )
+    fitter = RecordingFitter()
+    FitVariograms(
+        fitter, VariographyParams(min_composites=10, thin_domain_m=30.0), None, Duplicates(pairs)
+    ).execute(eda)
+    by_key = {(r.domain, r.element): r for r in fitter.requests}
+    por, sup = by_key[("POR_HYP", "cu")], by_key[("SUPERGENE", "cu")]
+    assert not por.thin
+    assert sup.thin
+    # the sheet is unfolded against its base (bottom of the deepest composite, z' = 0)
+    assert np.ptp(sup.xyz[:, 2]) == pytest.approx(8.0, abs=0.5)
+    assert sup.xyz[:, 2].min() == pytest.approx(2.0, abs=0.5)
+    # duplicates give a positive measurement-error floor only where they fall
+    assert por.nugget_floor > 0
+    assert sup.nugget_floor == 0
+    # gold is fitted in the orientation found for copper
+    assert by_key[("POR_HYP", "au")].orientation == (120.0, 60.0, 30.0)
+    assert por.orientation is None
+    assert len(por.hole_index) == por.xyz.shape[0] == len(por.along_m)
