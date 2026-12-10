@@ -3,7 +3,9 @@
 `pgm interop` writes the curated drillholes, the model surfaces and the block model in the formats
 intended for import into Leapfrog Geo, Micromine, Datamine Studio, Surpac, GOCAD/SKUA and CAD tools
 (not verified in those packages), and reads each file back to check the geometry (AC20: every
-coordinate within 1e-6 m; a self round trip of the repository's own writers and readers). All coordinates are in the
+coordinate within 1e-6 m; a self round trip of the repository's own writers and readers). A
+self round trip cannot catch a file that only this package understands, so the DXF and OMF files
+are also checked by independent open readers (see "Independent checks" below). All coordinates are in the
 local **mine grid** (RL = elevation + 1000 m). The CRS chain to UTM zone 50S and the GeoPackage
 publication are separate steps; nothing here transforms coordinates.
 
@@ -62,17 +64,22 @@ ASCII `GOCAD TSurf 1`, one surface per file: `HEADER`, `ZPOSITIVE Elevation`, `T
 `TRGL i j k`, `END`. Vertex ids are 1-based and sequential. The reader accepts `VRTX` and `PVRTX`
 records and ignores properties.
 
-## Surpac string and DTM (`surpac/`)
+## Surpac string and triangle table (`surpac/`)
 
 - `.str` string files: header line, axis record `0, 0, 0, 0, 0, 0, 0`, one record per point as
   `string_no, Y, X, Z, description`, `0, 0.000, 0.000, 0.000,` closing each string and the final
   `0, 0.000, 0.000, 0.000, END`. Drillhole traces are one string per hole (`drillhole_traces.str`).
-- **DTM**: this project writes a text string/DTM pair that follows the publicly described layout:
-  `<surface>.str` holds the triangle vertices and `<surface>.dtm` is the triangle table
-  (`tri_no, p1, p2, p3`, 1-based). **This pair has not been validated in Surpac**, and nothing here
-  claims how Surpac stores its own files; the reader and the round-trip test cover the repository's
-  own writer and reader only. Treat the import into Surpac as untested and convert through DXF or
-  TSurf if needed.
+- **No `.dtm` file is written.** Earlier versions wrote a text triangle table under the `.dtm`
+  extension. The layout of a Surpac DTM could not be confirmed from an official GEOVIA/Dassault
+  specification (only third-party pages were reachable, and they describe the DTM as a binary file
+  that refers to a `.str` of vertices), so a file with that extension would claim a format this
+  project cannot vouch for. The repository's own triangle table is now `<surface>.tri`
+  (`tri_no, p1, p2, p3`, 1-based) next to `<surface>.str` with the vertices; the pair is a project
+  format that reuses the string layout for vertices. The `.str` layout follows public third-party
+  documentation (see References) and is labelled string-style text: it was not checked against
+  the vendor manual or opened in Surpac, and the round-trip test covers this repository's own
+  writer and reader only. To bring a surface into Surpac, import the DXF or TSurf and let the
+  package build its own DTM.
 
 ## Block model CSV (`block-csv/bukit-hijau_blocks.csv`)
 
@@ -80,9 +87,31 @@ One row per in-ground parent block: `xc,yc,zc` (centroid), `dx,dy,dz` (block siz
 `lith_code`, `weath_code`, `domain_code`. `pgm estimate` appends the grade, variance and class columns (see the data dictionary). The layout is the
 centroid-plus-size form intended for block model import into Leapfrog, Micromine, Datamine and
 Surpac (not verified in the packages).
-The grid is axis-aligned in the mine grid (rotation 0); the origin and sizes are also in
-`outputs/model/block_model.json`. Codes: lithology 0 AND, 1 VCL, 2 POR, 3 DYK; weathering 0 LCH,
-1 OXD, 2 SUP, 3 HYP; `domain_code = lith_code * 4 + weath_code`.
+
+A CSV cannot say where its grid starts or what its codes mean, so the exporter writes a sidecar
+`bukit-hijau_blocks.json` next to it with the **origin** (lower corner, mine grid), the
+**rotation** (0: the grid is axis-aligned in the mine grid), the **parent block size**, the
+**sub-block size** (none: the model is not sub-blocked), the grid shape, the coordinate system, the
+statement that air blocks are omitted, and the **code definitions**: lithology 0 AND, 1 VCL,
+2 POR, 3 DYK; weathering 0 LCH, 1 OXD, 2 SUP, 3 HYP; `domain_code = lith_code * 4 + weath_code`.
+The late phase `PO2` and the breccia `BRX` exist in the drillhole logs but are modelled as `POR`
+in the block model (ADR-0014); the sidecar says so. The origin and sizes are also in
+`outputs/model/block_model.json`.
+
+## Independent checks (AC53)
+
+After writing, `pgm interop` runs readers that are not this repository's:
+
+| File | Checker | What must hold |
+|---|---|---|
+| DXF | `ezdxf` auditor | no errors or fixed problems (the export fails otherwise) |
+| DXF | GDAL/OGR through `pyogrio` (already installed as a geopandas dependency) | the traces come back as line features and the surfaces as polygon features, on their layers, with Z |
+| OMF | the `omf` package: re-read the saved file and run its own `validate` | the project and every element validate (a truncated file is reported as a problem) |
+
+None of these is a commercial package. Passing them says the files are well formed for open
+readers; it does not say Leapfrog, Micromine, Datamine or Surpac will import them (that remains
+unverified). The results are in `outputs/interop/interop_report.md`. OGR reads the DXF
+polylines and 3DFACEs; it does not read XDATA, so the hole id of a trace is not checked there.
 
 ## Import back: footprint and contours
 

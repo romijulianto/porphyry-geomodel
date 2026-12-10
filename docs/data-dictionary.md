@@ -15,20 +15,38 @@ Layer naming and metadata rules are in `data-standards.md`.
 | | `x_mine`, `y_mine` | number | m | Mine-grid easting and northing |
 | | `z_rl` | number | m | Collar reduced level (elevation + 1000) |
 | | `max_depth` | number | m | Hole length |
-| | `hole_type` | code | | `DD` diamond core, `RC` reverse circulation |
+| | `hole_type` | code | | `DD` diamond core, `RCD` RC pre-collar with a diamond tail |
 | | `drilled_on` | date | | Start date |
+| | `precollar_m` | number | m | RC pre-collar depth (0 for a fully cored hole); no core, recovery or density exists above it |
+| | `plan_azimuth`, `plan_dip` | number | deg | Planned orientation; used only when a hole has no survey (curation then flags it `survey_confidence = LOW`) |
 | `survey` | `hole_id`, `depth` | text, number | m | Downhole station |
 | | `azimuth` | number | deg | Clockwise from mine-grid north |
 | | `dip` | number | deg | Negative downward (-90 vertical down) |
 | `assay` | `sample_id` | text | | Unique sample number |
 | | `hole_id`, `from_m`, `to_m` | | m | Interval (2 m) |
-| | `cu_pct`, `au_ppm` | number | %, g/t | Assay; may hold the injected defects (strings such as `<0.005`, sentinels such as `-99`) |
+| | `cu_pct`, `au_ppm` | number | %, g/t | Assay; may hold the injected defects (strings such as `<0.005`, sentinels such as `-99`); empty for an unsampled interval |
 | | `batch_id` | text | | Laboratory batch |
+| | `lab_method` | text | | Preparation and analytical method (e.g. fire assay AAS for Au, four-acid ICP for Cu) |
+| | `certificate_no` | text | | Laboratory certificate (one per batch) |
+| | `received_on`, `reported_on` | date | | Date the batch reached the laboratory and date it was reported |
+| | `sample_status` | code | | `ASSAYED`, or `NS` for an interval not sampled because of core loss (`sample_id` `NS-<hole>-<from>`; no grade) |
 | `lithology` | `hole_id`, `from_m`, `to_m` | | m | Logged interval |
-| | `lith_code` | code | | `AND` `VCL` `POR` `DYK` |
+| | `lith_code` | code | | `AND` `VCL` `POR` `DYK` and, from spec 003, `PO2` (late low-grade phase) and `BRX` (breccia) |
 | | `weathering` | code | | `LCH` `OXD` `SUP` `HYP` |
-| `qc` | `sample_id`, `batch_id` | text | | QC insert and its batch |
+| `alteration` | `hole_id`, `from_m`, `to_m` | | m | Logged interval |
+| | `alt_code` | code | | `POT` `PHY` `ARG` `PRO` `UNA` (potassic core, phyllic shell, argillic fringe and cap, propylitic halo); logged with errors near contacts |
+| `recovery` | `hole_id`, `from_m`, `to_m` | | m | Core run (3 m) |
+| | `recovery_pct`, `rqd_pct` | number | % | Recovery and RQD as a share of the run length; RQD never exceeds recovery |
+| `density` | `hole_id`, `from_m`, `to_m` | | m | Core piece measured |
+| | `density_t_m3` | number | t/m3 | Bulk density by the Archimedes method |
+| | `method` | code | | `ARCH`, or `ARCH-WAX` where the rock is porous (density below 2.45 t/m3) and was wax-coated |
+| `seqcu` | `sample_id` | text | | Routine sample (oxide, leached and supergene rock only) |
+| | `cu_t_pct`, `cu_as_pct`, `cu_cn_pct` | number | % | Total, acid-soluble and cyanide-soluble copper; `cu_as + cu_cn <= cu_t` |
+| `multielement` | `sample_id` | text | | Routine sample |
+| | `mo_ppm`, `s_pct` | number | ppm, % | Molybdenum and sulphur |
+| `qc` | `sample_id`, `batch_id` | text | | QC insert and its batch; the id comes from the same ticket book as the routine samples (blind) |
 | | `qc_type` | code | | `crm`, `blank`, `duplicate` |
+| | `duplicate_type` | code | | `field`, `coarse` (crusher reject) or `pulp` (duplicates only; each type has its own HARD limit) |
 | | `crm_id` | text | | Reference material (CRM rows) |
 | | `parent_sample_id` | text | | Original sample (duplicates) |
 | | `preceding_sample_id` | text | | Sample that went through the lab before (blank contamination check) |
@@ -36,6 +54,7 @@ Layer naming and metadata rules are in `data-standards.md`.
 | `crm` | `crm_id` | text | | `CRM-L`, `CRM-M`, `CRM-H` (fictional values) |
 | | `cu_cert`, `cu_sd`, `au_cert`, `au_sd` | number | %, g/t | Certified value and standard deviation |
 | `manifest.json` | | json | | Seed, counts and locations of every injected defect |
+| `truth/true_log.csv` (git-ignored) | `hole_id, from_m, to_m, lith_code, weathering, alt_code` | table | | The true logs, before the logging errors; only used to judge the model |
 | `truth/true_field.npz` (git-ignored) | `x`, `y`, `z`, `cu_pct`, `au_ppm`, ... | arrays | | True grade field on a regular grid; only used to judge results |
 
 Detection limits: Cu 0.001 %, Au 0.005 g/t.
@@ -44,7 +63,7 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 
 | File | Fields |
 |---|---|
-| `curated/*.csv` | The tables above after curation (`curation_log.csv` lists every repair); `assay.csv` gains `cu_flag, au_flag` (`ok`, `below_detection`, `missing`) because a curated below-detection value (half the limit) is no longer distinguishable from a measured one. This is the database that `pgm gis` publishes |
+| `curated/*.csv` | The **frozen modelling extract**: the tables above after curation, plus `extract_manifest.json` (extract name `BH-extract-<date>-v<n>-<hash>`, cut-off date, SHA-256 of every table, query counts). `assay.csv` gains `cu_flag, au_flag` (`ok`, `below_detection`, `missing`, `sentinel`, `quarantined`) because a curated below-detection value (half the limit) is no longer distinguishable from a measured one, and `qc_status` (`accepted`, `failed_batch`, `blank_adjacent`); `collar.csv` gains `survey_confidence` (`HIGH`, `LOW`) and `survey.csv` gains `source` (`measured`, `planned`). Sampled intervals are never trimmed or merged and no value is interpolated. This is the database that `pgm gis` publishes |
 | `composites.csv` | `hole_id, from_m, to_m` (4 m), `domain` (`<LITH>-<WEATH>`), `x, y, z` (mine grid, interval midpoint), `cu_pct, au_ppm` (length-weighted; below-detection at half the limit), `cu_capped_pct, au_capped_ppm` (after capping), `cu_length_m, au_length_m` (assayed length) |
 | `cap_thresholds.csv` | Capping threshold per domain and element (99.5th percentile) |
 | `composite_rejected_holes.csv` | Holes that could not be composited and why |
@@ -56,8 +75,11 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 |---|---|
 | `validation/issues.csv` | `defect_type, severity, table, hole_id, key, message` |
 | `curation/curation_log.csv` | `rule, table, hole_id, key, detail` |
+| `curation/queries.csv` | The query register: `query_id, raised_on, rule, table, hole_id, key, description, owner, status, treatment_in_extract` (owner: `survey`, `laboratory`, `project_geologist`, `database_manager`; status `open` or `closed`) |
 | `curation/excluded_holes.csv` | `hole_id, reason` |
-| `qaqc/qaqc_summary.json` | Flagged batches, contaminated blanks, HARD percentile, pass fractions |
+| `qaqc/qaqc_summary.json` | Flagged batches, contaminated blanks, CRM mislabels, HARD percentile and pass fraction per duplicate type, moving-average bias per CRM |
+| `qaqc/reassay_requests.csv` | The re-assay request list: `sample_id, hole_id, from_m, to_m, batch_id, reason, detail` (`failed_batch` or `blank_adjacent`) |
+| `qaqc/batch_impact.csv` | Impact analysis per failed batch: samples, metres, holes, mean grades, CRM bias, metal overstated, share of all metres |
 | `model/block_model.csv` | In-ground blocks, see section 4 |
 | `model/model_validation.json` | Agreement with the logs, hold-out and accuracy against the true geometry |
 | `estimation/domain_statistics.csv` | `domain, element, n, n_holes, cap, raw_mean, capped_mean, capped_std, capped_cv, capped_max, declustered_mean, naive_mean, cell_size_m` |
@@ -93,19 +115,24 @@ Leapfrog, Micromine, Datamine and Surpac imports; axis-aligned in the mine grid.
 Every layer has a row in `meta_layer` (`layer_name, title, source, crs_epsg, created, synthetic,
 license, geometry_type, n_features`). Counts below are from the default configuration.
 
-The drillhole layers and tables hold the **curated** database (118 of the 120 holes; the two holes
-without a survey are excluded), never the raw one. `pgm gis` reads `data/processed/curated/` and stops
+The drillhole layers and tables hold the **curated** database (all 120 holes: the two holes
+without a survey are kept with their planned orientation and `survey_confidence = LOW`), never the raw one. `pgm gis` reads `data/processed/curated/` and stops
 with an instruction to run `pgm curate` when that folder is missing.
 
 | Layer | Geometry | EPSG | Fields |
 |---|---|---:|---|
-| `dh_collar_pt` | Point | 32750 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on` |
+| `dh_collar_pt` | Point | 32750 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on, precollar_m, plan_azimuth_deg, plan_dip_deg, survey_confidence` |
 | `dh_trace_ln3d` | LineString Z | 32750 | `hole_id, max_depth_m, n_assays` |
 | `dh_composite_pt3d` | Point Z | 32750 | `hole_id, from_m, to_m, domain, cu_pct, au_ppm, cu_capped_pct, au_capped_ppm` |
 | `dh_legacycollar_pt` | Point | 32750 | `hole_id, easting_legacy, northing_legacy, datum_shift_m, operation, operation_accuracy_m` |
-| `dh_assay_tbl` | table | | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id` (`flag`: `ok`, `below_detection`, `sentinel`, `missing`) |
+| `dh_assay_tbl` | table | | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id, lab_method, certificate_no, received_on, reported_on, sample_status, qc_status` (`flag`: `ok`, `below_detection`, `sentinel`, `missing`, `quarantined`) |
 | `dh_lithology_tbl` | table | | `hole_id, from_m, to_m, lith_code, weathering` |
-| `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg, dip_deg` |
+| `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg, dip_deg, source` |
+| `dh_alteration_tbl` | table | | `hole_id, from_m, to_m, alt_code` |
+| `dh_recovery_tbl` | table | | `hole_id, from_m, to_m, recovery_pct, rqd_pct` |
+| `dh_density_tbl` | table | | `hole_id, from_m, to_m, density_t_m3, method` |
+| `dh_seqcu_tbl` | table | | `sample_id, cu_t_pct, cu_as_pct, cu_cn_pct` |
+| `dh_multielement_tbl` | table | | `sample_id, mo_ppm, s_pct` |
 | `geochem_soil_pt` | Point | 32750 | `sample_id, sample_type, collected_on, x_mine, y_mine, elevation_m, cu_ppm, au_ppb, mo_ppm, as_ppm, pb_ppm, zn_ppm` |
 | `geochem_rockchip_pt` | Point | 32750 | as soil plus `lith_code, alteration, weathering` |
 | `geophys_mag_pt` | Point | 32750 | `line_id, station_id, x_mine, y_mine, tmi_nt` (synthetic residual total field, RTP-equivalent) |
@@ -130,12 +157,12 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 
 | List | Codes |
 |---|---|
-| lithology | `AND` andesite lava, `VCL` volcaniclastic, `POR` diorite porphyry stock, `DYK` late barren dyke |
+| lithology | `AND` andesite lava, `VCL` volcaniclastic, `POR` diorite porphyry stock, `PO2` late low-grade porphyry phase, `BRX` hydrothermal breccia, `DYK` late barren dyke |
 | weathering | `LCH` leached cap, `OXD` oxide, `SUP` supergene, `HYP` hypogene |
 | alteration | `POT` potassic, `PHY` phyllic, `PRO` propylitic, `ARG` argillic, `SIL` silicic, `UNA` unaltered |
 | sample type | `SOIL`, `ROCK_CHIP`, `CORE`, `CHANNEL` |
-| QC type | `crm`, `blank`, `duplicate` |
-| hole type | `DD`, `RC` |
+| QC type | `crm`, `blank`, `duplicate` (duplicate type: `field`, `coarse`, `pulp`) |
+| hole type | `DD`, `RC`, `RCD` (RC pre-collar with a diamond tail) |
 | confidence | `HIGH`, `MED`, `LOW` |
 | estimation domain | `POR_HYP`, `HALO_HYP`, `SUPERGENE`, `OXIDE`, `LEACHED`, `WASTE` (dyke, not estimated) |
 | resource class (illustrative) | `Indicated`, `Inferred`; `Measured` is never assigned |
@@ -144,7 +171,9 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 
 Schema `geodb`: one table per drillhole and surface layer above with the same name and columns plus a
 `geom` column (EPSG:32750), code-list tables `std_*`, `CHECK (from_m < to_m)`, foreign keys to the
-collar and the code lists, and an exclusion constraint that forbids overlapping intervals of a hole.
+collar and the code lists, and an exclusion constraint that forbids overlapping intervals of a hole
+(lithology, assay, alteration and core-run tables). The sequential-copper and multi-element tables
+reference `dh_assay_tbl (sample_id)`; recovery and RQD are bounded to 0-100 and density is positive.
 PostGIS is verified in CI only (`docs/limitations.md`); because SQLite does not enforce these rules,
 `tests/integration/gis/test_constraint_parity.py` checks the published layers against the same
 constraints without a database.
