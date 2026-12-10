@@ -1,5 +1,7 @@
 """Composition root: wires adapters into use cases from the settings."""
 
+from pathlib import Path
+
 from porphyry_geomodel.application.composite_assays import CompositeAssays
 from porphyry_geomodel.application.review_qaqc import ReviewQaqc
 from porphyry_geomodel.application.validate_database import ValidateDatabase
@@ -21,14 +23,20 @@ def build_generator(settings: Settings) -> SyntheticPorphyryGenerator:
     return SyntheticPorphyryGenerator(settings.synth)
 
 
-def build_validator(settings: Settings) -> ValidateDatabase:
-    """Validation use case reading the raw CSV directory (collars are tested against the permit)."""
+def build_validator(
+    settings: Settings, raw_dir: Path | None = None, report_dir: Path | None = None
+) -> ValidateDatabase:
+    """Validation use case reading the raw CSV directory (collars are tested against the permit).
+
+    ``raw_dir`` replaces ``paths.raw_dir`` and ``report_dir`` replaces ``outputs/validation`` (the
+    blind defect run validates a database of its own).
+    """
     permit = ShapelyPermitContainment(
         gc.build_permit(settings).execute().outline_utm, gc.build_transform(settings)
     )
     return ValidateDatabase(
-        CsvDrillholeRepository(settings.paths.raw_dir),
-        FileValidationReportWriter(settings.paths.outputs_dir / "validation"),
+        CsvDrillholeRepository(raw_dir or settings.paths.raw_dir),
+        FileValidationReportWriter(report_dir or settings.paths.outputs_dir / "validation"),
         default_rules(
             terrain(settings),
             settings.modelling.curation.elevation_threshold_m,
