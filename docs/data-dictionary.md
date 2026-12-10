@@ -216,10 +216,16 @@ Integrity is enforced by the database:
   exclusion constraint that forbids overlapping intervals of a hole in five tables: lithology,
   assay, alteration, core run (`dh_recovery_tbl`) and density.
 - Status and flag columns are `CHECK` lists or foreign keys to a code table: the assay flags,
-  `sample_status` and `qc_status`, the survey `source`, the density `method`, the QC type, the
-  survey confidence, the forest function, the PPKH status, the plan zone and the parcel holder.
-- Collars are `PointZ` with `CHECK (abs(ST_Z(geom) - elevation_m) < 0.01)`. Composites and the
-  stock TIN are `PointZ` and `PolygonZ`.
+  `sample_status` and `qc_status`, the survey `source` (`measured`, `planned`, and the curated
+  `azimuth_interpolated` and `azimuth_planned` of a magnetite-disturbed station), the density
+  `method`, the QC type, the survey confidence, the collar survey method, the survey instrument
+  and north reference, the forest function, the PPKH status (including `OPEN_PIT_PROHIBITED`),
+  the plan zone and the parcel holder.
+- Collars are `PointZ`: X and Y are the delivered SRGI2013 fix, Z is the orthometric
+  `elevation_m` after curation, with `CHECK (abs(ST_Z(geom) - elevation_m) < 0.01)`. That is the
+  vertical datum of every other 3D layer, so a collar sits on its trace; `rl_m` (H + 1000 m) and
+  the delivered `ellipsoidal_height_m` and `geoid_n_m` are attributes (ADR-0026). Composites and
+  the stock TIN are `PointZ` and `PolygonZ`.
 - Assay detection limits are positive, and units are `pct`, `ppm` or `ppb`.
 - The `+towgs84=0,0,0,0,0,0,0` term of the EPSG:9490 row in `spatial_ref_sys` is stated, with the
   reason, in the comment of `schema.sql` (the same null step the pipeline takes).
@@ -234,7 +240,7 @@ pipeline in `tests/integration/gis/test_postgis_spatial.py`:
 | `v_permit_overlap_zone` | hectares of the permit inside each overlay zone | `overlap_ha_permit` of the land layers (0.01 ha) |
 | `v_permit_overlap_class` | the same per class and PPKH status, with the part of the permit outside every forest zone (`APL`) and plan zone (`NONE`) | `permit_overlap_tbl` (0.01 ha) |
 | `v_collar_outside_permit` | collars whose position is not covered by the permit polygon | shapely `covers`, as the validator rule (exact) |
-| `composites_near_stock(max_m, surface)` | composites within a 3D distance of the stock TIN, with the distance. The distance is unsigned and measured to the contact surface, not to a solid | a numpy point-to-triangle distance (1e-3 m) |
+| `composites_near_stock(max_m, surface)` | composites within a 3D distance of the stock TIN, with the distance. The distance is unsigned and measured to the contact surface, not to a solid. The TIN is the stock contact of the geological model of the same run, built with the fault interpreted from the data (ADR-0024); the CI job loads a stand-in dome because it does not run GemPy | a numpy point-to-triangle distance (1e-3 m) |
 | `qc_failures_by_batch(...)`, `v_qc_failures_by_batch` | per batch: CRM inserts, failures, consecutive warnings, mislabels, contaminated blanks, failed or not | `assess_batches` of `domain/qaqc_actions.py` (exact) |
 
 `roles.sql` creates two `NOLOGIN` group roles and no password: `geodb_reader` (SELECT on all tables and
