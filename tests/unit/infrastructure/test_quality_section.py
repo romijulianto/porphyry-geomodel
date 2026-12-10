@@ -66,3 +66,20 @@ def test_each_class_is_compared_with_the_truth_and_a_biased_inferred_is_called_o
     assert "| Stock (POR_HYP) | Inferred | CU (%) |" in text
     assert "+43 %" in text  # 0.090 / 0.21
     assert "overestimated" in text
+
+
+def test_the_inferred_call_out_names_every_scope_where_it_holds() -> None:
+    v = {
+        "truth": [
+            _class_row("ALL", "Indicated", 0.002, 0.065),
+            _class_row("ALL", "Inferred", 0.006, 0.028),
+            _class_row("POR_HYP", "Indicated", 0.013, 0.309),
+            _class_row("POR_HYP", "Inferred", 0.120, 0.178),
+        ]
+    }
+    text = "\n".join(FileResourceWriter._quality_section(v, None))
+    call_out = next(line for line in text.splitlines() if "overestimated" in line)
+    assert "all domains" in call_out
+    assert "+21 %" in call_out
+    assert "the stock (POR_HYP)" in call_out
+    assert "+67 %" in call_out  # 0.120 / 0.178

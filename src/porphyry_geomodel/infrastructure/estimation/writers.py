@@ -766,17 +766,23 @@ def _class_quality(classes: list[dict], scopes: dict[str, str]) -> list[str]:  #
         for t in cu
         if t["truth_mean"] and t["truth_mean"] > 0
     }
+    names = {"ALL": "all domains", STOCK: f"the stock ({STOCK})"}
+    biased = []
     for dom in scopes:
         ind, inf = rel.get((dom, "Indicated")), rel.get((dom, "Inferred"))
         if ind is not None and inf is not None and inf > ind + 0.05:
-            lines += [
-                "",
-                f"In {scopes[dom].lower()}, the Inferred blocks are overestimated by "
-                f"{100 * inf:+.0f} % against the true field, the Indicated by {100 * ind:+.0f} %: "
-                "where Inferred grades above Indicated, the difference is largely estimation "
-                "bias in sparsely drilled ground, not better material.",
-            ]
-            break
+            biased.append(
+                f"in {names.get(dom, dom)} the Inferred blocks are overestimated by "
+                f"{100 * inf:+.0f} % against the true field, the Indicated by {100 * ind:+.0f} %"
+            )
+    if biased:
+        text = "; ".join(biased)
+        lines += [
+            "",
+            text[0].upper() + text[1:] + ": where Inferred grades above Indicated, the "
+            "difference is largely estimation bias in sparsely drilled ground, not better "
+            "material.",
+        ]
     return lines
 
 
