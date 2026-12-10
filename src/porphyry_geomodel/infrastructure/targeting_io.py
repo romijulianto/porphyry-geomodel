@@ -294,7 +294,7 @@ def report_markdown(result: TargetingResult) -> str:
     lines += [f"| {k} | {v.layer_auc[k]:.3f} | {v.drop_one_auc[k]:.3f} |" for k in v.layer_auc]
     lines += [
         "",
-        f"The contact layer: {v.contact_verdict}",
+        v.contact_verdict,
         "",
         "## Success-rate curve",
         "",

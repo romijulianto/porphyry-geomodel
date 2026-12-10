@@ -193,7 +193,7 @@ def gis_dir(settings: Settings) -> Path:
 
 
 def gpkg_path(settings: Settings) -> Path:
-    """The project GeoPackage (EPSG:32750 layers plus the regional EPSG:4326 layer)."""
+    """The project GeoPackage (EPSG:9490 layers plus the regional EPSG:4326 layer)."""
     return gis_dir(settings) / settings.gis.geodb.gpkg_name
 
 
