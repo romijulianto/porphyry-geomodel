@@ -42,6 +42,11 @@ def standardised_label(element: str) -> str:
     return f"standardised variogram of {ELEMENT_NAME.get(element, element)} (sill 1, no unit)"
 
 
+def declustering_label(element: str) -> str:
+    """Y label of the declustering curve: a ratio of two means, so no grade unit."""
+    return f"declustered / naive mean of {ELEMENT_NAME.get(element, element)} (ratio, no unit)"
+
+
 def grade_norm(values: Array, upper_pct: float = 99.0) -> LogNorm:
     """Logarithmic colour ramp from the 1st to the ``upper_pct`` percentile of positive grades.
 
@@ -88,7 +93,7 @@ def plot_declustering(eda: EdaResult, path: Path) -> None:
             )
         ax.axhline(1.0, color=GREY, lw=0.8)
         ax.set_xlabel("cell size (m)")
-        ax.set_ylabel(f"declustered / naive mean of {ELEMENT_LABEL[e]}")
+        ax.set_ylabel(declustering_label(e))
         ax.grid(alpha=0.25)
     axes[0].legend(fontsize=7)
     fig.suptitle("Cell declustering: star = chosen size (minimum declustered mean)", fontsize=10)
@@ -155,7 +160,8 @@ def plot_truth_scatter(
             ax.set_xlabel(f"true {ELEMENT_LABEL[e]}")
             ax.set_ylabel(f"{method.upper()} {ELEMENT_LABEL[e]}")
             ax.grid(alpha=0.25)
-            ax.set_title(f"{method.upper()} vs true, {e.upper()}", fontsize=9)
+            ax.set_title(f"{method.upper()} vs true, {e.capitalize()}", fontsize=9)
+    fig.tight_layout()  # keeps the top row's x labels clear of the bottom row's titles
     _footer(fig)
     _save(fig, path)
 
@@ -260,7 +266,7 @@ def plot_grade_tonnage(result: ResourceResult, path: Path) -> None:
     ax2.plot(
         result.curve_cutoffs, result.curve_au, color=ORANGE, marker="s", ms=3, label="Au (g/t)"
     )
-    ax2.set_ylabel("mean grade above cut-off")
+    ax2.set_ylabel("mean grade above cut-off (Cu %; Au g/t)")
     for c in result.params.cutoffs_cu_pct:
         ax.axvline(c, color=GREY, lw=0.6, ls=":")
     h1, l1 = ax.get_legend_handles_labels()
