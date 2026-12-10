@@ -1,6 +1,7 @@
 """Writers of the estimation plan: kriging neighbourhood analysis and contact analysis."""
 
 import csv
+import textwrap
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,8 @@ from porphyry_geomodel.infrastructure.estimation.charts import (
     plt,
 )
 
-STAGES = ("parent size", "max samples", "min samples", "discretisation")
+STAGES = ("parent size", "parent size (typical)", "max samples", "min samples", "discretisation")
+UNITS = {"cu": "%", "au": "g/t"}
 
 
 def _size(size: tuple[float, float, float]) -> str:
@@ -63,7 +65,9 @@ class FileKnaWriter:
             f"Domains {', '.join(p.domains)}, element {p.element}; {p.n_test} test positions per "
             f"domain. Block size and largest neighbourhood are judged on well-informed positions "
             f"(within {p.informed_m:g} m of a composite); the smallest neighbourhood on positions "
-            "anywhere in the domain. Metrics: slope of regression of the true on the estimated "
+            "anywhere in the domain. The parent sweep is repeated on typical positions (those at "
+            "the median distance to the nearest composite) and reported, not used for the choice. "
+            "Metrics: slope of regression of the true on the estimated "
             "grade, kriging efficiency (BV - KV) / BV, weight simple kriging gives to the mean, "
             "sum of negative ordinary-kriging weights.",
             "",
@@ -78,9 +82,11 @@ class FileKnaWriter:
             rows = [r for r in result.rows if r.stage == stage]
             if not rows:
                 continue
+            where = dict(result.test_positions).get(stage)
             lines += [
                 f"## {stage.capitalize()}",
                 "",
+                *([f"Test positions: {where}.", ""] if where else []),
                 "| Parent (m) | Disc. | Min | Max | Estimated | Slope mean | Slope median | KE "
                 "| SK mean weight | Neg. weights | BV change | Chosen |",
                 "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
@@ -93,12 +99,16 @@ class FileKnaWriter:
         )
 
     def _plot(self, result: KnaResult) -> None:
-        fig, axes = plt.subplots(1, 3, figsize=(13, 3.8))
+        fig, axes = plt.subplots(1, 4, figsize=(16, 4.4))
+        where = dict(result.test_positions)
         for ax, stage, x_of, label in (
             (axes[0], "parent size", lambda r: r.parent_size[0], "parent block edge (m)"),
-            (axes[1], "max samples", lambda r: r.max_samples, "maximum composites"),
-            (axes[2], "min samples", lambda r: r.min_samples, "minimum composites"),
+            (axes[1], "parent size (typical)", lambda r: r.parent_size[0], "parent block edge (m)"),
+            (axes[2], "max samples", lambda r: r.max_samples, "maximum composites"),
+            (axes[3], "min samples", lambda r: r.min_samples, "minimum composites"),
         ):
+            title = stage.capitalize() + (f": {where[stage]}" if stage in where else "")
+            ax.set_title(textwrap.fill(title, 42), fontsize=8)
             rows = [r for r in result.rows if r.stage == stage]
             if not rows:
                 ax.axis("off")
@@ -131,7 +141,11 @@ class FileKnaWriter:
             ax.grid(alpha=0.25)
         axes[0].legend(fontsize=7, loc="lower left")
         axes[0].set_ylabel("pooled mean over the test blocks")
-        fig.suptitle("Kriging neighbourhood analysis (dashed: chosen)", fontsize=10)
+        fig.suptitle(
+            "Kriging neighbourhood analysis (dashed: chosen; the typical-position sweep is "
+            "reported, not used for the choice)",
+            fontsize=10,
+        )
         _footer(fig)
         fig.tight_layout()
         _save(fig, self._dir / "kna.png")
@@ -184,8 +198,8 @@ class FileContactWriter:
                     -result.choice.distance_m, result.choice.distance_m, color=GREY, alpha=0.12
                 )
             ax.set_xlabel(f"along-hole distance to the contact (m): {a} < 0 < {b}")
-            ax.set_ylabel(f"{element.upper()} mean")
-            ax.set_title(f"{element.upper()}", fontsize=9)
+            ax.set_ylabel(f"{element.capitalize()} mean ({UNITS.get(element, '')})")
+            ax.set_title(element.capitalize(), fontsize=9)
             ax.legend(fontsize=7)
             ax.grid(alpha=0.25)
         fig.suptitle(f"Contact {a} / {b}: {result.choice.kind} boundary", fontsize=10)

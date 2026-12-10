@@ -125,18 +125,30 @@ class SearchParams:
 
 @dataclass(frozen=True)
 class SearchRule:
-    """How the search radii follow the variogram ranges."""
+    """How the search radii follow the variogram ranges.
+
+    ``min_samples`` must exceed ``max_per_hole``, so that at least two holes inform every
+    estimate (spec 004 AC74): one hole alone gives a block the grade of a single intersection.
+    """
 
     factor: float = 1.0
     min_radius_m: float = 100.0
     max_radius_m: float = 300.0
-    min_samples: int = 4
+    min_samples: int = 5
     max_samples: int = 24
     max_per_hole: int = 4
     candidates: int = 64
     max_distance_m: float = 150.0
     discretisation: tuple[int, int, int] = (2, 2, 2)
     idw_power: float = 2.0
+
+    def __post_init__(self) -> None:
+        """Reject a neighbourhood that one hole can fill on its own."""
+        if self.min_samples <= self.max_per_hole:
+            raise ValueError(
+                f"min_samples ({self.min_samples}) must exceed max_per_hole "
+                f"({self.max_per_hole}) so that at least two holes inform a block"
+            )
 
     def params(self, model: VariogramModel) -> SearchParams:
         """Search parameters of a fitted model."""
@@ -163,7 +175,10 @@ class KnaParams:
 
     Block size and largest neighbourhood are judged on ``n_test`` well-informed test positions
     per domain (sub-blocks within ``informed_m`` of a composite); the smallest neighbourhood on
-    test positions anywhere in the domain (coverage).
+    test positions anywhere in the domain (coverage). The parent sweep is repeated, for the
+    record, on typical positions: the ``n_test`` sub-blocks whose distance to the nearest
+    composite is closest to the median of the domain (spec 004 AC74). Minimum candidates not
+    above the search's ``max_per_hole`` are skipped.
     """
 
     parent_sizes: tuple[tuple[float, float, float], ...] = (
@@ -175,7 +190,7 @@ class KnaParams:
         (60.0, 60.0, 10.0),
     )
     max_samples: tuple[int, ...] = (8, 12, 16, 24, 32)
-    min_samples: tuple[int, ...] = (2, 4, 6, 8, 10)
+    min_samples: tuple[int, ...] = (5, 6, 8, 10, 12)
     discretisations: tuple[tuple[int, int, int], ...] = (
         (2, 2, 1),
         (3, 3, 1),
@@ -234,6 +249,8 @@ class KnaResult:
     plan: NeighbourhoodPlan
     reasons: tuple[str, ...]
     params: KnaParams
+    #: stage -> which test positions it used (labels of the KNA figure)
+    test_positions: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -291,6 +308,11 @@ class ResourceParams:
     smoothing_passes: int = 2
     pit: PitEconomics = field(default_factory=PitEconomics)
     pit_cell_m: tuple[float, float, float] = (30.0, 30.0, 10.0)
+    #: no block is estimated farther than this below the deepest composite of its domain within
+    #: the search reach (``max_distance_m``) horizontally; ``None`` disables the limit (AC69).
+    #: Default: half the 90 m nominal drill spacing.
+    max_below_data_m: float | None = 45.0
+    depth_band_m: float = 100.0  # elevation bands of the class-by-depth table
 
 
 @dataclass(frozen=True)
@@ -495,6 +517,10 @@ class EstimationResult:
     plan: NeighbourhoodPlan | None = None
     raw_class_code: Array | None = None  # before the smoothing of the classes
     boundary: BoundaryChoice | None = None
+    #: distance below the deepest composite of the block's domain in its footprint (AC69)
+    below_data_m: Array | None = None
+    below_data_limit_m: float | None = None
+    n_beyond_limit: int = 0  # sub-blocks left unestimated because they lie beyond the limit
 
     def estimated(self, element: str = "cu") -> NDArray[np.bool_]:
         """Blocks with an ordinary kriging estimate of the element."""

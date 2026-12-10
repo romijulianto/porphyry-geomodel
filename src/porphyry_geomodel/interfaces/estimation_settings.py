@@ -88,7 +88,7 @@ class SearchSettings(_Model):
     factor: float = 1.0
     min_radius_m: float = 100.0
     max_radius_m: float = 300.0
-    min_samples: int = 4
+    min_samples: int = 5  # above max_per_hole: two holes inform every block (spec 004 AC74)
     max_samples: int = 24
     max_per_hole: int = 4
     candidates: int = 64
@@ -152,6 +152,10 @@ class ResourceSettings(_Model):
     smooth_classes: bool = True
     smoothing_passes: int = 2
     pit: PitSettings = Field(default_factory=PitSettings)
+    # AC69: no grade farther below the deepest composite of a block's domain (within the
+    # search reach horizontally) than this; half the 90 m nominal drill spacing. null: no limit
+    max_below_data_m: float | None = 45.0
+    depth_band_m: float = 100.0
 
 
 class KnaSettings(_Model):
@@ -260,4 +264,6 @@ class EstimationSettings(_Model):
                 recoveries={k: MetallurgicalRecovery(*v) for k, v in r.pit.recoveries.items()},
             ),
             pit_cell_m=r.pit.cell_m,
+            max_below_data_m=r.max_below_data_m,
+            depth_band_m=r.depth_band_m,
         )

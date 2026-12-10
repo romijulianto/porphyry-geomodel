@@ -285,6 +285,35 @@ def test_class_smoothing_never_lifts_a_block_near_a_low_confidence_hole_above_in
     assert (out.blocks.extra["class_code"][near] == INFERRED).all()
 
 
+def test_blocks_too_far_below_the_drilling_are_not_estimated() -> None:
+    """Spec 004 AC69: no grade is extrapolated beyond a stated depth below the deepest
+    composite of the domain in the block's footprint."""
+    shallow = [  # POR composites from z = 100 down to z = 60 only
+        c for c in composites() if not (c.domain == "POR-HYP" and c.z < 60.0)
+    ]
+    eda = AnalyseDomains(
+        Loader(shallow), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    resource = ResourceParams(max_below_data_m=25.0)
+    out = EstimateGrades(estimators(), SearchRule(), resource).execute(
+        small_blocks(), eda, fitted(eda)
+    )  # type: ignore[arg-type]
+    below = out.blocks.extra["below_data_m"]
+    por = out.result.domain_index == ALL_DOMAINS.index("POR_HYP")
+    z = out.blocks.definition.centroids()[:, 2]
+    assert below[por & (z > 60.0)] == pytest.approx(0.0)
+    assert below[por & (z == 25.0)] == pytest.approx(35.0)
+    cu = out.result.estimates["ok"]["cu"]
+    assert np.isnan(cu[por & (below > 25.0)]).all()  # beyond the limit: not estimated
+    assert np.isnan(out.result.estimates["nn"]["cu"][por & (below > 25.0)]).all()
+    assert np.isfinite(cu[por & (below <= 25.0) & (z < 80.0)]).all()
+    assert (
+        np.isnan(out.result.class_code[por & (below > 25.0)]).all()
+        or (out.result.class_code[por & (below > 25.0)] == 0).all()
+    )
+    assert out.result.below_data_limit_m == 25.0
+
+
 def test_estimate_grades_requires_all_estimators() -> None:
     with pytest.raises(ValueError, match="missing estimators"):
         EstimateGrades({"ok": FakeEstimator("ok", 1.0)})  # type: ignore[dict-item]
@@ -505,7 +534,15 @@ class FakeProbe:
         60.0: 0.84,
     }
     SLOPE: ClassVar[dict[int, float]] = {8: 0.91, 12: 0.948, 16: 0.958, 24: 0.960, 32: 0.960}
-    COVER: ClassVar[dict[int, float]] = {2: 1.0, 4: 1.0, 6: 0.97, 8: 0.96, 10: 0.8}
+    COVER: ClassVar[dict[int, float]] = {
+        2: 1.0,
+        4: 1.0,
+        5: 1.0,
+        6: 0.97,
+        8: 0.96,
+        10: 0.8,
+        12: 0.7,
+    }
 
     def __init__(self) -> None:
         self.requests: list[EstimationRequest] = []
@@ -554,6 +591,47 @@ def test_neighbourhood_analysis_chooses_parent_block_neighbourhood_and_discretis
     assert written == [result]
 
 
+def test_kna_keeps_the_minimum_above_the_samples_one_hole_may_give() -> None:
+    """Spec 004 AC74: a minimum above ``max_per_hole`` means at least two holes inform a block."""
+    with pytest.raises(ValueError, match="two holes"):
+        SearchRule(min_samples=4, max_per_hole=4)
+    assert min(KnaParams().min_samples) > SearchRule().max_per_hole
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    params = KnaParams(n_test=40, min_samples=(2, 4, 6, 8, 10))
+    result = AnalyseNeighbourhood(FakeProbe(), SearchRule(), params).execute(
+        small_blocks(), eda, fitted(eda)
+    )
+    tried = {r.min_samples for r in result.rows if r.stage == "min samples"}
+    assert tried == {6, 8, 10}
+    assert result.plan.min_samples > SearchRule().max_per_hole
+    assert any("2, 4" in r and "max_per_hole" in r for r in result.reasons)
+
+
+def test_kna_also_sweeps_the_parent_block_at_typical_positions_and_labels_each_set() -> None:
+    """Spec 004 AC74: the parent sweep runs at median-informed positions too, and every stage
+    says which test positions it used."""
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    probe = FakeProbe()
+    params = KnaParams(n_test=40)
+    result = AnalyseNeighbourhood(probe, SearchRule(), params).execute(
+        small_blocks(), eda, fitted(eda)
+    )
+    typical = [r for r in result.rows if r.stage == "parent size (typical)"]
+    informed = [r for r in result.rows if r.stage == "parent size"]
+    assert [r.parent_size for r in typical] == [r.parent_size for r in informed]
+    assert not any(r.chosen for r in typical)  # reported beside the decision, not used by it
+    assert any("typical" in r for r in result.reasons)
+    labels = dict(result.test_positions)
+    assert set(labels) == {"parent size", "parent size (typical)", "max samples", "min samples"}
+    assert "within 30 m" in labels["parent size"]
+    assert "median distance" in labels["parent size (typical)"]
+    assert "anywhere" in labels["min samples"]
+
+
 def test_contact_analysis_profiles_the_grade_and_marks_the_shared_composites() -> None:
     out = []
     for h in range(4):
@@ -584,7 +662,7 @@ def test_estimate_grades_on_parent_cells_with_inheritance_and_a_soft_boundary() 
     fits = fitted(eda)
     blocks = small_blocks()
     est = estimators()
-    plan = NeighbourhoodPlan((20.0, 20.0, 10.0), (3, 3, 1), 3, 12)
+    plan = NeighbourhoodPlan((20.0, 20.0, 10.0), (3, 3, 1), 5, 12)
     por_d = np.full(eda.samples["POR_HYP"].n, -50.0)
     halo_d = np.full(eda.samples["HALO_HYP"].n, 200.0)
     halo_d[:7] = 10.0  # seven HALO composites lie 10 m from the contact
@@ -603,7 +681,7 @@ def test_estimate_grades_on_parent_cells_with_inheritance_and_a_soft_boundary() 
     assert first.domain == "POR_HYP"
     assert first.block_size == plan.parent_size
     assert first.discretisation == plan.discretisation
-    assert (first.search.min_samples, first.search.max_samples) == (3, 12)
+    assert (first.search.min_samples, first.search.max_samples) == (5, 12)
     assert len(first.centroids) == len(np.unique(grid.parent_index()[por]))
     assert len(first.sample_xyz) == 160 + 7  # its own composites and the shared HALO ones
     # every POR sub-block of an estimated parent inherits the parent value
@@ -623,7 +701,7 @@ def test_validation_at_parent_support_informed_swaths_and_leave_one_hole_out() -
     eda = AnalyseDomains(
         Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
     ).execute()
-    plan = NeighbourhoodPlan((20.0, 20.0, 10.0), (2, 2, 1), 1, 12)
+    plan = NeighbourhoodPlan((20.0, 20.0, 10.0), (2, 2, 1), 5, 12)
     blocks = small_blocks()
     out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
         blocks, eda, fitted(eda), plan

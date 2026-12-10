@@ -20,6 +20,7 @@ from porphyry_geomodel.application.estimation_models import (
 from porphyry_geomodel.application.estimation_ports import GradeEstimator
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, WASTE, block_domain_index
+from porphyry_geomodel.domain.extrapolation import depth_below_data
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
 from porphyry_geomodel.domain.resource import cap_classes, classify_blocks, smooth_classes
 
@@ -100,10 +101,15 @@ class EstimateGrades:
         support = {"n_samples": _nan(n), "n_holes": _nan(n), "hole_distance": _nan(n)}
         searches: dict[tuple[str, str], SearchParams] = {}
         negatives: dict[tuple[str, str], int] = {}
+        below = _nan(n)
+        all_centroids = d.centroids()
         for name in eda.samples:
             if name == WASTE:
                 continue
             subs = np.flatnonzero(domain_index == ALL_DOMAINS.index(name))
+            below[subs] = depth_below_data(
+                all_centroids[subs], eda.samples[name].xyz, rule.max_distance_m
+            )
             parents, inverse = np.unique(parent_of[subs], return_inverse=True)
             centroids = parent_centroids[parents]
             xyz, values, holes = _samples(eda, name, contacts)
@@ -147,6 +153,15 @@ class EstimateGrades:
                 for method in ("nn", "idw"):
                     out = self._estimators[method].estimate(sub)
                     estimates[method][element][idx] = out.estimate[position[src]]
+        limit = self._resource.max_below_data_m
+        beyond = np.zeros(n, dtype=bool)
+        if limit is not None:
+            # grade below the drilling is the bottom-of-hole grade projected downward: stop it
+            beyond = np.nan_to_num(below, nan=0.0) > limit
+            groups: list[dict[str, Array]] = [*estimates.values(), variance, slope, support]
+            for group in groups:
+                for column in group.values():
+                    column[beyond] = np.nan
         estimated = ~np.isnan(estimates["ok"]["cu"])
         rules = self._resource.rules
         near_low = self._near_low_confidence(d.centroids(), eda, rules.low_confidence_radius_m)
@@ -183,6 +198,9 @@ class EstimateGrades:
             plan=plan,
             raw_class_code=raw_class,
             boundary=contacts.choice if contacts is not None else None,
+            below_data_m=below,
+            below_data_limit_m=limit,
+            n_beyond_limit=int((beyond & (domain_index >= 0)).sum()),
         )
         extra = {
             "cu_ok": estimates["ok"]["cu"],
@@ -196,6 +214,7 @@ class EstimateGrades:
             "hole_dist_m": support["hole_distance"],
             "class_code": klass,
             "est_domain": np.where(domain_index >= 0, domain_index.astype(float), np.nan),
+            "below_data_m": below,
         }
         return EstimationOutcome(replace(blocks, extra={**blocks.extra, **extra}), result)
 

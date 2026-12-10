@@ -120,7 +120,7 @@ estimation:
     min_radius_m: 100.0
     max_radius_m: 300.0         # ... clipped to this interval
     max_distance_m: 150.0       # blocks farther than this from every composite are not estimated
-    min_samples: 4
+    min_samples: 5              # above max_per_hole: at least two holes inform a block (AC74)
     max_samples: 24
     max_per_hole: 4
     discretisation: [2, 2, 2]

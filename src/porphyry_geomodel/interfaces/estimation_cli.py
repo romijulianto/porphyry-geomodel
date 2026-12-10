@@ -76,6 +76,11 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
     typer.echo(
         f"  kriged {int(est.estimated('cu').sum())} blocks ({time.perf_counter() - started:.0f} s)"
     )
+    if est.below_data_limit_m is not None:
+        typer.echo(
+            f"  {est.n_beyond_limit} sub-blocks more than {est.below_data_limit_m:g} m below the "
+            "deepest composite of their domain are left unestimated"
+        )
     validation = ec.build_validation(s).execute(outcome.blocks, eda, est)
     for m in validation.mean_checks:
         gate = ("pass" if m.passed else "FAIL") if m.gated else "not gated"
