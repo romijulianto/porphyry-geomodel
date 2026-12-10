@@ -37,3 +37,29 @@ def test_the_published_layers_include_qc_and_register_tables(gis_workspace: GisW
     assert counts["dh_query_tbl"] >= 1
     assert counts["dh_extract_tbl"] == 1
     assert counts["dh_extract_table_tbl"] >= 10  # one row per table file of the extract
+
+
+def test_the_query_register_carries_the_disturbed_magnetic_station_queries(
+    gis_workspace: GisWorkspace,
+) -> None:
+    """Spec 004: the curation query raised for a magnetite-disturbed station (AC64) reaches the
+    query register layer (AC58) with its owner, and every owner the curation step can assign is
+    one the PostGIS CHECK of ``dh_query_tbl.owner`` accepts."""
+    import re
+
+    import pyogrio
+
+    from porphyry_geomodel.domain.curation import REGISTER_RULES
+    from porphyry_geomodel.infrastructure.postgis_layers import SQL_DIR
+
+    table = pyogrio.read_dataframe(gis_workspace.gpkg, layer="dh_query_tbl")
+    magnetic = table[table["rule_name"] == "interpolate_disturbed_magnetic_azimuth"]
+    assert len(magnetic) >= 1
+    assert set(magnetic["owner"]) == {"survey"}
+    assert set(magnetic["table_name"]) == {"survey"}
+    assert all("@" in str(k) for k in magnetic["record_key"])  # hole@depth of the station
+    ddl = (SQL_DIR / "schema.sql").read_text(encoding="utf-8")
+    owners = re.search(r"owner\s+text NOT NULL CHECK \(owner IN \(([^)]*)\)\)", ddl)
+    assert owners is not None
+    allowed = {o.strip().strip("'") for o in owners.group(1).split(",")}
+    assert {owner for owner, _, _ in REGISTER_RULES.values()} <= allowed
