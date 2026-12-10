@@ -18,12 +18,12 @@
 <h2>Key numbers</h2>
 <div class="stats">
   {% if facts.n_holes %}<div class="stat"><div class="v">{{ "{:,}".format(facts.n_holes) }}</div><div class="l">diamond drillholes ({{ "{:,}".format(facts.n_samples) }} assay samples, {{ "{:,}".format(facts.n_qc_samples) }} QA/QC samples)</div></div>{% endif %}
-  {% if facts.n_defects %}<div class="stat"><div class="v">{{ facts.n_defects }}</div><div class="l">injected data defects of {{ facts.n_defect_types }} types, all reported by the validator</div></div>{% endif %}
+  {% if facts.n_defects %}<div class="stat"><div class="v">{{ facts.n_defects }}</div><div class="l">injected data defects of {{ facts.n_defect_types }} types, all detected by validation or QA/QC</div></div>{% endif %}
   {% if facts.lithology_agreement_pct %}<div class="stat"><div class="v">{{ facts.lithology_agreement_pct }} %</div><div class="l">model agrees with the logged lithology{% if facts.holdout_agreement_pct %}; {{ facts.holdout_agreement_pct }} % on held-out holes{% endif %}</div></div>{% endif %}
   {% if facts.true_accuracy_pct %}<div class="stat"><div class="v">{{ facts.true_accuracy_pct }} %</div><div class="l">model accuracy against the true (synthetic) geometry</div></div>{% endif %}
   {% if facts.cu_rmse_ok %}<div class="stat"><div class="v">{{ "%.1f"|format(100 * (1 - facts.cu_rmse_ok / facts.cu_rmse_nn)) }} %</div><div class="l">lower Cu error for kriging than nearest-neighbour (RMSE {{ "%.4f"|format(facts.cu_rmse_ok) }} vs {{ "%.4f"|format(facts.cu_rmse_nn) }} % Cu against the true field)</div></div>{% endif %}
   {% if facts.mean_gate_total %}<div class="stat"><div class="v">{{ facts.mean_gate_passed }} / {{ facts.mean_gate_total }}</div><div class="l">global-mean checks passed (kriged vs nearest-neighbour mean, within 5 %; worst {{ "%.1f"|format(facts.mean_gate_max_abs_pct) }} %)</div></div>{% endif %}
-  {% if facts.targets_auc %}<div class="stat"><div class="v">{{ "%.2f"|format(facts.targets_auc) }}</div><div class="l">ROC AUC of the drill-target model against the true footprint</div></div>{% endif %}
+  {% if facts.targets_auc %}<div class="stat"><div class="v">{{ "%.2f"|format(facts.targets_auc) }}</div><div class="l">ROC AUC of the drill-target model against the true footprint: a consistency check, not a blind test{% if facts.targets_auc_without_contact %} ({{ "%.2f"|format(facts.targets_auc_without_contact) }} without the drilling-derived contact layer){% endif %}</div></div>{% endif %}
 </div>
 
 {% if facts.resource %}
@@ -32,16 +32,17 @@
 <div class="table-wrap"><table>
 <thead><tr><th>Cu cut-off (%)</th><th>Tonnes (Mt)</th><th>Cu (%)</th><th>Au (g/t)</th><th>Contained Cu (kt)</th><th>Contained Au (koz)</th></tr></thead>
 <tbody>
-{% for r in facts.resource %}<tr{% if r.cutoff_cu_pct == 0.3 %} style="font-weight:700;background:#f6f1ea"{% endif %}><td>{{ "%.1f"|format(r.cutoff_cu_pct) }}</td><td>{{ "%.1f"|format(r.tonnes_mt) }}</td><td>{{ "%.2f"|format(r.cu_pct) }}</td><td>{{ "%.2f"|format(r.au_gpt) }}</td><td>{{ "{:,.0f}".format(r.cu_kt) }}</td><td>{{ "{:,.0f}".format(r.au_koz) }}</td></tr>{% endfor %}
+{% for r in facts.resource %}<tr{% if r.cutoff_cu_pct == 0.3 %} style="font-weight:700;background:#f6f1ea"{% endif %}><td>{{ "%.1f"|format(r.cutoff_cu_pct) }}</td><td>{{ r.tonnes_mt|sig }}</td><td>{{ "%.2f"|format(r.cu_pct) }}</td><td>{{ "%.2f"|format(r.au_gpt) }}</td><td>{{ r.cu_kt|sig }}</td><td>{{ r.au_koz|sig }}</td></tr>{% endfor %}
 </tbody></table></div>
+<p class="note">Rounded: tonnes and contained metal to three significant figures, grades to two decimals. The resource is not constrained by a pit shell or any other test of reasonable prospects for eventual economic extraction (RPEEE); pit optimisation is deferred.</p>
 {% endif %}
 
 <h2>What is in the repository</h2>
 <ul>
   <li><strong>Database and QA/QC:</strong> validation rules, CRM, blank and duplicate charts, curation log (<a href="report.html">report</a>).</li>
   <li><strong>3D model and estimation:</strong> GemPy implicit model, variograms, local ordinary kriging validated on the true field.</li>
-  <li><strong>GIS and exchange:</strong> GeoPackage with a data standard, CRS chain (mine grid, UTM 50S, WGS 84), OMF, DXF, GOCAD and Surpac exports.</li>
-  <li><strong>Delivery:</strong> <a href="map.html">web map</a>, <a href="viewer.html">3D viewer</a>, A3 maps, a field-mapping template for QField, training notebooks.</li>
+  <li><strong>GIS and exchange:</strong> GeoPackage with a data standard, CRS chain (mine grid, UTM 50S, WGS 84), OMF, DXF, GOCAD and Surpac-style text exports intended for import into mining packages (not tested in them).</li>
+  <li><strong>Delivery:</strong> <a href="map.html">web map</a>, <a href="viewer.html">3D viewer</a>, A3 maps, a QField template and validating import (not field-tested), training notebooks.</li>
 </ul>
 
 <h2>Figures</h2>

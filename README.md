@@ -9,7 +9,10 @@
 
 > **Synthetic data, fictional location.** Every number, map and model here comes from a seeded
 > generator for a made-up porphyry copper-gold prospect ("Bukit Hijau"). Nothing is real, nothing
-> is a mineral resource statement.
+> is a mineral resource statement. The prospect is placed on land in the interior of Borneo
+> (Central Kalimantan, UTM zone 50S) only so that the maps and the coordinate chain are plausible;
+> the location is fictional, and any overlap with real tenements, forest areas or communities is
+> coincidental.
 
 ![3D geological model: topography, porphyry stock, dyke and drillholes coloured by copper grade](docs/figures/geology_model.png)
 
@@ -26,7 +29,7 @@ with a wrong elevation. Geologists, GIS engineers and mine planners then have to
 through several packages (database, 3D modelling, geostatistics, GIS, mine planning) without losing
 integrity, units or coordinates.
 
-**What the workflow does.** It generates a realistic synthetic deposit **with a known truth**, then
+**What the workflow does.** It generates a simplified but internally consistent synthetic deposit **with a known truth**, then
 treats it like a real project: validate and QA/QC the database, curate it with an audit log,
 desurvey and composite, build an implicit 3D geological model, estimate grades by ordinary kriging,
 validate the estimate against the truth, classify and report an illustrative resource, exchange the
@@ -34,7 +37,7 @@ model with other mining software through open and documented formats, publish st
 layers, rank drill targets, and deliver a web map, a 3D viewer and a technical report.
 Because the truth is known, every step has a measurable result instead of an opinion.
 
-**Results** (default configuration: 120 holes, 28,952 core and RC samples plus 4,344 QC inserts; the hosted site is built from a coarser configuration, `configs/pages.yaml`, so its numbers differ slightly, see [`docs/publish.md`](docs/publish.md)):
+**Results** (default configuration: 120 holes, 28,952 diamond-core samples plus 4,344 QC inserts; the hosted site is built from a coarser configuration, `configs/pages.yaml`, so its numbers differ slightly, see [`docs/publish.md`](docs/publish.md)):
 
 | Step | Result |
 |---|---|
@@ -43,9 +46,9 @@ Because the truth is known, every step has a measurable result instead of an opi
 | Geological model | 99.2 % agreement with the logs; 98.0 % lithology and 99.6 % weathering accuracy against the true geometry |
 | Estimation | Ordinary kriging beats nearest neighbour on every domain: Cu RMSE 0.045 against 0.053 % (about 15 % lower), correlation with the true grade 0.91 |
 | Mean check | Kriged mean within 1.6 % of the nearest-neighbour declustered mean in every main domain and element (ADR-0007) |
-| Illustrative resource at 0.3 % Cu cut-off | 63.3 Mt at 0.46 % Cu and 0.37 g/t Au (289 kt Cu, 750 koz Au); **illustrative only, not JORC 2012 or KCMI 2017** |
-| Targeting | Fuzzy prospectivity re-finds the true footprint: ROC AUC 0.99 |
-| Interoperability | 9 export formats with round-trip checks (CSV, OMF, DXF, GOCAD TSurf, Surpac, block CSV) |
+| Illustrative resource at 0.3 % Cu cut-off | 63.3 Mt at 0.46 % Cu and 0.37 g/t Au (289 kt Cu, 750 koz Au; rounded to three significant figures and two decimals). Not constrained by a pit shell or any other RPEEE test (pit optimisation is deferred, TD-001); **illustrative only, not JORC 2012 or KCMI 2017, no Competent Person** |
+| Targeting | Fuzzy prospectivity against the true footprint: ROC AUC 0.99, and 0.99 again without the drilling-derived contact layer. A consistency check, not a blind test: the surface data and the truth come from the same synthetic geometry |
+| Interoperability | 9 export formats with self round-trip checks of the repository's own writers and readers (CSV, OMF, DXF, GOCAD TSurf, Surpac-style text, block CSV); not tested in any mining package |
 | GIS | Project GeoPackage with 22 layers checked, 0 data-standard violations, CRS round trip below 0.00001 mm |
 
 The one honest weakness is stated up front: the implicit model over-extends the porphyry stock
@@ -62,15 +65,15 @@ Generic requirements of a senior GIS engineer in mineral exploration, and where 
 | QA/QC and data integrity | Validation rules and curation log (`application/validation/`, `domain/validation.py`, `domain/curation.py`), CRM, blank and duplicate review (`domain/qaqc.py`), training notebook 1 |
 | CRS, datums, transformations | `domain/crs.py`, `infrastructure/crs_chain.py`: mine grid to WGS 84 / UTM 50S, a legacy-datum demonstration with the chosen operation and its accuracy recorded, geodesic against planar areas ([`docs/data-standards.md`](docs/data-standards.md)) |
 | Spatial analysis and exploration targeting | Fuzzy-logic overlay and ROC validation (`domain/fuzzy.py`, `domain/targeting.py`, [`docs/targeting.md`](docs/targeting.md)), geochemistry and magnetics gridding |
-| 3D modelling interoperability (Leapfrog, Micromine, Datamine, Surpac) | OMF, DXF, GOCAD TSurf, Surpac string files, drillhole and block CSV with round-trip tests and a UC-5 import-back ([`docs/interoperability.md`](docs/interoperability.md)) |
+| 3D modelling interoperability | Open exchange formats documented for import into Leapfrog, Micromine, Datamine and Surpac (not tested in licensed software): OMF, DXF, GOCAD TSurf, Surpac-style string files, drillhole and block CSV with self round-trip tests and a UC-5 import-back ([`docs/interoperability.md`](docs/interoperability.md)) |
 | Resource modelling support | Domaining, declustering, variography, ordinary kriging, swath plots, validation against the truth, classification and grade-tonnage ([`docs/methodology.md`](docs/methodology.md)) |
 | Maps and regulatory layouts | A3 permit map with vertex table and geodesic area, drill plan, prospectivity map (`infrastructure/maps/`) |
 | Data standards | Naming, code lists, CRS and metadata rules as code, checked by `pgm standards check` ([`docs/data-standards.md`](docs/data-standards.md)) |
-| Field data collection with QField | Mapping template, constraints, sample dataset and validating import ([`docs/field-data.md`](docs/field-data.md)) |
+| QField template and validating import (not field-tested) | Mapping template, constraints, generated sample dataset and validating import ([`docs/field-data.md`](docs/field-data.md)) |
 | Python automation | One `pgm` CLI for 20+ steps, typed config, deterministic seeds, 85 %+ coverage gate on domain and application |
 | WebGIS | MapLibre web map and three.js 3D viewer built by `pgm site` ([`site/`](https://romijulianto.github.io/porphyry-geomodel/)) |
 | Training | Two notebooks with exercises and solutions and a workshop agenda ([`docs/training.md`](docs/training.md)) |
-| Engineering practice | Clean architecture enforced by import-linter, ADRs, spec-driven and test-first work, CI/CD, [`docs/tech-debt.md`](docs/tech-debt.md) |
+| Engineering practice | Clean architecture enforced by import-linter, specs, ADRs and tests for every step, CI/CD, [`docs/tech-debt.md`](docs/tech-debt.md) |
 
 ## Commercial mining software: equivalence and licences
 
