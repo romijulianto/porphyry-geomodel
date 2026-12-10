@@ -72,7 +72,7 @@ records and ignores properties.
 ## Block model CSV (`block-csv/bukit-hijau_blocks.csv`)
 
 One row per in-ground parent block: `xc,yc,zc` (centroid), `dx,dy,dz` (block size), `lith`, `weath`,
-`lith_code`, `weath_code`, `domain_code`. Later phases append grade columns. The layout is the
+`lith_code`, `weath_code`, `domain_code`. `pgm estimate` appends the grade, variance and class columns (see the data dictionary). The layout is the
 centroid-plus-size form accepted by Leapfrog (block model import), Micromine, Datamine and Surpac.
 The grid is axis-aligned in the mine grid (rotation 0); the origin and sizes are also in
 `outputs/model/block_model.json`. Codes: lithology 0 AND, 1 VCL, 2 POR, 3 DYK; weathering 0 LCH,

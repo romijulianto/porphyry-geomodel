@@ -1,4 +1,4 @@
-# Methodology (Phases 1-3)
+# Methodology
 
 Audience: a geologist or resource-estimation practitioner who wants to know what was done to the
 data, why, and how far the numbers can be trusted. Everything here is **synthetic and fictional**
@@ -71,7 +71,7 @@ residual shorter than half the composite length is merged to its neighbour; a co
 length covered by assays has no grade. Below-detection values enter at half the detection limit.
 
 **Capping** is applied per estimation domain at the 99.5th percentile of the composites of that
-domain, separately for Cu and Au (`cap_composites` from Phase 1 is reused; the composites are
+domain, separately for Cu and Au (the shared `cap_composites` routine is reused; the composites are
 re-labelled by estimation domain first). The caps per domain are in `outputs/estimation/eda_report.md`
 (for example Cu 0.98 % in POR_HYP, 1.39 % in SUPERGENE). Capping removes the influence of a few
 extreme composites on the variogram and on the local estimates; it is a documented choice, not a
@@ -90,7 +90,7 @@ the modelled stock is generous. That matters in Section 8.
 
 ## 6. Estimation domains and exploratory analysis
 
-Estimation domains come from the Phase 2 codes (`outputs/estimation/eda_report.md`):
+Estimation domains come from the lithology and weathering codes (`outputs/estimation/eda_report.md`):
 
 | Domain | Meaning | Composites | Holes | Cu mean / declustered (%) | Cu CV | Cu-Au r |
 |---|---|---:|---:|---|---:|---:|

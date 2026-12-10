@@ -66,9 +66,11 @@ flowchart TB
   `GstoolsVariogramFitter`, `LocalOrdinaryKriging` (scipy KD-tree neighbourhood, vectorised
   solves, gstools covariance), `NearestNeighbourEstimator`, `InverseDistanceEstimator`,
   `PyvistaRenderer`, `MatplotlibCharts`, `GeoPackagePublisher`, `PyprojCrsChain`,
-  `UsgsDownloader`, `SyntheticPorphyryGenerator`.
-- **interfaces**: `pgm` Typer CLI (`synth`, `validate`, `qaqc`, `model`, `estimate`, `report`,
-  `gis`, `viz`, `all`) and a composition root that wires adapters into use cases from a pydantic
+  `UsgsDownloader`, `SyntheticPorphyryGenerator`, and the static-site builder (`infrastructure/site/`,
+  Jinja2 templates in `site/templates/`, a small Markdown converter, glTF export for the 3D viewer).
+- **interfaces**: `pgm` Typer CLI (`synth`, `validate`, `qaqc`, `curate`, `composite`, `model`,
+  `blockmodel`, `estimate`, `report`, `interop`, `crs`, `geochem`, `gis`, `target`, `maps`, `field`,
+  `standards`, `viz`, `site`, `all`) and a composition root that wires adapters into use cases from a pydantic
   settings object loaded from `configs/*.yaml`.
 
 Principles: single responsibility per use case and adapter; dependency inversion through ports;
