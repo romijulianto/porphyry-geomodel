@@ -368,7 +368,10 @@ class FileOrientationWriter:
             "leaving out one hole at a time and kriging its composites at point support from the "
             "other holes with the same search. The fan orientation is kept only if its RMSE is "
             f"at least {100 * p.rmse_tolerance:g} % lower; a tie goes to the geology. A fan "
-            f"whose score varies by less than {100 * p.weak_contrast:g} % has no clear minimum.",
+            f"whose score varies by less than {100 * p.weak_contrast:g} % has no clear minimum; "
+            f"a fan whose angles within {100 * p.flat_tolerance:g} % of the lowest score span "
+            f"{p.flat_span_deg:g} degrees or more has a flat bottom, and its angle (on the "
+            "vertical fan, the plunge) is undetermined over that span.",
             "",
             "| Domain | Orientation | Azimuth / plunge / rotation | Ranges (m) | Fit passed "
             "| Composites | Mean error | RMSE | Slope | Chosen |",
@@ -378,18 +381,30 @@ class FileOrientationWriter:
             for c in (r.fan, r.geological):
                 if c is not None:
                     lines.append(_orientation_row(r.domain, c, c.label == r.chosen))
-        lines += ["", "| Domain | Decision | Fans: plane, angle, contrast | No clear minimum |",
-                  "|---|---|---|---|"]  # fmt: skip
+        lines += [
+            "",
+            "| Domain | Decision | Fans: plane, angle (near-minimum span), contrast "
+            "| No clear minimum | Flat bottom: angle undetermined |",
+            "|---|---|---|---|---|",
+        ]
         for r in result.rows:
-            fans = "; ".join(f"{pl} {a:g} deg, {100 * c:.0f} %" for pl, a, c in r.contrasts)
+            span = {pl: (lo, hi) for pl, lo, hi in r.spans}
+            fans = "; ".join(
+                f"{pl} {a:g} deg ({_span(*span[pl]) if pl in span else 'n/a'}), {100 * c:.0f} %"
+                for pl, a, c in r.contrasts
+            )
             lines.append(
                 f"| {r.domain} | {r.chosen}: {r.reason} | {fans or 'n/a'} | "
-                f"{', '.join(r.weak) or 'none'} |"
+                f"{', '.join(r.weak) or 'none'} | {', '.join(r.undetermined) or 'none'} |"
             )
         lines += ["", "Table: `orientation_test.csv`. Reconciliation with the geology: ADR-0022."]
         (self._dir / "orientation_test.md").write_text(
             "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
         )
+
+
+def _span(lo: float, hi: float) -> str:
+    return f"{lo:g}" if hi == lo else f"{lo:g} to {hi:g}"
 
 
 def _orientation_row(domain: str, c: OrientationCandidate, chosen: bool) -> str:

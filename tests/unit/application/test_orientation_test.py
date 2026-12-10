@@ -100,3 +100,46 @@ def test_the_fan_orientation_is_kept_only_when_it_is_clearly_better() -> None:
     _, tie_new, tie = run({45.0: 0.0, 315.0: 0.0})
     assert {r.domain: r for r in tie.rows}["POR_HYP"].chosen == "geological"
     assert tie_new[("POR_HYP", "cu")].model.azimuth_deg == 315.0
+
+
+def test_the_variogram_outputs_show_the_models_that_estimate() -> None:
+    """The variogram files are rewritten after the test, so they hold the chosen orientation."""
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    saved: list[dict[tuple[str, str], FittedVariogram]] = []
+
+    class Store:
+        def save(self, fits: dict[tuple[str, str], FittedVariogram]) -> None:
+            saved.append(dict(fits))
+
+    fitting = FitVariograms(FanFitter(), VariographyParams(min_composites=10), Store())
+    fits = fitting.execute(eda)
+    params = OrientationParams(domains=("POR_HYP", "HALO_HYP"), geological=GEOLOGY)
+    new, _ = CompareOrientations(
+        fitting, ByAzimuth({45.0: 0.2, 315.0: 0.0}), SearchRule(), params
+    ).execute(eda, fits)
+    assert len(saved) == 2  # the fan fits, then the fits the estimate uses
+    assert saved[-1] == new
+    assert saved[-1][("POR_HYP", "cu")].model.azimuth_deg == GEOLOGY[0]
+
+
+def test_a_flat_bottomed_fan_leaves_its_angle_undetermined() -> None:
+    from porphyry_geomodel.application.compare_orientations import near_minimum_span
+
+    plunge = np.arange(-75.0, 91.0, 15.0)
+    score = np.array([0.75, 0.77, 0.83, 0.85, 0.85, 0.86, 0.85, 0.84, 0.80, 0.740, 0.742, 0.742])
+    assert near_minimum_span(plunge, score, 0.01) == pytest.approx((60.0, 90.0))
+    azimuth = np.arange(0.0, 180.0, 15.0)
+    sharp = np.array([0.97, 0.95, 0.91, 0.88, 0.88, 0.88, 0.86, 0.87, 0.89, 0.91, 0.92, 0.95])
+    assert near_minimum_span(azimuth, sharp, 0.01) == pytest.approx((90.0, 90.0))
+    # the span wraps around 180 degrees: 165 and 0 are neighbours
+    wrap = np.array([0.50, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.502])
+    assert near_minimum_span(azimuth, wrap, 0.01) == pytest.approx((165.0, 180.0))
+
+
+def test_the_report_flags_an_undetermined_plunge() -> None:
+    _, _, result = run({45.0: 0.0, 315.0: 0.2})
+    row = {r.domain: r for r in result.rows}["POR_HYP"]
+    # the vertical fan of FanFitter is flat: its plunge is undetermined over the whole fan
+    assert "vertical" in row.undetermined

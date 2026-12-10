@@ -71,7 +71,12 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
         fits, test = orientation.execute(eda, fits)
         for row in test.rows:
             weak = f"; no clear minimum: {', '.join(row.weak)}" if row.weak else ""
-            typer.echo(f"  orientation {row.domain}: {row.chosen} ({row.reason}){weak}")
+            flat = (
+                f"; angle undetermined (flat fan): {', '.join(row.undetermined)}"
+                if row.undetermined
+                else ""
+            )
+            typer.echo(f"  orientation {row.domain}: {row.chosen} ({row.reason}){weak}{flat}")
     for (domain, element), f in sorted(fits.items()):
         m = f.model
         r = m.effective_ranges()

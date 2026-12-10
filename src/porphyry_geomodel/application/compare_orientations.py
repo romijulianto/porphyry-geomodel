@@ -60,6 +60,7 @@ class CompareOrientations:
             ds = eda.samples[name]
             fan = fits[key]
             contrasts, weak = _contrasts(fan, p.weak_contrast)
+            spans, flat = _spans(fan, p.flat_tolerance, p.flat_span_deg)
             if fan.borrowed_from is not None:
                 rows.append(
                     OrientationRow(
@@ -71,6 +72,8 @@ class CompareOrientations:
                         f"model borrowed from {fan.borrowed_from}: too few composites to test",
                         contrasts,
                         weak,
+                        spans,
+                        flat,
                     )
                 )
                 continue
@@ -91,6 +94,8 @@ class CompareOrientations:
                         "no fan orientation passed the fit acceptance: the geological one is used",
                         contrasts,
                         weak,
+                        spans,
+                        flat,
                     )
                 )
                 out.update(geo_fits)
@@ -109,11 +114,15 @@ class CompareOrientations:
                 )
             )
             rows.append(
-                OrientationRow(name, p.element, fan_c, geo, chosen, reason, contrasts, weak)
+                OrientationRow(
+                    name, p.element, fan_c, geo, chosen, reason, contrasts, weak, spans, flat
+                )
             )
             if not better:
                 out.update(geo_fits)
         result = OrientationResult(tuple(rows), p)
+        if any(out[k] is not fits[k] for k in fits):
+            self._fitting.save(out)  # the variogram files show the models that estimate
         if self._writer is not None:
             self._writer.write(result)
         return out, result
@@ -159,6 +168,45 @@ def _contrasts(
         if contrast < weak_contrast:
             weak.append(fan.plane)
     return tuple(out), tuple(weak)
+
+
+def near_minimum_span(
+    angles: np.ndarray, score: np.ndarray, tolerance: float, period: float = 180.0
+) -> tuple[float, float]:
+    """Smallest arc (lowest, highest angle) holding every angle within ``tolerance`` of the min.
+
+    Fan angles are line orientations, so they repeat every ``period`` degrees: 165 and 0 are
+    neighbours on a horizontal fan. The arc is returned with ``lowest`` in ``[0, period)`` and
+    ``highest = lowest + span``.
+    """
+    a = np.asarray(angles, dtype=float)
+    v = np.asarray(score, dtype=float)
+    ok = np.isfinite(v)
+    a, v = a[ok], v[ok]
+    if a.size == 0:
+        return float("nan"), float("nan")
+    near = np.sort(np.unique(np.mod(a[v <= v.min() * (1.0 + tolerance)], period)))
+    if near.size == 1:
+        return float(near[0]), float(near[0])
+    gaps = np.diff(np.r_[near, near[0] + period])  # the last gap wraps around
+    k = int(np.argmax(gaps))
+    lowest = float(near[(k + 1) % near.size])
+    return lowest, lowest + period - float(gaps[k])
+
+
+def _spans(
+    fit: FittedVariogram, tolerance: float, flat_span_deg: float
+) -> tuple[tuple[tuple[str, float, float], ...], tuple[str, ...]]:
+    """(plane, lowest, highest near-minimum angle) of each fan and the flat-bottomed planes."""
+    out, flat = [], []
+    for fan in fit.fans:
+        lo, hi = near_minimum_span(np.asarray(fan.angles_deg), np.asarray(fan.score), tolerance)
+        if not np.isfinite(lo):
+            continue
+        out.append((fan.plane, lo, hi))
+        if hi - lo >= flat_span_deg:
+            flat.append(fan.plane)
+    return tuple(out), tuple(flat)
 
 
 def _slope(estimate: np.ndarray, truth: np.ndarray) -> float:

@@ -90,6 +90,11 @@ class FitVariograms:
             self._store.save(fits)
         return fits
 
+    def save(self, fits: dict[tuple[str, str], FittedVariogram]) -> None:
+        """Write ``fits`` again (after the orientation test chose the models that estimate)."""
+        if self._store is not None:
+            self._store.save(fits)
+
     def refit(
         self, ds: DomainSamples, orientation: tuple[float, float, float]
     ) -> dict[tuple[str, str], FittedVariogram]:

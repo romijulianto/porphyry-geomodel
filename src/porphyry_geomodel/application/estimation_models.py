@@ -520,7 +520,9 @@ class OrientationParams:
     The fan orientation is kept only if its cross-validation RMSE is at least
     ``rmse_tolerance`` (relative) below that of the geological orientation; a tie goes to the
     geology, the prior. A fan whose score varies by less than ``weak_contrast`` of its largest
-    value has no clear minimum: its angle is undetermined.
+    value has no clear minimum. A fan whose angles within ``flat_tolerance`` (relative) of the
+    lowest score span ``flat_span_deg`` or more has a flat bottom: its angle (for the vertical
+    fan, the plunge) is undetermined over that span.
     """
 
     enabled: bool = True
@@ -529,6 +531,8 @@ class OrientationParams:
     geological: tuple[float, float, float] = (315.0, 0.0, 0.0)
     rmse_tolerance: float = 0.01
     weak_contrast: float = 0.10
+    flat_tolerance: float = 0.01
+    flat_span_deg: float = 30.0
 
 
 @dataclass(frozen=True)
@@ -557,6 +561,8 @@ class OrientationRow:
     reason: str
     contrasts: tuple[tuple[str, float, float], ...] = ()  # (fan plane, angle, contrast)
     weak: tuple[str, ...] = ()  # fan planes without a clear minimum
+    spans: tuple[tuple[str, float, float], ...] = ()  # (fan plane, lowest, highest near-min angle)
+    undetermined: tuple[str, ...] = ()  # fan planes with a flat bottom
 
 
 @dataclass(frozen=True)

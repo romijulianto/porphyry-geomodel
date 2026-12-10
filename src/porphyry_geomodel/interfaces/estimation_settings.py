@@ -227,6 +227,8 @@ class OrientationSettings(_Model):
     domains: tuple[str, ...] = OrientationParams().domains
     rmse_tolerance: float = 0.01
     weak_contrast: float = 0.10
+    flat_tolerance: float = 0.01
+    flat_span_deg: float = 30.0
 
 
 class ContactSettings(_Model):
@@ -303,6 +305,8 @@ class EstimationSettings(_Model):
             geological=(self.variography.azimuth_deg, 0.0, 0.0),
             rmse_tolerance=o.rmse_tolerance,
             weak_contrast=o.weak_contrast,
+            flat_tolerance=o.flat_tolerance,
+            flat_span_deg=o.flat_span_deg,
         )
 
     def validation_params(self) -> ValidationParams:
