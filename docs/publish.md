@@ -1,7 +1,8 @@
 # Publishing checklist
 
 Run these steps once, from the repository root, with the GitHub CLI authenticated as the owner
-(`gh auth status`). Nothing here has been run yet: the repository has no remote.
+(`gh auth status`). The repository already exists on GitHub (`origin`), so steps 2 and 3 are kept
+for reference; before each push, run step 1.
 
 ## 1. Pre-flight
 
