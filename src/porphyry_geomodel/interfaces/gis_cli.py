@@ -80,10 +80,39 @@ def gis(
         typer.echo(f"  PostGIS: {sum(counts.values())} rows in {len(counts)} tables")
 
 
+standards_app = typer.Typer(help="Data standards as code (naming, code lists, CRS, metadata).")
+
+
+@standards_app.command("check")
+def standards_check(
+    gpkg: Annotated[
+        Path | None, typer.Argument(help="GeoPackage to check (default: the project file).")
+    ] = None,
+    config: ConfigOption = DEFAULT_CONFIG,
+) -> None:
+    """Validate a GeoPackage against the data standards; exit code 1 on any violation."""
+    s = Settings.from_yaml(config)
+    path = gpkg or gc.gpkg_path(s)
+    if not path.exists():
+        typer.echo(f"standards: {path} does not exist (run 'pgm gis' first)")
+        raise typer.Exit(code=2)
+    report = gc.build_standards_check().execute(path)
+    report_path = path.parent / "standards_report.md"
+    report_path.write_text(report.to_markdown(), encoding="utf-8", newline="\n")
+    typer.echo(f"standards: {report.n_layers} layers, {len(report.violations)} violations")
+    for rule, n in sorted(report.counts_by_rule().items()):
+        typer.echo(f"  {rule}: {n}")
+    for v in report.violations[:20]:
+        typer.echo(f"  [{v.rule.value}] {v.layer}: {v.message}")
+    if not report.passed:
+        raise typer.Exit(code=1)
+
+
 def register(app: typer.Typer) -> None:
     """Attach the Phase 4a commands to the main application."""
     for command in (crs, geochem, gis):
         app.command()(command)
+    app.add_typer(standards_app, name="standards")
 
 
 def run_chain(config: Path) -> None:
@@ -91,3 +120,4 @@ def run_chain(config: Path) -> None:
     crs(config)
     geochem(config)
     gis(config)
+    standards_check(None, config)

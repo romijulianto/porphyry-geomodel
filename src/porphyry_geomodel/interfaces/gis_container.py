@@ -3,6 +3,7 @@
 from datetime import date
 from pathlib import Path
 
+from porphyry_geomodel.application.check_standards import CheckStandards
 from porphyry_geomodel.application.crs_report import ReportCrsChain
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
 from porphyry_geomodel.domain.crs import MineGridTransform
@@ -10,7 +11,9 @@ from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.geopackage import GeoPackagePublisher
+from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspector
 from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
+from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.infrastructure.surface_store import SurfaceCsvStore
 from porphyry_geomodel.infrastructure.synthetic.surface import SurfaceSurveyGenerator
 from porphyry_geomodel.interfaces.settings import Settings
@@ -114,3 +117,8 @@ def load_postgis(settings: Settings) -> dict[str, int]:
     loader.reset()
     loader.create_schema()
     return loader.load(layers)
+
+
+def build_standards_check() -> CheckStandards:
+    """Standards check use case with the packaged code lists."""
+    return CheckStandards(PyogrioInspector(), CodeListRepository().load())

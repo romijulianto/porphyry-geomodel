@@ -33,7 +33,7 @@ class GeoDbSettings(_Model):
     gpkg_name: str = "porphyry_geomodel.gpkg"
     trace_step_m: float = 10.0
     created: str | None = None  # ISO date for layer metadata; today when omitted
-    postgis_dsn_env: str = "PGM_POSTGIS_DSN"  # the DSN is read from this environment variable
+    postgis_dsn_env: str = "PGM_POSTGIS_URL"  # the DSN is read from this environment variable
 
 
 class GisSettings(_Model):

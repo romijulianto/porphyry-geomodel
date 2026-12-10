@@ -17,6 +17,7 @@ RESERVED_TABLES = frozenset({"meta_layer"})
 GEOMETRY_BY_SUFFIX = {"pt": "Point", "ln": "LineString", "pl": "Polygon"}
 METADATA_FIELDS = ("title", "source", "crs_epsg", "created", "synthetic", "license")
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+FIELD_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 
 
 class StandardRule(StrEnum):
@@ -26,6 +27,7 @@ class StandardRule(StrEnum):
     THEME = "STD-THEME"
     GEOMETRY = "STD-GEOM"
     REQUIRED_FIELD = "STD-FIELD"
+    FIELD_NAME = "STD-FIELDNAME"
     CODE_VALUE = "STD-CODE"
     CRS_DECLARED = "STD-CRS-DECLARED"
     CRS_ALLOWED = "STD-CRS-ALLOWED"

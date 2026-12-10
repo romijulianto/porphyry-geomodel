@@ -124,3 +124,30 @@ class LayerPublisher(Protocol):
     def publish(self, layers: Sequence[LayerData]) -> None:
         """Create or replace each layer by name, with its metadata."""
         ...
+
+
+@dataclass(frozen=True)
+class LayerInfo:
+    """What a store says about one layer: name, geometry type (``None`` for tables), CRS, fields."""
+
+    name: str
+    geometry_type: str | None
+    epsg: int | None
+    fields: tuple[str, ...]
+    n_features: int = 0
+
+
+class GeoPackageInspector(Protocol):
+    """Reads the structure of a GeoPackage without loading its features."""
+
+    def layers(self, path: Path) -> list[LayerInfo]:
+        """Every user layer and table."""
+        ...
+
+    def metadata(self, path: Path) -> dict[str, dict[str, object]]:
+        """The ``meta_layer`` rows by layer name (empty when the table is absent)."""
+        ...
+
+    def distinct_values(self, path: Path, layer: str, field: str) -> set[str]:
+        """Distinct non-empty text values of one field."""
+        ...

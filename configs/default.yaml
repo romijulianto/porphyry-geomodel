@@ -56,7 +56,19 @@ gis:
     legacy_operation_name: "ID74 to WGS 84 (3)"   # EPSG:1833, 3 m stated accuracy
   geodb:
     gpkg_name: porphyry_geomodel.gpkg
-    postgis_dsn_env: PGM_POSTGIS_DSN
+    postgis_dsn_env: PGM_POSTGIS_URL
   surface:
     soil: {spacing: 50.0, half_width: 600.0}
     mag: {line_spacing: 50.0, station_spacing: 10.0, grid_cell_m: 25.0}
+modelling:
+  curation:
+    elevation_threshold_m: 25.0
+    elevation_neighbours: 10
+  model:
+    support_radius_m: 150.0     # the stock is not extrapolated farther than this from the drilling
+    field_spacing_m: 30.0       # GemPy is evaluated on this coarse grid; blocks interpolate it
+    holdout_every: 5            # every 5th hole is held out for the cross-check
+    min_agreement: 0.90         # AC7
+  block:
+    size: [10.0, 10.0, 10.0]
+    surface_spacing_m: 20.0

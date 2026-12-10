@@ -1,12 +1,7 @@
 """AC16: PostGIS enforces interval integrity. Skipped (not failed) when docker is unavailable."""
 
 import os
-import secrets
-import shutil
-import subprocess
 import time
-from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
@@ -17,53 +12,18 @@ from tests.integration.gis.conftest import GisWorkspace
 
 pytest.importorskip("sqlalchemy")
 pytest.importorskip("psycopg")
-ROOT = Path(__file__).resolve().parents[3]
-COMPOSE = ROOT / "docker" / "compose.postgis.yml"
-
-
-def _docker_ready() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    try:
-        return (
-            subprocess.run(
-                ["docker", "info"], capture_output=True, timeout=30, check=False
-            ).returncode
-            == 0
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
 
 
 @pytest.fixture(scope="module")
-def dsn() -> Iterator[str]:
-    """DSN from PGM_POSTGIS_DSN, or a throw-away container with a random password."""
-    env = os.environ.get("PGM_POSTGIS_DSN")
-    if env:
-        yield env
-        return
-    if not _docker_ready():
-        pytest.skip("docker is not available (set PGM_POSTGIS_DSN to use an existing PostGIS)")
-    password = secrets.token_hex(12)
-    port = 55432
-    env_vars = {**os.environ, "PGM_PG_PASSWORD": password, "PGM_PG_PORT": str(port)}
-    project = ["docker", "compose", "-p", "pgm-test", "-f", str(COMPOSE)]
-    try:
-        up = subprocess.run(
-            [*project, "up", "-d", "--wait", "--wait-timeout", "180"],
-            env=env_vars,
-            capture_output=True,
-            text=True,
-            timeout=400,
-            check=False,
-        )
-        if up.returncode != 0:
-            pytest.skip(f"PostGIS container could not start: {up.stderr[-300:]}")
-        yield f"postgresql+psycopg://pgm:{password}@localhost:{port}/pgm"
-    finally:
-        subprocess.run(
-            [*project, "down", "-v"], env=env_vars, capture_output=True, timeout=120, check=False
-        )
+def dsn() -> str:
+    """SQLAlchemy URL of a PostGIS database; set PGM_POSTGIS_URL (done in CI) to run these tests.
+
+    The tests never start docker themselves: without the variable they are skipped.
+    """
+    url = os.environ.get("PGM_POSTGIS_URL")
+    if not url:
+        pytest.skip("PGM_POSTGIS_URL is not set (PostGIS integration runs in CI)")
+    return url
 
 
 @pytest.fixture(scope="module")

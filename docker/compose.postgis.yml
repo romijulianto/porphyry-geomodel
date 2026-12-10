@@ -1,7 +1,7 @@
 # Local PostGIS for the optional geoscience database adapter (synthetic data only).
 #   export PGM_PG_PASSWORD="$(openssl rand -hex 16)"      # never commit a password
 #   docker compose -f docker/compose.postgis.yml up -d --wait
-#   export PGM_POSTGIS_DSN="postgresql+psycopg://pgm:${PGM_PG_PASSWORD}@localhost:5433/pgm"
+#   export PGM_POSTGIS_URL="postgresql+psycopg://pgm:${PGM_PG_PASSWORD}@localhost:5433/pgm"
 #   uv run pgm gis --config configs/default.yaml --postgis
 services:
   postgis:
