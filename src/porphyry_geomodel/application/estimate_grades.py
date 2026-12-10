@@ -44,14 +44,20 @@ class EstimateGrades:
         estimators: dict[str, GradeEstimator],
         rule: SearchRule | None = None,
         resource: ResourceParams | None = None,
+        low_confidence_holes: frozenset[str] = frozenset(),
     ) -> None:
-        """``estimators`` holds the ``ok``, ``nn`` and ``idw`` adapters."""
+        """``estimators`` holds the ``ok``, ``nn`` and ``idw`` adapters.
+
+        ``low_confidence_holes`` are holes whose orientation is the plan, not a survey (curation
+        flags them); blocks near them are capped in classification.
+        """
         missing = set(METHODS) - set(estimators)
         if missing:
             raise ValueError(f"missing estimators: {sorted(missing)}")
         self._estimators = estimators
         self._rule = rule or SearchRule()
         self._resource = resource or ResourceParams()
+        self._low_confidence = low_confidence_holes
 
     def execute(
         self,
@@ -114,6 +120,7 @@ class EstimateGrades:
             slope["cu"],
             estimated,
             rules,
+            self._near_low_confidence(centroids, eda, rules.low_confidence_radius_m),
         )
         density = self._resource.density.of_blocks(blocks.lithology, blocks.weathering)
         result = EstimationResult(
@@ -144,3 +151,23 @@ class EstimateGrades:
             "est_domain": np.where(domain_index >= 0, domain_index.astype(float), np.nan),
         }
         return EstimationOutcome(replace(blocks, extra={**blocks.extra, **extra}), result)
+
+    def _near_low_confidence(
+        self, centroids: Array, eda: EdaResult, radius_m: float
+    ) -> NDArray[np.bool_]:
+        """Blocks with a composite of a low-confidence hole within ``radius_m``."""
+        flagged = np.zeros(len(centroids), dtype=bool)
+        if not self._low_confidence:
+            return flagged
+        points = [
+            ds.xyz[[ds.hole_ids[i] in self._low_confidence for i in ds.hole_index]]
+            for ds in eda.samples.values()
+        ]
+        stacked = np.vstack([p for p in points if len(p)]) if any(len(p) for p in points) else None
+        if stacked is None:
+            return flagged
+        for start in range(0, len(centroids), 20000):  # chunked: blocks x composites distances
+            chunk = centroids[start : start + 20000]
+            d2 = ((chunk[:, None, :] - stacked[None, :, :]) ** 2).sum(axis=2)
+            flagged[start : start + 20000] = d2.min(axis=1) <= radius_m**2
+        return flagged

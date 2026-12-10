@@ -37,6 +37,14 @@ def test_classification_rules() -> None:
     assert code[5] == INDICATED
 
 
+def test_a_low_confidence_hole_caps_the_class_at_inferred() -> None:
+    args = (np.array([4, 4, 1]), np.array([50.0, 50.0, 50.0]), np.array([0.9, 0.9, 0.9]))
+    estimated = np.array([True, True, True])
+    flagged = np.array([False, True, True])
+    code = classify_blocks(*args, estimated, ClassificationRules(), low_confidence=flagged)
+    assert code.tolist() == [INDICATED, INFERRED, UNCLASSIFIED]  # a cap never raises a class
+
+
 def test_measured_is_off_by_default_and_needs_all_tests_when_on() -> None:
     args = (np.array([6]), np.array([20.0]), np.array([0.95]), np.array([True]))
     assert classify_blocks(*args, ClassificationRules())[0] == INDICATED

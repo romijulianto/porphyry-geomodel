@@ -8,6 +8,7 @@ from porphyry_geomodel.application.fit_variograms import FitVariograms
 from porphyry_geomodel.application.report_resources import ReportResources
 from porphyry_geomodel.application.validate_estimate import ValidateEstimate
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
+from porphyry_geomodel.infrastructure.csv_repository import CuratedDataMissingError
 from porphyry_geomodel.infrastructure.estimation.estimators import (
     InverseDistanceEstimator,
     LocalOrdinaryKriging,
@@ -24,7 +25,7 @@ from porphyry_geomodel.infrastructure.estimation.writers import (
     FileResourceWriter,
     FileValidationWriter,
 )
-from porphyry_geomodel.interfaces.geomodel_container import model_dir
+from porphyry_geomodel.interfaces.geomodel_container import curated_repository, model_dir
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -57,6 +58,15 @@ def build_grade_store(settings: Settings) -> FileGradeBlockStore:
     return FileGradeBlockStore(model_dir(settings))
 
 
+def low_confidence_holes(settings: Settings) -> frozenset[str]:
+    """Holes whose orientation is the plan (curation flag): their blocks are capped in class."""
+    try:
+        database = curated_repository(settings).load()
+    except CuratedDataMissingError:
+        return frozenset()  # estimation without a curation run: nothing is flagged
+    return frozenset(c.hole_id for c in database.collars if c.survey_confidence == "LOW")
+
+
 def build_estimator(settings: Settings) -> EstimateGrades:
     """Estimation use case with OK, NN and IDW."""
     e = settings.estimation
@@ -68,6 +78,7 @@ def build_estimator(settings: Settings) -> EstimateGrades:
         },
         e.search_rule(),
         e.resource_params(),
+        low_confidence_holes(settings),
     )
 
 
