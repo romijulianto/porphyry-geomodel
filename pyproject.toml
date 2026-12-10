@@ -89,7 +89,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
-markers = ["slow: runs the full synthetic generator on the default config"]
+markers = ["slow: runs the full synthetic generator on the default config or executes a notebook"]
 filterwarnings = [
   # gstools fits the Spherical spectral density with emcee; the warning is harmless noise.
   "ignore:invalid value encountered in scalar subtract:RuntimeWarning:emcee",
