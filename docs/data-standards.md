@@ -13,7 +13,7 @@ with code 1 on any violation. The rules, themes and code lists live in
 |---|---|---|
 | `pt` | Point | `3d` is appended when the geometry carries Z: `dh_composite_pt3d` |
 | `ln` | LineString | `dh_trace_ln3d` |
-| `pl` | Polygon | `permit_boundary_pl`, `target_drill_pl`, `land_forest_pl` |
+| `pl` | Polygon | `permit_boundary_pl`, `target_drill_pl`, `land_forest_pl`; `3d` is appended when the polygon carries Z: `geol_stock_tin_pl3d` |
 | `tbl` | no geometry | attribute tables: `dh_assay_tbl` (never `tbl3d`) |
 
 | Theme | Content | Allowed EPSG |
