@@ -8,9 +8,11 @@ Leapfrog, Micromine, Datamine and Surpac (centroid columns and parent block size
 tried in those packages. The grid is axis-aligned in the mine grid (rotation 0) and the origin is the lower corner.
 
 A CSV carries no grid definition, so ``<project>_blocks.json`` is written beside it: origin (lower
-corner of the grid), rotation, parent block size, sub-block size (none: the model is not
-sub-blocked), grid shape, the code definitions of ``lith_code`` / ``weath_code`` / ``domain_code``
-and the coordinate system. An importer that asks for them can read them there.
+corner of the grid), rotation, parent block size, sub-block size, grid shape, the code definitions
+of ``lith_code`` / ``weath_code`` / ``domain_code`` and the coordinate system. An importer that
+asks for them can read them there. An ungraded model is a regular grid (not sub-blocked). A graded
+model was estimated once per parent cell and domain (ADR-0009): its rows are the sub-blocks, each
+carrying the estimate of its parent cell in its own domain, and the sidecar says so.
 """
 
 import json
@@ -48,17 +50,41 @@ def write_block_csv(model: BlockModel, path: Path) -> None:
     )
 
 
-def block_metadata(model: BlockModel, csv_name: str) -> dict[str, object]:
-    """Grid definition and code tables that the CSV itself cannot express."""
+def block_metadata(
+    model: BlockModel,
+    csv_name: str,
+    estimation_parent_m: tuple[float, float, float] | None = None,
+) -> dict[str, object]:
+    """Grid definition and code tables that the CSV itself cannot express.
+
+    ``estimation_parent_m`` is the parent cell of the estimate (``block_model.json``); it applies
+    only to a model that carries the estimate columns.
+    """
     d = model.definition
+    size = [d.dx, d.dy, d.dz]
+    graded = estimation_parent_m is not None and "cu_ok" in model.extra
+    support: dict[str, object] = {
+        "parent_block_size_xyz": size,
+        "sub_block_size_xyz": None,
+        "sub_blocked": False,
+    }
+    if graded and estimation_parent_m is not None:
+        support = {
+            "parent_block_size_xyz": list(estimation_parent_m),
+            "sub_block_size_xyz": size,
+            "sub_blocked": True,
+            "estimation_support": (
+                "grades are estimated once per parent cell and estimation domain at parent "
+                "support; every sub-block of that domain inside the parent inherits the "
+                "estimate. The rows are the sub-blocks (ADR-0009)."
+            ),
+        }
     return {
         "file": csv_name,
         "coordinate_system": "local mine grid (RL = elevation + 1000 m); synthetic, fictional",
         "origin_xyz_lower_corner": [d.x0, d.y0, d.z0],
         "rotation_deg": 0.0,
-        "parent_block_size_xyz": [d.dx, d.dy, d.dz],
-        "sub_block_size_xyz": None,
-        "sub_blocked": False,
+        **support,
         "grid_shape_nxnynz": [d.nx, d.ny, d.nz],
         "centroid_columns": ["xc", "yc", "zc"],
         "size_columns": ["dx", "dy", "dz"],
@@ -104,6 +130,10 @@ class BlockCsvExporter:
 
     format_name = "block-csv"
 
+    def __init__(self, estimation_parent_m: tuple[float, float, float] | None = None) -> None:
+        """``estimation_parent_m``: parent cell of the estimate, if the model was graded."""
+        self._parent = estimation_parent_m
+
     def export(self, bundle: InteropBundle, directory: Path) -> list[Path]:
         """Write ``<project>_blocks.csv`` (nothing if the bundle has no block model)."""
         if bundle.blocks is None:
@@ -113,7 +143,7 @@ class BlockCsvExporter:
         write_block_csv(bundle.blocks, path)
         sidecar = path.with_suffix(".json")
         sidecar.write_text(
-            json.dumps(block_metadata(bundle.blocks, path.name), indent=2) + "\n",
+            json.dumps(block_metadata(bundle.blocks, path.name, self._parent), indent=2) + "\n",
             encoding="utf-8",
             newline="\n",
         )

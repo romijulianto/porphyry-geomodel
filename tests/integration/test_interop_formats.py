@@ -276,3 +276,30 @@ def test_block_csv_sidecar_carries_the_grid_definition_and_code_tables(tmp_path:
     assert meta["sub_block_size_xyz"] is None
     assert meta["codes"]["lith_code"] == {"0": "AND", "1": "VCL", "2": "POR", "3": "DYK"}
     assert meta["codes"]["domain_code"].startswith("lith_code *")
+
+
+def test_block_csv_sidecar_states_the_estimation_parent_cell_of_a_graded_model(
+    tmp_path: Path,
+) -> None:
+    # WS-A estimates per 30 x 30 x 10 m parent cell; the 10 m rows are its sub-blocks (ADR-0009)
+    bundle = _bundle()
+    blocks = bundle.blocks
+    assert blocks is not None
+    d = blocks.definition
+    graded = InteropBundle(
+        bundle.database,
+        bundle.traces,
+        bundle.surfaces,
+        BlockModel(d, blocks.lithology, blocks.weathering, extra={"cu_ok": np.zeros(d.n_blocks)}),
+        bundle.project,
+    )
+    parent = (3 * d.dx, 3 * d.dy, d.dz)
+    _, sidecar = BlockCsvExporter(estimation_parent_m=parent).export(graded, tmp_path)
+    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert meta["parent_block_size_xyz"] == list(parent)
+    assert meta["sub_block_size_xyz"] == [d.dx, d.dy, d.dz]
+    assert meta["sub_blocked"] is True
+    assert "inherit" in meta["estimation_support"]
+    # an ungraded model keeps the plain regular-grid definition even when a parent is known
+    _, plain = BlockCsvExporter(estimation_parent_m=parent).export(bundle, tmp_path / "plain")
+    assert json.loads(plain.read_text(encoding="utf-8"))["sub_blocked"] is False

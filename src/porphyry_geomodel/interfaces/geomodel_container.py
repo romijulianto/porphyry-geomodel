@@ -1,5 +1,6 @@
 """Composition root of the Phase 2 steps."""
 
+import json
 from pathlib import Path
 
 from porphyry_geomodel.application.assemble_bundle import AssembleBundle
@@ -147,7 +148,9 @@ def build_renderer(settings: Settings) -> RenderViews:
     )
 
 
-def exporters() -> list[InteropExporter]:
+def exporters(
+    estimation_parent_m: tuple[float, float, float] | None = None,
+) -> list[InteropExporter]:
     """One adapter per exchange format."""
     return [
         *(DrillholeCsvExporter(profile) for profile in PROFILES.values()),
@@ -155,14 +158,25 @@ def exporters() -> list[InteropExporter]:
         DxfExporter(),
         TSurfExporter(),
         SurpacExporter(),
-        BlockCsvExporter(),
+        BlockCsvExporter(estimation_parent_m),
     ]
+
+
+def estimation_parent(settings: Settings) -> tuple[float, float, float] | None:
+    """Parent cell of the estimate, as ``pgm estimate`` recorded it in ``block_model.json``."""
+    meta_path = model_dir(settings) / "block_model.json"
+    if not meta_path.exists():
+        return None
+    size = json.loads(meta_path.read_text(encoding="utf-8")).get("parent_block_size_m")
+    if not size:
+        return None
+    return (float(size[0]), float(size[1]), float(size[2]))
 
 
 def build_exporter(settings: Settings) -> ExportInterop:
     """Export use case with read-back verification."""
     out = interop_dir(settings)
-    return ExportInterop(exporters(), out, MarkdownInteropReport(out))
+    return ExportInterop(exporters(estimation_parent(settings)), out, MarkdownInteropReport(out))
 
 
 def build_surface_import(settings: Settings) -> ImportSurface:
