@@ -3,13 +3,14 @@
 import numpy as np
 import pytest
 
-from porphyry_geomodel.application.gis_layers import drillhole_layers
+from porphyry_geomodel.application.gis_layers import drillhole_layers, surface_layers
 from porphyry_geomodel.application.gis_model import (
     LayerData,
     wkt_linestring_z,
     wkt_point,
     wkt_polygon,
 )
+from porphyry_geomodel.application.gis_ports import MagReading
 from porphyry_geomodel.domain.composite import Composite
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.desurvey import desurvey
@@ -84,3 +85,11 @@ def test_drillhole_layers_use_utm_and_elevation() -> None:
     assert layers["dh_assay_tbl"].columns["cu_pct"] == [0.1, None]
     assert layers["dh_assay_tbl"].epsg is None
     assert np.isfinite(layers["dh_survey_tbl"].columns["dip_deg"][0])  # type: ignore[arg-type]
+
+
+def test_the_magnetic_layer_is_not_called_reduced_to_the_pole() -> None:
+    # WS-B forward-models the induced field at low magnetic latitude: a dipole, never RTP
+    mag = [MagReading("L1", "S1", 100.0, 200.0, 50.0, 12.5)]
+    layer = next(x for x in surface_layers([], [], mag, T, 9490) if x.name == "geophys_mag_pt")
+    assert "RTP" not in layer.title
+    assert "low magnetic latitude" in layer.title
