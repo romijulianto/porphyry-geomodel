@@ -20,6 +20,25 @@ from porphyry_geomodel.infrastructure.formatting import significant
 from porphyry_geomodel.infrastructure.site import markdown
 from porphyry_geomodel.infrastructure.site.facts import SiteFacts, collect_facts
 
+#: The configuration whose run the README and the methodology quote (spec 004 AC76).
+QUOTED_RUN = "configs/default.yaml"
+
+
+def run_note(run: str) -> str:
+    """Say which run built the site, and whether the method text quotes the same run."""
+    run = run.replace("\\", "/")
+    if run == QUOTED_RUN or run.endswith("/" + QUOTED_RUN):
+        return (
+            f"Every number on this site (home page, figures, appendices and the method text) "
+            f"comes from one run of <code>{QUOTED_RUN}</code>, the run quoted in the README."
+        )
+    return (
+        f"This site was built from <code>{run}</code>. The method text quotes the run of "
+        f"<code>{QUOTED_RUN}</code>, so its numbers differ from the home page, the figures and "
+        "the appendices, which all come from this build."
+    )
+
+
 NAV = (
     ("home", "Overview", "index.html"),
     ("map", "Web map", "map.html"),
@@ -104,6 +123,7 @@ class SiteSources:
     methodology: Path
     viewer_lite_dir: Path
     gltf_dir: Path
+    run: str = QUOTED_RUN  # the configuration file of the run that wrote these outputs
 
 
 def _round_coords(value: object, ndigits: int = 6) -> object:
@@ -199,6 +219,8 @@ class SiteBuilder:
             "nav": NAV,
             "links": self._links,
             "built_on": self._today,
+            "run": self._src.run.replace("\\", "/"),
+            "run_note": run_note(self._src.run),
             **ctx,
         }
         path = out_dir / f"{name}.html"

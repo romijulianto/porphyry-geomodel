@@ -3,7 +3,7 @@
 {% block body %}
 <h1>Technical report</h1>
 <p class="note"><strong>Synthetic data — fictional location.</strong> The workflow is real; the numbers are illustrative and are not a JORC Code (2012) or KCMI Code (2017) estimate.</p>
-<p class="note">The method text below quotes the numbers of the default configuration (10 m sub-blocks under a 20 x 20 x 10 m parent cell). The hosted site is built with a coarser configuration (20 m blocks, <code>configs/pages.yaml</code>) so the build stays short; the appendices and the home page show that build, and differ (for example the illustrative statement is 83 Mt against 78 Mt, and kriging lowers the Cu error against nearest neighbour by 15 % against 19 %).</p>
+<p class="note">{{ run_note|safe }}</p>
 <nav class="toc" aria-label="Contents"><ul>
 {% for id, text in toc %}<li><a href="#{{ id }}">{{ text }}</a></li>{% endfor %}
 {% if appendices %}<li><a href="#appendices">Appendices: generated reports</a></li>{% endif %}

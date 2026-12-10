@@ -17,8 +17,8 @@ ConfigOption = Annotated[
 DEFAULT_CONFIG = Path("configs/default.yaml")
 
 
-def build_site(settings: Settings) -> SiteBuilder:
-    """Wire the site builder to the folders of this configuration."""
+def build_site(settings: Settings, run: Path = DEFAULT_CONFIG) -> SiteBuilder:
+    """Wire the site builder to the folders of this configuration; ``run`` names it."""
     s = settings.site
     sources = SiteSources(
         raw_dir=settings.paths.raw_dir,
@@ -29,6 +29,7 @@ def build_site(settings: Settings) -> SiteBuilder:
         methodology=s.docs_dir / "methodology.md",
         viewer_lite_dir=geo.viewer_dir(settings),
         gltf_dir=geo.figures_dir(settings) / "gltf-scene",
+        run=run.as_posix(),
     )
     links = SiteLinks(s.repo_url, s.site_url, s.author, s.github_url, s.linkedin_url)
     return SiteBuilder(sources, links)
@@ -42,7 +43,7 @@ def site(
     s = Settings.from_yaml(config)
     started = time.perf_counter()
     target = out or s.site.out_dir
-    files = build_site(s).build(target)
+    files = build_site(s, config).build(target)
     total = sum(f.stat().st_size for f in target.rglob("*") if f.is_file())
     typer.echo(
         f"site: {len(files)} files written, {total / 1e6:.1f} MB in {target} "

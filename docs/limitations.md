@@ -186,8 +186,8 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   CDN and OpenStreetMap raster tiles. Both need internet access. A dependency-free fallback
   viewer is included.
 - Meshes are decimated for size; the viewer is for orientation, not for measurement.
-- The hosted site is built from `configs/pages.yaml`, a coarser configuration, so its numbers
-  differ from the default run (`publish.md`).
+- The hosted site is built from the default run, the same run the README and the methodology
+  quote; every page names the configuration it was built from (`publish.md`).
 
 ## Deferred work
 

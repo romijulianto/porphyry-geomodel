@@ -130,5 +130,6 @@ porphyry-geomodel/
 ## 6. Delivery
 
 GitHub Actions `ci.yml`: uv sync, ruff, mypy, import-linter, pytest with coverage, end-to-end run
-on `configs/ci-small.yaml`. `pages.yml`: full run, then publish `site/` (3D viewer, report,
-figures) to GitHub Pages.
+on `configs/ci-small.yaml`. `pages.yml`: full run of `configs/default.yaml`, the run the README
+and the methodology quote, then publish `site/` (3D viewer, report, figures) to GitHub Pages; every
+page names the configuration it was built from.
