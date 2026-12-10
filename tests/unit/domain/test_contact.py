@@ -3,7 +3,12 @@
 import numpy as np
 import pytest
 
-from porphyry_geomodel.domain.contact import choose_boundary, contact_distances, contact_profile
+from porphyry_geomodel.domain.contact import (
+    ContactProfile,
+    choose_boundary,
+    contact_distances,
+    contact_profile,
+)
 
 
 def test_contact_distance_is_signed_along_the_hole_and_nan_without_contact() -> None:
@@ -44,3 +49,19 @@ def test_without_crossing_holes_the_boundary_stays_hard() -> None:
     choice = choose_boundary(profile)
     assert choice.kind == "hard"
     assert "too few holes" in choice.reason
+
+
+def test_a_gradational_step_that_would_share_nothing_is_a_hard_boundary() -> None:
+    # the step is under half the contrast, but next to the contact domain A already sits
+    # closer to its own far mean than to the contact mean: no bin qualifies for sharing
+    edges = np.arange(-80.0, 80.0 + 4.0, 8.0)
+    side_a = np.linspace(0.38, 0.306, 10)
+    side_b = np.linspace(0.195, 0.059, 10)
+    profile = ContactProfile(
+        edges, np.concatenate([side_a, side_b]), np.full(20, 80, np.int64), 0.355, 0.071
+    )
+    choice = choose_boundary(profile, jump_ratio=0.5)
+    assert abs(choice.jump) < 0.5 * abs(choice.contrast)
+    assert choice.kind == "hard"
+    assert choice.distance_m == 0.0
+    assert "no samples" in choice.reason

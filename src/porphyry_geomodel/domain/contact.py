@@ -90,6 +90,8 @@ def choose_boundary(profile: ContactProfile, jump_ratio: float = 0.5) -> Boundar
 
     For a soft boundary the sharing distance is the farthest bin, on the side where it is
     shorter, whose mean is still closer to the contact mean than to the far mean of its side.
+    If no bin qualifies on one side the sharing distance is zero, nothing would be shared, and
+    the boundary is reported as hard.
     """
     c = profile.centres
     half = len(c) // 2
@@ -119,6 +121,15 @@ def choose_boundary(profile: ContactProfile, jump_ratio: float = 0.5) -> Boundar
             dist = float(centre)
         reach.append(dist)
     distance = min(reach)
+    if distance <= 0.0:
+        # a soft boundary that shares no sample is a hard boundary: say so, do not call it soft
+        return BoundaryChoice(
+            "hard", 0.0, jump, contrast,
+            f"step {jump:+.3f} at the contact is only {_ratio(jump, contrast)} of the far-field "
+            f"contrast {contrast:+.3f}, but next to the contact one side is already closer to "
+            "its own far-field mean than to the contact mean, so no samples would be shared: "
+            "each domain uses its own samples",
+        )  # fmt: skip
     return BoundaryChoice(
         "soft", distance, jump, contrast,
         f"step {jump:+.3f} at the contact is only {_ratio(jump, contrast)} of the far-field "
