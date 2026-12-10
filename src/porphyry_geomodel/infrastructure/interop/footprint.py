@@ -102,3 +102,34 @@ class GeoJsonFootprintStore:
             json.dumps(lines) + "\n", encoding="utf-8", newline="\n"
         )
         return path
+
+
+class GeoJsonFootprintSource:
+    """``ImportedSurfaceSource``: reads back what ``GeoJsonFootprintStore`` wrote (mine grid)."""
+
+    def __init__(self, directory: Path, surface: str) -> None:
+        """Read ``<surface>_footprint.geojson`` and ``<surface>_contours.geojson`` below ``directory``."""
+        self._dir = directory
+        self._name = surface
+
+    def load(self) -> SurfaceFootprint | None:
+        """The footprint and contours, or ``None`` when the import step has not written them."""
+        base = safe_name(self._name)
+        foot_path = self._dir / f"{base}_footprint.geojson"
+        line_path = self._dir / f"{base}_contours.geojson"
+        if not (foot_path.exists() and line_path.exists()):
+            return None
+        foot = json.loads(foot_path.read_text(encoding="utf-8"))
+        lines = json.loads(line_path.read_text(encoding="utf-8"))
+        rings = tuple(
+            np.asarray(f["geometry"]["coordinates"][0], dtype=float) for f in foot["features"]
+        )
+        area = float(sum(f["properties"].get("area_m2", 0.0) for f in foot["features"][:1]))
+        by_level: dict[float, list[Array]] = {}
+        for f in lines["features"]:
+            level = float(f["properties"]["elevation_rl"])
+            by_level.setdefault(level, []).append(
+                np.asarray(f["geometry"]["coordinates"], dtype=float)
+            )
+        contours = tuple((level, tuple(parts)) for level, parts in sorted(by_level.items()))
+        return SurfaceFootprint(self._name, rings, contours, area)

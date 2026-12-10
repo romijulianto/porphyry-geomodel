@@ -5,6 +5,11 @@ from pathlib import Path
 
 import numpy as np
 
+from porphyry_geomodel.application.block_layers import (
+    BlockLayerParams,
+    BuildBlockLayers,
+    SectionLine,
+)
 from porphyry_geomodel.application.build_permit import BuildPermit, Permit, permit_layers
 from porphyry_geomodel.application.check_standards import CheckStandards
 from porphyry_geomodel.application.crs_report import ReportCrsChain
@@ -13,8 +18,10 @@ from porphyry_geomodel.application.publish_gis import BuildProjectLayers, Publis
 from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
+from porphyry_geomodel.infrastructure.contours import ContourpyTracer
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
+from porphyry_geomodel.infrastructure.estimation.stores import FileGradeBlockStore
 from porphyry_geomodel.infrastructure.external_data import fetch_all
 from porphyry_geomodel.infrastructure.field_gpkg import (
     FieldTemplateWriter,
@@ -25,6 +32,7 @@ from porphyry_geomodel.infrastructure.field_gpkg import (
 from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
 from porphyry_geomodel.infrastructure.geopackage import GeoPackagePublisher
 from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspector
+from porphyry_geomodel.infrastructure.interop.footprint import GeoJsonFootprintSource
 from porphyry_geomodel.infrastructure.maps.figures import MapRenderer, load_map_data
 from porphyry_geomodel.infrastructure.ofr_deposits import deposit_layer
 from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
@@ -125,6 +133,43 @@ def build_layer_builder(settings: Settings) -> BuildProjectLayers:
 def build_publish_gis(settings: Settings) -> PublishGis:
     """Publish use case: layers to the project GeoPackage."""
     return PublishGis(build_layer_builder(settings), build_publisher(settings))
+
+
+def build_block_layers(settings: Settings) -> BuildBlockLayers:
+    """Block model, grade contour, section and imported-footprint layers (need the model steps)."""
+    b = settings.gis.blocks
+    out = settings.paths.outputs_dir
+    c = settings.synth.mine_grid
+    strike = np.radians(315.0)  # the stock elongation, as in estimation
+    sections = []
+    for s in b.sections:
+        mid = np.array(
+            [c.centre_e + s.offset_m * np.sin(strike), c.centre_n + s.offset_m * np.cos(strike)]
+        )
+        az = np.radians(s.azimuth_deg)
+        half = s.half_length_m * np.array([np.sin(az), np.cos(az)])
+        start, end = mid - half, mid + half
+        sections.append(
+            SectionLine(
+                s.section_id, (float(start[0]), float(start[1])), (float(end[0]), float(end[1]))
+            )
+        )
+    return BuildBlockLayers(
+        FileGradeBlockStore(out / "model"),
+        ContourpyTracer(),
+        GeoJsonFootprintSource(
+            out / "interop" / "footprints", settings.modelling.interop.footprint_surface
+        ),
+        build_transform(settings),
+        settings.gis.crs.utm_epsg,
+        BlockLayerParams(b.min_cu_pct, b.stride, b.contour_levels_pct, b.slice_interval_m),
+        sections,
+    )
+
+
+def block_model_exists(settings: Settings) -> bool:
+    """True when the block model of the model step is on disk."""
+    return (settings.paths.outputs_dir / "model" / "block_model.csv").exists()
 
 
 def load_postgis(settings: Settings) -> dict[str, int]:

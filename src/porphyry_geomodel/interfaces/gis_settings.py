@@ -107,6 +107,29 @@ class FieldSettings(_Model):
     max_distance_m: float = 5000.0  # accepted distance of a record from the project centre
 
 
+class SectionSettings(_Model):
+    """A section line in plan: ``offset_m`` along the stock elongation (N315) from the centre."""
+
+    section_id: str
+    offset_m: float
+    azimuth_deg: float = 45.0  # direction of the line, perpendicular to the elongation
+    half_length_m: float = 600.0
+
+
+class BlockLayerSettings(_Model):
+    """Which block model products go into the project GeoPackage (kept small on purpose)."""
+
+    min_cu_pct: float = 0.1
+    stride: int = 2  # every n-th block along each axis: a 10 m model becomes a 20 m grid
+    contour_levels_pct: tuple[float, ...] = (0.2, 0.3, 0.4)
+    slice_interval_m: float = 100.0
+    sections: list[SectionSettings] = [
+        SectionSettings(section_id="SEC-A", offset_m=-150.0),
+        SectionSettings(section_id="SEC-B", offset_m=0.0),
+        SectionSettings(section_id="SEC-C", offset_m=150.0),
+    ]
+
+
 class GisSettings(_Model):
     """Phase 4a settings; every field has a documented default."""
 
@@ -117,3 +140,4 @@ class GisSettings(_Model):
     permit: PermitSettings = Field(default_factory=PermitSettings)
     maps: MapsSettings = Field(default_factory=MapsSettings)
     field: FieldSettings = Field(default_factory=FieldSettings)
+    blocks: BlockLayerSettings = Field(default_factory=BlockLayerSettings)

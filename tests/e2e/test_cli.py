@@ -42,6 +42,18 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     assert (estimation / "resource_report.md").exists()
     assert (estimation / "variograms" / "variogram_models.csv").exists()
     assert "estimate: done" in result.output
+    # block model, contours, sections and the imported stock surface reach the GeoPackage
+    import pyogrio
+
+    gpkg = tmp_path / "outputs" / "gis" / "porphyry_geomodel.gpkg"
+    layers = {str(n) for n, _ in pyogrio.list_layers(gpkg)}
+    assert {"bm_block_pt3d", "geol_section_ln", "geol_stock_footprint_pl"} <= layers
+    assert "geol_stock_contour_ln" in layers
+    blocks = pyogrio.read_dataframe(gpkg, layer="bm_block_pt3d")
+    assert len(blocks) > 0
+    assert (blocks["cu_ok_pct"] >= 0.1).all()
+    assert (blocks.geometry.has_z).all()
+    assert "0 violations" in result.output
 
 
 def test_clean_variant_passes_strict_validation_and_defects_fail_it(tmp_path: Path) -> None:

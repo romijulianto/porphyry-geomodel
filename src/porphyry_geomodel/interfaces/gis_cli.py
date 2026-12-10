@@ -67,7 +67,13 @@ def gis(
     report = gc.build_crs_report(s).execute()
     result = gc.build_publish_gis(s).execute(report)
     publisher = gc.build_publisher(s)
-    exported = publisher.export_web(gc.gis_dir(s) / "web")
+    if gc.block_model_exists(s):
+        extra = gc.build_block_layers(s).execute()
+        publisher.publish(extra)
+        result.counts.update({layer.name: layer.n_features for layer in extra})
+    else:
+        typer.echo("  block model not found: block, contour and section layers skipped")
+    exported = publisher.export_web(gc.gis_dir(s) / "web", skip=("bm_block_pt3d",))
     typer.echo(
         f"gis: {len(result.counts)} layers -> {publisher.path} ({time.perf_counter() - started:.1f} s)"
     )
