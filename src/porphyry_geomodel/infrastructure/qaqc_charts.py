@@ -19,17 +19,26 @@ STATUS_COLOUR = {
     QcStatus.WARNING: "#f2a541",
     QcStatus.CONSECUTIVE_WARNING: "#d95f02",
     QcStatus.FAILURE: "#c0392b",
+    QcStatus.MISLABEL: "#7b4ea3",
 }
+TYPE_COLOUR = {"field": "#4c78a8", "coarse": "#59a14f", "pulp": "#b07aa1"}
 
 
 class MatplotlibQaqcCharts:
     """Writes CRM control charts, blank chart, duplicate scatter and HARD plot as PNG files."""
 
     def __init__(
-        self, directory: Path, warn_sd: float = 2.0, fail_sd: float = 3.0, hard_max: float = 0.10
+        self,
+        directory: Path,
+        warn_sd: float = 2.0,
+        fail_sd: float = 3.0,
+        hard_max: float = 0.10,
+        hard_limits: dict[str, float] | None = None,
     ) -> None:
+        """``hard_limits`` gives the HARD limit of each duplicate type (default ``hard_max``)."""
         self._dir = directory
         self._warn, self._fail, self._hard_max = warn_sd, fail_sd, hard_max
+        self._limits = hard_limits or {}
 
     def render(self, review: QaqcReview) -> None:
         """Draw every chart and write ``qaqc_summary.json``."""
@@ -37,6 +46,7 @@ class MatplotlibQaqcCharts:
         for element in LABEL:
             self._crm_chart(review, element)
             self._blank_chart(review, element)
+            self._bias_chart(review, element)
         self._duplicate_charts(review)
         self._summary(review)
 
@@ -91,6 +101,29 @@ class MatplotlibQaqcCharts:
         fig.savefig(self._dir / f"crm_control_{element}.png", dpi=130)
         plt.close(fig)
 
+    def _bias_chart(self, review: QaqcReview, element: str) -> None:
+        """Moving-average bias of each CRM (% of the certified value): a drift shows up here."""
+        series = [m for m in review.moving_bias if m.element == element]
+        fig, ax = plt.subplots(figsize=(11, 3.8))
+        ax.axhline(0.0, color="#555555", lw=1)
+        for band in (-5.0, 5.0):
+            ax.axhline(band, color="#f2a541", ls="--", lw=1)
+        flagged = set(review.flagged_batches)
+        for m in series:
+            ax.plot(m.run_index, m.bias_pct, lw=1.4, label=f"{m.crm_id} ({m.window}-point mean)")
+            for i, b in zip(m.run_index, m.batch_ids, strict=True):
+                if b in flagged:
+                    ax.axvline(i, color="#c0392b", alpha=0.08, lw=3)
+        ax.set_xlabel("Run order of the CRM within its series")
+        ax.set_ylabel("Bias (% of certified)")
+        ax.set_title(
+            f"Moving-average CRM bias, {LABEL[element]} (±5 % dashed, failed batches shaded)"
+        )
+        ax.legend(fontsize=8, ncol=3)
+        fig.tight_layout()
+        fig.savefig(self._dir / f"crm_bias_{element}.png", dpi=130)
+        plt.close(fig)
+
     def _blank_chart(self, review: QaqcReview, element: str) -> None:
         rows = [b for b in review.blank_results if b.element == element]
         fig, ax = plt.subplots(figsize=(11, 3.6))
@@ -134,7 +167,11 @@ class MatplotlibQaqcCharts:
             if pairs:
                 a, b = np.array([p.original for p in pairs]), np.array([p.duplicate for p in pairs])
                 lim = (min(a.min(), b.min()) * 0.8, max(a.max(), b.max()) * 1.2)
-                ax.scatter(a, b, s=8, color="#4c78a8", alpha=0.6)
+                kinds = np.array([p.duplicate_type for p in pairs])
+                for kind, colour in TYPE_COLOUR.items():
+                    sel = kinds == kind
+                    ax.scatter(a[sel], b[sel], s=10, color=colour, alpha=0.7, label=kind)
+                ax.legend(fontsize=8)
                 ax.plot(lim, lim, color="#555555", lw=1, label="1:1")
                 for f in (1.2, 1 / 1.2):
                     ax.plot(lim, [lim[0] * f, lim[1] * f], color="#f2a541", ls="--", lw=1)
@@ -144,19 +181,20 @@ class MatplotlibQaqcCharts:
                 ax.set_ylim(lim)
             ax.set_xlabel(f"Original {LABEL[element]}")
             ax.set_ylabel(f"Duplicate {LABEL[element]}")
-            ax.set_title(f"Field duplicates, {LABEL[element]} (±20 % dashed)")
+            ax.set_title(f"Duplicates (field, coarse, pulp), {LABEL[element]} (±20 % dashed)")
             ax = axes[1, col]
             if pairs:
-                hards = np.sort([p.hard for p in pairs]) * 100
-                rank = np.arange(1, len(hards) + 1) / len(hards) * 100
-                ax.plot(rank, hards, color="#4c78a8", lw=1.5)
-                ax.axhline(
-                    self._hard_max * 100,
-                    color="#c0392b",
-                    ls="--",
-                    lw=1,
-                    label=f"HARD limit {self._hard_max * 100:g} %",
-                )
+                for kind, colour in TYPE_COLOUR.items():
+                    own = [p for p in pairs if p.duplicate_type == kind]
+                    if not own:
+                        continue
+                    hards = np.sort([p.hard for p in own]) * 100
+                    rank = np.arange(1, len(hards) + 1) / len(hards) * 100
+                    limit = self._limits.get(kind, self._hard_max)
+                    ax.plot(
+                        rank, hards, color=colour, lw=1.5, label=f"{kind} (limit {limit * 100:g} %)"
+                    )
+                    ax.axhline(limit * 100, color=colour, ls="--", lw=1)
                 ax.axvline(90, color="#555555", ls=":", lw=1, label="90th percentile")
                 ax.legend(fontsize=8)
             ax.set_xlabel("Percentile of pairs (ranked)")
@@ -170,6 +208,22 @@ class MatplotlibQaqcCharts:
         summary = {
             "flagged_batches": list(review.flagged_batches),
             "contaminated_blanks": list(review.contaminated_blanks),
+            "mislabels": [
+                {"sample_id": m.sample_id, "labelled_as": m.labelled_as, "matches": m.matches}
+                for m in review.mislabels
+            ],
+            "n_reassay_requests": len(review.reassay_requests),
+            "duplicate_summary": [
+                {
+                    "type": d.duplicate_type,
+                    "element": d.element,
+                    "n_pairs": d.n_pairs,
+                    "hard_p90": d.hard_p90,
+                    "limit": d.limit,
+                    "pass_fraction": d.pass_fraction,
+                }
+                for d in review.duplicate_summary
+            ],
             "hard_p90": review.hard_p90,
             "duplicate_pass_fraction": review.duplicate_pass_fraction,
             "n_crm_results": len(review.crm_results),

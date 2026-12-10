@@ -14,6 +14,7 @@ class QcStatus(StrEnum):
     WARNING = "warning"
     FAILURE = "failure"
     CONSECUTIVE_WARNING = "consecutive_warning"
+    MISLABEL = "mislabel"  # the result matches another CRM: a labelling error, not a lab failure
 
 
 def z_score(measured: float, certified: float, sd: float) -> float:
@@ -51,6 +52,17 @@ def flag_series(
             status = QcStatus.CONSECUTIVE_WARNING
         flags.append(status)
     return flags
+
+
+def moving_average(values: Sequence[float], window: int) -> list[float]:
+    """Trailing moving average (the first ``window - 1`` points average what is available)."""
+    if window < 1:
+        raise ValueError("window must be at least 1")
+    out: list[float] = []
+    for i in range(len(values)):
+        chunk = values[max(0, i - window + 1) : i + 1]
+        out.append(float(np.mean(chunk)))
+    return out
 
 
 def blank_threshold(detection_limit: float, multiplier: float = 5.0) -> float:
