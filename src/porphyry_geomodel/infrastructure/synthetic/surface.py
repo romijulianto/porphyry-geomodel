@@ -148,7 +148,11 @@ class SurfaceSurveyGenerator:
         return table
 
     def magnetics(self) -> pd.DataFrame:
-        """Ground magnetic readings along N-S lines (residual TMI, nT, reduced to the pole)."""
+        """Ground magnetic readings along N-S lines (synthetic residual TMI, nT).
+
+        The anomaly is simulated directly as a symmetric (RTP-equivalent) response; no reduction
+        to the pole is computed, which would be unstable at this low magnetic latitude.
+        """
         m, g, d = self.cfg.mag, self.synth.mine_grid, self.synth.dyke
         rng = np.random.default_rng(self._seed + 3)
         line_x = np.arange(-m.half_width, m.half_width + 1e-9, m.line_spacing)

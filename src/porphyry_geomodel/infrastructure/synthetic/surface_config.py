@@ -42,7 +42,7 @@ class RockChipConfig(_Model):
 
 
 class MagneticSurveyConfig(_Model):
-    """Ground magnetic survey (residual total field, reduced to the pole), N-S lines."""
+    """Ground magnetic survey (synthetic residual total field, RTP-equivalent), N-S lines."""
 
     line_spacing: float = Field(default=50.0, gt=0)
     station_spacing: float = Field(default=10.0, gt=0)

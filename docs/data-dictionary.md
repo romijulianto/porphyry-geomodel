@@ -108,7 +108,7 @@ with an instruction to run `pgm curate` when that folder is missing.
 | `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg, dip_deg` |
 | `geochem_soil_pt` | Point | 32750 | `sample_id, sample_type, collected_on, x_mine, y_mine, elevation_m, cu_ppm, au_ppb, mo_ppm, as_ppm, pb_ppm, zn_ppm` |
 | `geochem_rockchip_pt` | Point | 32750 | as soil plus `lith_code, alteration, weathering` |
-| `geophys_mag_pt` | Point | 32750 | `line_id, station_id, x_mine, y_mine, tmi_nt` (residual total field, reduced to the pole) |
+| `geophys_mag_pt` | Point | 32750 | `line_id, station_id, x_mine, y_mine, tmi_nt` (synthetic residual total field, RTP-equivalent) |
 | `bm_block_pt3d` | Point Z | 32750 | `block_id, x_mine, y_mine, rl_m, lith, weath, domain, cu_ok_pct, au_ok_ppm, class_name`: classified blocks with Cu >= 0.1 %, every second block along each axis (a 20 m grid), Z = elevation |
 | `bm_cu_contour_ln` | LineString | 32750 | `level_pct` (0.2, 0.3, 0.4), `elevation_m, rl_m`: contours of the kriged Cu on horizontal slices every 100 m |
 | `geol_section_ln` | LineString | 32750 | `section_id, length_m`: three section lines perpendicular to the stock elongation |

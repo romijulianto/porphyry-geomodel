@@ -192,7 +192,7 @@ def surface_layers(
         name="geophys_mag_pt",
         geometry_type="Point",
         epsg=utm_epsg,
-        title="Ground magnetic survey readings (residual TMI, reduced to the pole)",
+        title="Ground magnetic survey readings (synthetic residual TMI, RTP-equivalent)",
         columns={
             "line_id": [m.line_id for m in mag],
             "station_id": [m.station_id for m in mag],
