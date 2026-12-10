@@ -17,7 +17,11 @@ git grep -nIiE 'password|secret|token|api[_-]?key|@gmail|@pertamina|\+62'   # re
 
 Expected hits in the scan: the words `token` in `crs_chain.py` (a PROJ operation token), `asttokens`
 in `uv.lock`, and `PGM_PG_PASSWORD` in `docker/compose.postgis.yml` (an environment variable name,
-never a value). Anything else needs a look.
+never a value), plus the CI service password `pgm-ci-${{ github.run_id }}` (a throwaway database
+password that exists only for one job), the `linkedin` link fields of the site, and
+`docs/adr/0004-storage-crs-and-toolchain.md`, which names the author's commit email (an accepted ADR
+is never edited; decide with the owner whether to supersede it). The commit author email also sits
+in every commit of the git history. Anything else needs a look.
 
 ## 2. Create the public repository and push
 
