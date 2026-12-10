@@ -6,7 +6,7 @@ synth:
     centre_e: 10000.0       # false origin: no negative coordinates
     centre_n: 20000.0
     rl_offset: 1000.0       # RL = elevation + 1000 m
-    rotation_deg_to_utm: 27.0   # used by the CRS chain in Phase 4
+    rotation_deg_to_utm: 27.0   # design rotation of the synthetic surveys; the CRS chain fits gis.crs.control_points
   drilling:
     n_holes: 120
     pad_spacing: 90.0

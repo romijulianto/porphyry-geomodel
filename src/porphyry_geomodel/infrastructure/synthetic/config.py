@@ -8,11 +8,12 @@ class _Model(BaseModel):
 
 
 class MineGridConfig(_Model):
-    """Local mine grid. The CRS chain to WGS 84 / UTM 50S is added in Phase 4.
+    """Local mine grid of the synthetic data.
 
     Coordinates are mine-grid metres with a false origin so no value is negative; RL equals
-    elevation plus ``rl_offset`` so no level is negative. ``rotation_deg_to_utm`` documents the
-    grid rotation used later by the similarity transform.
+    elevation plus ``rl_offset`` so no level is negative. ``rotation_deg_to_utm`` is the design
+    rotation the synthetic surface surveys are laid out with; the CRS chain to SRGI2013 / UTM 50S
+    uses the Helmert fit to ``gis.crs.control_points`` instead (ADR-0012).
     """
 
     centre_e: float = 10000.0

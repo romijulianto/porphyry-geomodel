@@ -93,8 +93,10 @@ A CSV cannot say where its grid starts or what its codes mean, so the exporter w
 **rotation** (0: the grid is axis-aligned in the mine grid), the **parent block size**, the
 **sub-block size**, the grid shape, the coordinate system, the statement that air blocks are
 omitted, and the **code definitions**. A model without grades is a regular grid (parent = block
-size, not sub-blocked). A graded model was estimated once per 30 x 30 x 10 m parent cell and
-domain (ADR-0009): the sidecar then gives that parent size, the 10 m sub-block size and an
+size, not sub-blocked). A graded model was estimated once per parent cell and domain, with the
+parent size chosen by the kriging neighbourhood analysis (ADR-0009; 20 x 20 x 10 m on the default
+data, read from `outputs/model/block_model.json`): the sidecar then gives that parent size, the
+10 m sub-block size and an
 `estimation_support` note, because every row is a sub-block carrying its parent's estimate in its
 own domain. The code definitions are lithology 0 AND, 1 VCL,
 2 POR, 3 DYK; weathering 0 LCH, 1 OXD, 2 SUP, 3 HYP; `domain_code = lith_code * 4 + weath_code`.

@@ -36,8 +36,10 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 ## Local mine grid
 
 Coordinates are mine-grid metres with a false origin (centre E 10000, N 20000) and
-RL = elevation + 1000 m. The rotation to WGS 84 / UTM 50S (`mine_grid.rotation_deg_to_utm` in
-the config) is applied by the CRS chain (`pgm crs`, `pgm gis`); the raw CSVs stay in mine grid.
+RL = elevation + 1000 m. The CRS chain (`pgm crs`, `pgm gis`) maps the mine grid to SRGI2013 /
+UTM zone 50S (EPSG:9490) with a least-squares 2D Helmert fitted to the control points in
+`gis.crs.control_points` (ADR-0012); `mine_grid.rotation_deg_to_utm` is only the design rotation
+the synthetic surface surveys are laid out with. The raw CSVs stay in mine grid.
 
 ## `data/raw/truth/` (git-ignored)
 

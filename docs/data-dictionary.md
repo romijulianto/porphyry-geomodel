@@ -39,7 +39,7 @@ Layer naming and metadata rules are in `data-standards.md`.
 | `recovery` | `hole_id`, `from_m`, `to_m` | | m | Core run (3 m) |
 | | `recovery_pct`, `rqd_pct` | number | % | Recovery and RQD as a share of the run length; RQD never exceeds recovery |
 | `density` | `hole_id`, `from_m`, `to_m` | | m | Core piece measured |
-| | `density_t_m3` | number | t/m3 | Bulk density by the Archimedes method |
+| | `density_t_m3` | number | t/m3 | Bulk density by the Archimedes method, treated as dry bulk density (the generator models no moisture). The resource report uses the mean per estimation domain (`dh_density_tbl` below; methodology Section 9) |
 | | `method` | code | | `ARCH`, or `ARCH-WAX` where the rock is porous (density below 2.45 t/m3) and was wax-coated |
 | `seqcu` | `sample_id` | text | | Routine sample (oxide, leached and supergene rock only) |
 | | `cu_t_pct`, `cu_as_pct`, `cu_cn_pct` | number | % | Total, acid-soluble and cyanide-soluble copper; `cu_as + cu_cn <= cu_t` |
@@ -65,8 +65,8 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 | File | Fields |
 |---|---|
 | `curated/*.csv` | The **frozen modelling extract**: the tables above after curation, plus `extract_manifest.json` (extract name `BH-extract-<date>-v<n>-<hash>`, cut-off date, SHA-256 of every table, query counts). `assay.csv` gains `cu_flag, au_flag` (`ok`, `below_detection`, `missing`, `sentinel`, `quarantined`) because a curated below-detection value (half the limit) is no longer distinguishable from a measured one, and `qc_status` (`accepted`, `failed_batch`, `blank_adjacent`); `collar.csv` gains `survey_confidence` (`HIGH`, `LOW`) and `survey.csv` gains `source` (`measured`, `planned`). Sampled intervals are never trimmed or merged and no value is interpolated. This is the database that `pgm gis` publishes |
-| `composites.csv` | `hole_id, from_m, to_m` (4 m), `domain` (`<LITH>-<WEATH>`), `x, y, z` (mine grid, interval midpoint), `cu_pct, au_ppm` (length-weighted; below-detection at half the limit), `cu_capped_pct, au_capped_ppm` (after capping), `cu_length_m, au_length_m` (assayed length) |
-| `cap_thresholds.csv` | Capping threshold per domain and element (99.5th percentile) |
+| `composites.csv` | `hole_id, from_m, to_m` (4 m), `domain` (`<LITH>-<WEATH>`), `x, y, z` (mine grid, interval midpoint), `cu_pct, au_ppm` (length-weighted; below-detection at half the limit), `cu_capped_pct, au_capped_ppm` (99.5th-percentile display caps, not used by the estimate), `cu_length_m, au_length_m` (assayed length) |
+| `cap_thresholds.csv` | Display cap per composite domain and element (99.5th percentile) behind `cu_capped_pct` and `au_capped_ppm`. The estimate does **not** use it: `pgm estimate` applies its own evidence-based top-cut per estimation domain (`estimation/top_cut.csv`; TD-016) |
 | `composite_rejected_holes.csv` | Holes that could not be composited and why |
 | `surface/soil.csv`, `rockchip.csv`, `mag_points.csv` | Synthetic surface surveys (mine grid) |
 
@@ -84,9 +84,14 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 | `model/block_model.csv` | In-ground blocks, see section 4 |
 | `model/model_validation.json` | Agreement with the logs, hold-out and accuracy against the true geometry |
 | `estimation/domain_statistics.csv` | `domain, element, n, n_holes, cap, raw_mean, capped_mean, capped_std, capped_cv, capped_max, declustered_mean, naive_mean, cell_size_m` |
-| `estimation/variograms/variogram_models.csv` | `domain, element, borrowed_from, n_samples, sample_variance, nugget, structure, kind, sill, range_major_m, range_semi_major_m, range_vertical_m, azimuth_deg` |
-| `estimation/validation.json` | Global mean checks (`ok_mean`, `nn_mean`, `ok_vs_nn`, `passed`, `gated`, cell-declustered diagnostic) and errors against the truth (`rmse`, `bias`, `mae`, `correlation`) |
-| `estimation/resource_table.csv` | `domain, class, cutoff_cu_pct, tonnes, cu_pct, au_gpt, cueq_pct, cu_kt, au_koz` (illustrative) |
+| `estimation/top_cut.csv` | `domain, element, n, cv_raw, top_decile_metal, top_percentile_metal, log_probability_departure, cap, samples_cut, metal_removed_pct, cv_capped, reason`: the top-cut decision per estimation domain and element |
+| `estimation/contact_profile.csv` | `element, distance_from_m, distance_to_m, n, mean`: grade against signed along-hole distance to the POR_HYP / HALO_HYP contact (negative in POR_HYP); the decision is in `contact_report.md` |
+| `estimation/kna.csv` | `stage, parent_size_m, discretisation, min_samples, max_samples, n_test, n_estimated, slope_mean, slope_median, kriging_efficiency_mean, sk_mean_weight_mean, negative_weight_mean, block_variance_change, chosen`: kriging neighbourhood analysis |
+| `estimation/variograms/variogram_models.csv` | `domain, element, borrowed_from, n_samples, sample_variance, nugget, nugget_standardised, nugget_source, structure, kind, sill, range_major_m, range_semi_major_m, range_minor_m, azimuth_deg, plunge_deg, rotation_deg, unfolded, acceptance, worst_misfit`. A borrowed model (`borrowed_from` set) keeps the donor's shape, with nugget and sills rescaled to the borrower's own variance (ADR-0017); its `acceptance` is the donor's |
+| `estimation/validation.json` | `mean_checks` (`ok_mean`, `nn_mean`, `ok_vs_nn`, `passed`, `gated`, cell-declustered diagnostic), `truth` (errors of OK, NN and IDW against the true grade averaged at the support of the estimate, the parent cell: `rmse`, `bias`, `mae`, `correlation`), `ok_beats_nn`, `cross_validation` (leave-one-hole-out per domain and element: `bias`, `rmse`, `slope`, `correlation`), `negative_estimates` |
+| `estimation/resource_statement.csv` | `met_domain, class, tonnes, cu_pct, au_gpt, cueq_pct, nsr_usd_t, cu_kt, au_koz`: the illustrative statement, inside the RPEEE pit shell and above the NSR cut-off, per metallurgical domain and class (unrounded; the report rounds) |
+| `estimation/resource_report.md` | The illustrative report: statement, economics, the **density by estimation domain** table (measurements, mean, measured or assumed) and the unconstrained sensitivity |
+| `estimation/resource_table.csv` | `domain, class, cutoff_cu_pct, tonnes, cu_pct, au_gpt, cueq_pct, cu_kt, au_koz`: the unconstrained sensitivity by Cu cut-off (illustrative, not the statement) |
 | `estimation/grade_tonnage.csv` | `cutoff_cu_pct, tonnes, cu_pct, au_gpt` |
 | `targets/targets.csv` | `rank, target_id, easting, northing` (UTM), `area_ha, mean_score, max_score, rationale` |
 | `interop/` | One folder per exchange format and `interop_report.md` with the round-trip errors |
@@ -131,7 +136,7 @@ with an instruction to run `pgm curate` when that folder is missing.
 | `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg, dip_deg, source` |
 | `dh_alteration_tbl` | table | | `hole_id, from_m, to_m, alt_code` |
 | `dh_recovery_tbl` | table | | `hole_id, from_m, to_m, recovery_pct, rqd_pct` |
-| `dh_density_tbl` | table | | `hole_id, from_m, to_m, density_t_m3, method` |
+| `dh_density_tbl` | table | | `hole_id, from_m, to_m, density_t_m3, method`. Used for tonnage: each measurement takes the estimation domain of the logged interval at its midpoint, and the mean per domain replaces the assumed density where the domain has at least `estimation.resource.density_min_measurements` (default 30) measurements (`domain/density.py`) |
 | `dh_seqcu_tbl` | table | | `sample_id, cu_t_pct, cu_as_pct, cu_cn_pct` |
 | `dh_multielement_tbl` | table | | `sample_id, mo_ppm, s_pct` |
 | `geochem_soil_pt` | Point | 9490 | `sample_id, sample_type, collected_on, x_mine, y_mine, elevation_m, cu_ppm, au_ppb, mo_ppm, as_ppm, pb_ppm, zn_ppm` |
