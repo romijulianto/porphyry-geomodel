@@ -235,6 +235,42 @@ class TargetOutputWriter:
         )
 
 
+#: Below this many positive cells the AUC rests on very few cells and the report says so.
+FEW_POSITIVES = 30
+
+
+def _posted_note(result: TargetingResult) -> str:
+    posted = ", ".join(f"{len(m.easting)} {m.medium} samples" for m in result.posted_geochem)
+    return (
+        f"{posted or 'no other medium'}: rock chips are biased outcrop samples with a different "
+        "support from a soil grid, so they are posted as points on the map and in the "
+        "`geochem_rockchip_pt` layer, not gridded and not pooled with the soils)."
+    )
+
+
+def _auc_interval_lines(result: TargetingResult) -> list[str]:
+    v = result.validation
+    cell, block = v.auc_ci, v.auc_ci_block
+    pct = f"{cell.level:.0%}".replace("%", " %")
+    lines = [
+        f"- AUC {pct} bootstrap interval (seeded, {cell.n_boot} resamples): "
+        f"{cell.lower:.3f} to {cell.upper:.3f} resampling cells ({cell.n_valid} scorable), "
+        f"{block.lower:.3f} to {block.upper:.3f} resampling whole {v.spatial_cv.block_m:g} m "
+        f"blocks ({block.n_valid} scorable). Based on {v.n_positive} positive cells and "
+        f"{cell.n_negative} negative cells.",
+    ]
+    if v.n_positive < FEW_POSITIVES:
+        lines.append(
+            f"- **Few positives.** With {v.n_positive} positive cells (a compact footprint of "
+            f"{result.footprint_area_ha:.1f} ha) the AUC rests on a handful of cells in a few "
+            "squares, so it moves a lot with one cell, the cell-resampling interval is "
+            "optimistic (neighbouring cells are correlated) and the folds of the spatial "
+            "cross-validation hold very few positives each: read the spread of the folds as "
+            "noise of that size, not as skill."
+        )
+    return lines
+
+
 def _cv_lines(result: TargetingResult) -> list[str]:
     cv = result.validation.spatial_cv
     lines = [
@@ -281,6 +317,9 @@ def report_markdown(result: TargetingResult) -> str:
         "latitude, so its raw maximum is displaced from the source)",
         f"- Validation: ROC AUC = {result.auc:.3f} over {result.n_evaluated_cells} cells "
         f"({result.n_footprint_cells} in the true footprint, {result.footprint_area_ha:.1f} ha)",
+        *_auc_interval_lines(result),
+        "- Geochemical evidence: the soil survey alone is gridded (a regular, systematic sample of "
+        f"one medium; {_posted_note(result)}",
         f"- ROC AUC without the drilling-derived contact layer = {result.auc_without_contact:.3f} "
         "(surface geochemistry, magnetics and mapped structure only)",
         "- A consistency check, not a blind test: the surface data and the truth come from the "

@@ -96,6 +96,68 @@ def test_package_headers_follow_the_documented_conventions(tmp_path: Path) -> No
     assert (x_first[1], x_first[2]) == (y_first[2], y_first[1])
 
 
+def _survey_dips(tmp_path: Path, name: str) -> list[float]:
+    path = tmp_path / name / "survey.csv"
+    lines = path.read_text(encoding="utf-8").splitlines()[1:]
+    return [float(line.split(",")[3]) for line in lines]
+
+
+def test_datamine_survey_writes_positive_dip_downward_and_the_others_negative(
+    tmp_path: Path,
+) -> None:
+    """AC79: DESURV/HOLES3D DIPMETH defaults to 1, positive dip points down (vendor help, read
+    2026-12-11); Micromine documents negative inclination as down holes. The source is negative."""
+    bundle = _bundle()
+    source = [s.dip for s in bundle.database.surveys]
+    assert max(source) < 0  # every synthetic hole points down
+    for profile in PROFILES.values():
+        DrillholeCsvExporter(profile).export(bundle, tmp_path)
+    assert _survey_dips(tmp_path, "datamine") == pytest.approx([-d for d in source], abs=1e-6)
+    for name in ("leapfrog", "micromine", "surpac"):
+        assert _survey_dips(tmp_path, name) == pytest.approx(source, abs=1e-6)
+
+
+def test_every_profile_states_what_is_verified_and_from_which_source() -> None:
+    """AC79: a convention is either confirmed with a vendor URL and a date, or says unverified."""
+    for name, profile in PROFILES.items():
+        assert profile.dip_status in {"confirmed", "unverified"}, name
+        if profile.dip_status == "confirmed":
+            assert profile.dip_source.startswith("https://"), name
+            assert profile.dip_read_on == "2026-12-11" or name == "leapfrog", name
+        else:
+            assert profile.dip_source == "", name
+    assert PROFILES["surpac"].dip_status == "unverified"
+
+
+def test_the_distinct_format_count_is_derived_from_the_registered_exporters() -> None:
+    """AC79: six distinct formats plus four header profiles of one of them, counted in code."""
+    from porphyry_geomodel.infrastructure.interop import (
+        DISTINCT_FORMATS,
+        DRILLHOLE_CSV_PROFILES,
+        distinct_format_names,
+    )
+
+    exporters = [
+        *(DrillholeCsvExporter(p) for p in PROFILES.values()),
+        OmfExporter(),
+        DxfExporter(),
+        TSurfExporter(),
+        SurpacExporter(),
+        BlockCsvExporter(),
+    ]
+    names = distinct_format_names(e.format_name for e in exporters)
+    assert names == DISTINCT_FORMATS
+    assert len(DISTINCT_FORMATS) == 6
+    assert DRILLHOLE_CSV_PROFILES == len(PROFILES) == 4
+
+
+def test_format_summary_counts_formats_not_exporters() -> None:
+    from porphyry_geomodel.infrastructure.interop import format_summary
+
+    names = ["csv-leapfrog", "csv-micromine", "csv-datamine", "csv-surpac", "omf", "dxf"]
+    assert format_summary(names) == "3 distinct formats plus 4 drillhole CSV header profiles"
+
+
 def test_tsurf_round_trip(tmp_path: Path) -> None:
     bundle = _bundle()
     exporter = TSurfExporter()

@@ -123,3 +123,19 @@ def test_folds_without_positives_in_test_or_training_are_skipped_not_scored() ->
 def test_validation_is_reproducible_for_a_seed() -> None:
     a, b = _run("informative"), _run("informative")
     assert a.spatial_cv.folds == b.spatial_cv.folds
+
+
+def test_the_report_carries_seeded_bootstrap_intervals_and_the_positive_count() -> None:
+    """AC81: the AUC comes with a cell and a block bootstrap interval, reproducible by seed."""
+    a, b = _run("informative"), _run("informative")
+    assert a.auc_ci.method == "cell"
+    assert a.auc_ci_block.method == "block"
+    for ci in (a.auc_ci, a.auc_ci_block):
+        assert ci.lower <= a.auc <= ci.upper
+        assert ci.n_positive == a.n_positive > 0
+    assert (a.auc_ci.lower, a.auc_ci.upper) == (b.auc_ci.lower, b.auc_ci.upper)
+    assert (a.auc_ci_block.lower, a.auc_ci_block.upper) == (
+        b.auc_ci_block.lower,
+        b.auc_ci_block.upper,
+    )
+    assert a.auc_ci_block.upper - a.auc_ci_block.lower >= a.auc_ci.upper - a.auc_ci.lower - 1e-9

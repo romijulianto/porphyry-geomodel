@@ -359,6 +359,7 @@ def build_targeting(settings: Settings) -> RunTargeting:
             cv_folds=t.cv_folds,
             cv_buffer_blocks=t.cv_buffer_blocks,
             cv_seed=t.cv_seed,
+            bootstrap_n=t.bootstrap_n,
             contact_zero_m=t.contact_zero_m,
             structure_zero_m=t.structure_zero_m,
             threshold=t.threshold,

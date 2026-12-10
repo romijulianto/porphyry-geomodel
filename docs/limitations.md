@@ -127,6 +127,9 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   drilling. The AUC is therefore reported with every layer, without the drilling-derived contact
   layer, and under blocked spatial cross-validation (`outputs/targets/targeting_report.md`,
   `docs/targeting.md`).
+- **The AUC rests on few positive cells (TD-026, ADR-0025).** The default AUC is 0.977 with 18
+  positive cells; the 95 % block-bootstrap interval is 0.960 to 0.994, and the four spatial folds
+  hold 3, 3, 10 and 2 positives. Soil alone is gridded; rock chips are posted, not pooled.
 - **The magnetic sources are illustrative** (ADR-0020). The synthetic total field is
   forward-modelled in the WMM-2025 field of the site (inclination -18.999 deg, 42080 nT), but the
   susceptibility contrasts of the core, the phyllic ring and the dyke are invented values, and
@@ -140,8 +143,17 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   OMF, DXF, GOCAD TSurf, drillhole and block CSV) has been opened in Leapfrog, Micromine, Datamine
   or Surpac; the formats follow their public documentation and are intended for import, not
   verified there (`interoperability.md`).
+- **Dip sign: Surpac is unverified (TD-008, ADR-0025).** Datamine and Micromine follow their
+  documented convention; Surpac's dip sign and field names could not be confirmed from an official
+  page, so check one hole on import (`interoperability.md`).
 - **No Surpac DTM is written.** Its file layout could not be confirmed from an official source
   (ADR-0015); the surfaces go out as `.str` strings plus the `.tri` table, and as DXF and TSurf.
+
+## QGIS deliverables
+
+- **Built and checked with QGIS 4.2.3 only (TD-025).** A project saved by QGIS 4 may not open in
+  QGIS 3.x. The `.qgz`, the Processing model and the renders are rebuilt by hand with a local QGIS
+  after a pipeline run (`gis/qgis/README.md`).
 
 ## CRS and geodesy
 

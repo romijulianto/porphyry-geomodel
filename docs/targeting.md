@@ -6,10 +6,18 @@ synthetic; the result shows the method, not a real target. Run `uv run pgm targe
 ## Method
 
 1. **Evidence layers** (all on the 25 m UTM grid of the magnetic survey, EPSG:9490):
-   - *Geochemical index.* For soil and rock-chip samples separately, log10 concentrations of
-     Au, Mo and Cu are converted to robust z-scores (median and MAD x 1.4826), clipped to
-     [-2, 8] and averaged (additive index, equal weights). The two media are pooled and
-     interpolated (linear, convex hull of the samples). Cu is included although the leached cap
+   - *Geochemical index.* The **soil survey alone** is gridded (AC81, ADR-0025): log10
+     concentrations of Au, Mo and Cu are converted to robust z-scores (median and MAD x 1.4826),
+     clipped to [-2, 8] and averaged (additive index, equal weights), then interpolated (linear,
+     convex hull of the samples). Soil is a regular, systematic sample of one medium. **Rock chips
+     are not gridded and not pooled with it:** they are biased outcrop samples (taken where rock
+     is exposed, often where it looks altered) with a different support from a soil sample, and
+     their robust z-scores belong to another population. They are posted as points on the
+     prospectivity map and in the `geochem_rockchip_pt` layer, and they are listed in the
+     targeting report as evidence for the geologist to read, not as model input. An earlier
+     version pooled the two media; on the default data the soil-only index differs from the pooled
+     one in 38 % of the evaluated cells by more than 0.01 z, yet the layer AUC alone is the same
+     to three decimals (0.953 against 0.953). Cu is included although the leached cap
      depletes it, because the index averages three elements: Au and Mo carry the cap.
    - *Magnetic response.* The **analytic signal** (nT/m) computed from the gridded residual
      total field (FFT gradients after an upward continuation of half a line spacing). At this
@@ -67,6 +75,28 @@ threshold is 0.80 (AC19).
 Result on the default configuration: ROC AUC = **0.977** (18 footprint cells, 1.1 ha, of 2,308
 evaluated cells); the ci-small configuration passes the same threshold in the tests.
 
+### How certain is the AUC? (AC81)
+
+The report gives a seeded percentile bootstrap interval (2,000 resamples, seed
+`gis.targeting.cv_seed`, 95 %) and the number of positive cells next to the AUC:
+
+| Interval | Lower | Upper | Scorable resamples |
+|---|---|---|---|
+| resampling cells one by one | 0.970 | 0.984 | 2,000 of 2,000 |
+| resampling whole 100 m blocks | 0.960 | 0.994 | 1,960 of 2,000 |
+
+The AUC rests on **18 positive cells** (against 2,290 negative cells). That is few, and it
+matters in three ways. First, the AUC is the probability that a positive cell outscores a
+negative one, so with 18 positives one cell can move it by about a thousandth and the whole
+statistic is carried by a compact cluster, not by many independent places. Second, the
+cell-by-cell interval treats neighbouring cells as independent; they are strongly correlated (a
+25 m cell has near-identical neighbours), so that interval is optimistic and the block interval is
+the one to quote: **0.977, 95 % interval 0.960 to 0.994**. Third, the four spatial folds hold 3, 3,
+10 and 2 positive cells, so the spread of the fold AUCs (0.970 to 0.994) is mostly the noise of
+tiny counts, not a difference in skill. A resample without a positive cell has no AUC and is
+skipped; with fewer positives that happens more often (40 of 2,000 block resamples here).
+The ci-small configuration has only 5 positive cells and the same caveat applies more strongly.
+
 ### Does the drilling-derived contact layer contribute?
 
 The contact layer is built from the drilled intrusive outline, so the headline AUC is partly
@@ -100,6 +130,8 @@ squares of 100 m (the soil sample spacing) are held out in four folds; the squar
 footprint are dealt to different folds so that each fold tests part of it. The expert-weight model
 has nothing to fit and is scored on the held-out squares; a ridge logistic model is fitted on the
 other squares (with and without the contact layer) and scored on the same ones.
+
+Folds hold 3, 3, 10 and 2 positive cells.
 
 | Method | Mean AUC over 4 folds (sd) |
 |---|---|

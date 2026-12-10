@@ -130,6 +130,12 @@ def target(config: ConfigOption = DEFAULT_CONFIG) -> None:
     v = result.validation
     cv = v.spatial_cv
     typer.echo(
+        f"target: AUC {v.auc_ci.level:.0%} bootstrap interval {v.auc_ci.lower:.3f} to {v.auc_ci.upper:.3f} "
+        f"(cells), {v.auc_ci_block.lower:.3f} to {v.auc_ci_block.upper:.3f} (blocks); "
+        f"{v.n_positive} positive cells; soil gridded alone, "
+        f"{sum(len(m.easting) for m in result.posted_geochem)} rock chips posted"
+    )
+    typer.echo(
         "target: layer AUC alone "
         + ", ".join(f"{k} {a:.3f}" for k, a in v.layer_auc.items())
         + f"; top 10 % of the area holds {v.capture_at(0.10):.0%} of the footprint"
