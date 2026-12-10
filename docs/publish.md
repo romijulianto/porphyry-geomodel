@@ -63,11 +63,12 @@ live PostGIS tests run.
 
 ## Why the Pages build uses `configs/pages.yaml`
 
-The default configuration (10 m blocks, 1.2 million in-ground blocks) takes about 9.5 minutes on a
-developer laptop, mostly kriging (about 5.5 minutes), the block model, the interchange exports and
-the synthetic truth grid. A hosted runner is slower and the target is a build well under 20
-minutes, so the Pages workflow uses `configs/pages.yaml`: the same 120-hole deposit and seed, with
-20 m blocks and a 20 m truth grid. It takes about 3.5 minutes on the same laptop. The numbers on
-the hosted home page and in its appendices therefore differ slightly from the default run quoted in
-the README and the methodology (for example resource at 0.3 % Cu: 62.5 Mt against 63.3 Mt); the
-report page says so.
+The default configuration (10 m sub-blocks under a 20 x 20 x 10 m parent cell chosen by the
+kriging neighbourhood analysis, and a 10 m truth grid) takes about 10 minutes on a developer
+laptop: kriging about 4 minutes, then the synthetic data and truth grid, the block model, the
+interchange exports and the geological model at about 1 minute each. A hosted runner is slower,
+so the Pages workflow uses `configs/pages.yaml`: the same 120-hole deposit and seed, with 20 m
+blocks (one block per parent cell) and a 20 m truth grid. It takes about 7.5 minutes on the same
+laptop, and the workflow allows 45 minutes. The numbers on the hosted home page and in its
+appendices therefore differ from the default run quoted in the README and the methodology (for
+example the illustrative statement: 83 Mt against 78 Mt); the report page says so.

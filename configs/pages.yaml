@@ -1,8 +1,9 @@
 # Configuration used by .github/workflows/pages.yml to build the public site.
 # Same deposit, seed and drilling as configs/default.yaml (the 120-hole synthetic data set is
-# identical); only what dominates the run time is coarser, so that the build finishes in
-# about a third of the time of the default run on a CI runner:
-#   - the block model uses 20 x 20 x 20 m blocks instead of 10 m (1/8 of the blocks to krige);
+# identical); only what dominates the run time is coarser, so that the build is shorter than
+# the default run (about 7.5 against 10 minutes on a developer laptop):
+#   - the block model uses 20 x 20 x 20 m blocks instead of 10 m sub-blocks under a
+#     20 x 20 x 10 m parent (half the parent cells to krige, an eighth of the blocks to store);
 #   - the true-grade validation grid uses 20 m instead of 10 m spacing.
 # Outputs go to git-ignored directories separate from the default run.
 synth:
