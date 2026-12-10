@@ -19,6 +19,7 @@ from porphyry_geomodel.infrastructure.synthetic.geology import (
     LCH,
     OXD,
     SUP,
+    WEATHERING_CODES,
     GeologyModel,
 )
 from porphyry_geomodel.infrastructure.synthetic.grade_field import GradeField
@@ -79,7 +80,11 @@ def _density(
     recovery: pd.DataFrame,
     rng: np.random.Generator,
 ) -> pd.DataFrame:
-    """Archimedes density of one core piece per ``density_spacing_m`` (wax-coated if porous)."""
+    """Archimedes density of one core piece per ``density_spacing_m``.
+
+    A piece from a porous weathering zone (``core.porous_zones``: leached and oxidised rock) is
+    wax-coated before it is weighed; the choice follows the rock, never the measured value.
+    """
     c = cfg.core
     cols = ["hole_id", "from_m", "to_m", "density_t_m3", "method"]
     depths = np.arange(
@@ -98,6 +103,7 @@ def _density(
     )
     base = base + np.where(np.isin(unit, INTRUSIVE_UNITS), c.density_porphyry_delta, 0.0)
     dens = np.round(rng.normal(base, c.density_sd), 2)
+    porous = np.isin(zone, [WEATHERING_CODES.index(w) for w in c.porous_zones])
     # a piece can only be cut where core exists: skip runs with almost no recovery
     run_rec = np.interp(depths, recovery["from_m"], recovery["recovery_pct"])
     keep = run_rec >= c.unsampled_below_pct
@@ -107,7 +113,7 @@ def _density(
             "from_m": np.round(depths[keep], 2),
             "to_m": np.round(depths[keep] + 0.15, 2),
             "density_t_m3": dens[keep],
-            "method": np.where(dens[keep] < c.porous_below, "ARCH-WAX", "ARCH"),
+            "method": np.where(porous[keep], "ARCH-WAX", "ARCH"),
         }
     )
 

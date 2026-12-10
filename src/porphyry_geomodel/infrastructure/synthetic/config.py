@@ -288,7 +288,9 @@ class CoreConfig(_Model):
     density_oxide: float = 2.25
     density_supergene: float = 2.58
     density_sd: float = 0.05
-    porous_below: float = 2.45  # density below this is measured wax-coated
+    # weathering zones whose core is porous (vuggy, friable): waxed before the Archimedes weighing.
+    # The choice is made from the rock, not from the density it is meant to measure (AC76).
+    porous_zones: tuple[str, ...] = ("LCH", "OXD")
 
 
 class ChemistryConfig(_Model):
