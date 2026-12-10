@@ -33,6 +33,7 @@ dh_survey_tbl,hole_id,
 dh_survey_tbl,depth_m,
 dh_survey_tbl,azimuth_deg,
 dh_survey_tbl,dip_deg,
+dh_survey_tbl,instrument,survey_instrument
 dh_survey_tbl,north_ref,north_ref
 geochem_soil_pt,sample_id,
 geochem_soil_pt,sample_type,sample_type

@@ -59,3 +59,10 @@ def test_the_new_code_lists_are_standards() -> None:
     assert {e.code for e in lists["survey_method"]} >= {"RTK_GNSS", "DGPS"}
     assert {e.code for e in lists["north_ref"]} == {"MAG", "TRUE", "GRID", "MINE"}
     assert {e.code for e in lists["survey_instrument"]} >= {"MAG_SS", "MAG_MS", "GYRO_NS"}
+
+
+def test_the_instrument_and_method_fields_are_bound_to_their_code_lists() -> None:
+    fields = {(f.layer, f.field): f.code_list for f in CodeListRepository().load().fields}
+    assert fields[("dh_survey_tbl", "instrument")] == "survey_instrument"
+    assert fields[("dh_survey_tbl", "north_ref")] == "north_ref"
+    assert fields[("dh_collar_pt", "survey_method")] == "survey_method"

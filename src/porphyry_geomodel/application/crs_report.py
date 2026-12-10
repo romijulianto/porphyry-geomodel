@@ -75,7 +75,7 @@ class CrsReport:
             f"- Round trip mine -> UTM -> WGS 84 -> UTM -> mine over {self.n_points} collars: "
             f"max error {self.roundtrip_max_error_m * 1000:.6f} mm (limit 1 mm). A consistency "
             "check of the code path (the inverse undoes the forward), not an accuracy check: "
-            "the accuracy of a position is the survey's plus each operation's stated accuracy",
+            "accuracy comes from the survey and from the stated accuracy of each operation",
             "",
             "## Legacy datum",
             "",
