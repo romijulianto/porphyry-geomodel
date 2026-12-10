@@ -1,0 +1,144 @@
+# Data dictionary
+
+All data are **synthetic and the location is fictional**. Units: metres (m), Cu in per cent (%),
+Au in grams per tonne (g/t = ppm) in drillhole data and in parts per billion (ppb) in surface
+geochemistry, other elements in ppm, magnetics in nanotesla (nT), angles in degrees. Coordinates
+are in the local **mine grid** (RL = elevation + 1000 m) unless a field says UTM; GeoPackage
+layers are in EPSG:32750 (WGS 84 / UTM 50S) with Z = elevation, except `ref_` layers (EPSG:4326).
+Layer naming and metadata rules are in `data-standards.md`.
+
+## 1. Source tables (`data/raw/*.csv`, written by `pgm synth`)
+
+| Table | Field | Type | Unit | Description |
+|---|---|---|---|---|
+| `collar` | `hole_id` | text | | Hole identifier (`BH001`...) |
+| | `x_mine`, `y_mine` | number | m | Mine-grid easting and northing |
+| | `z_rl` | number | m | Collar reduced level (elevation + 1000) |
+| | `max_depth` | number | m | Hole length |
+| | `hole_type` | code | | `DD` diamond core, `RC` reverse circulation |
+| | `drilled_on` | date | | Start date |
+| `survey` | `hole_id`, `depth` | text, number | m | Downhole station |
+| | `azimuth` | number | deg | Clockwise from mine-grid north |
+| | `dip` | number | deg | Negative downward (-90 vertical down) |
+| `assay` | `sample_id` | text | | Unique sample number |
+| | `hole_id`, `from_m`, `to_m` | | m | Interval (2 m) |
+| | `cu_pct`, `au_ppm` | number | %, g/t | Assay; may hold the injected defects (strings such as `<0.005`, sentinels such as `-99`) |
+| | `batch_id` | text | | Laboratory batch |
+| `lithology` | `hole_id`, `from_m`, `to_m` | | m | Logged interval |
+| | `lith_code` | code | | `AND` `VCL` `POR` `DYK` |
+| | `weathering` | code | | `LCH` `OXD` `SUP` `HYP` |
+| `qc` | `sample_id`, `batch_id` | text | | QC insert and its batch |
+| | `qc_type` | code | | `crm`, `blank`, `duplicate` |
+| | `crm_id` | text | | Reference material (CRM rows) |
+| | `parent_sample_id` | text | | Original sample (duplicates) |
+| | `preceding_sample_id` | text | | Sample that went through the lab before (blank contamination check) |
+| | `cu_pct`, `au_ppm` | number | %, g/t | Result |
+| `crm` | `crm_id` | text | | `CRM-L`, `CRM-M`, `CRM-H` (fictional values) |
+| | `cu_cert`, `cu_sd`, `au_cert`, `au_sd` | number | %, g/t | Certified value and standard deviation |
+| `manifest.json` | | json | | Seed, counts and locations of every injected defect |
+| `truth/true_field.npz` (git-ignored) | `x`, `y`, `z`, `cu_pct`, `au_ppm`, ... | arrays | | True grade field on a regular grid; only used to judge results |
+
+Detection limits: Cu 0.001 %, Au 0.005 g/t.
+
+## 2. Processed tables (`data/processed/`, git-ignored)
+
+| File | Fields |
+|---|---|
+| `curated/*.csv` | The five tables above after curation (`curation_log.csv` lists every repair) |
+| `composites.csv` | `hole_id, from_m, to_m` (4 m), `domain` (`<LITH>-<WEATH>`), `x, y, z` (mine grid, interval midpoint), `cu_pct, au_ppm` (length-weighted; below-detection at half the limit), `cu_capped_pct, au_capped_ppm` (after capping), `cu_length_m, au_length_m` (assayed length) |
+| `cap_thresholds.csv` | Capping threshold per domain and element (99.5th percentile) |
+| `composite_rejected_holes.csv` | Holes that could not be composited and why |
+| `surface/soil.csv`, `rockchip.csv`, `mag_points.csv` | Synthetic surface surveys (mine grid) |
+
+## 3. Pipeline reports and tables (`outputs/`, git-ignored)
+
+| File | Content |
+|---|---|
+| `validation/issues.csv` | `defect_type, severity, table, hole_id, key, message` |
+| `curation/curation_log.csv` | `rule, table, hole_id, key, detail` |
+| `curation/excluded_holes.csv` | `hole_id, reason` |
+| `qaqc/qaqc_summary.json` | Flagged batches, contaminated blanks, HARD percentile, pass fractions |
+| `model/block_model.csv` | In-ground blocks, see section 4 |
+| `model/model_validation.json` | Agreement with the logs, hold-out and accuracy against the true geometry |
+| `estimation/domain_statistics.csv` | `domain, element, n, n_holes, cap, raw_mean, capped_mean, capped_std, capped_cv, capped_max, declustered_mean, naive_mean, cell_size_m` |
+| `estimation/variograms/variogram_models.csv` | `domain, element, borrowed_from, n_samples, sample_variance, nugget, structure, kind, sill, range_major_m, range_semi_major_m, range_vertical_m, azimuth_deg` |
+| `estimation/validation.json` | Global mean checks (`ok_mean`, `nn_mean`, `ok_vs_nn`, `passed`, `gated`, cell-declustered diagnostic) and errors against the truth (`rmse`, `bias`, `mae`, `correlation`) |
+| `estimation/resource_table.csv` | `domain, class, cutoff_cu_pct, tonnes, cu_pct, au_gpt, cueq_pct, cu_kt, au_koz` (illustrative) |
+| `estimation/grade_tonnage.csv` | `cutoff_cu_pct, tonnes, cu_pct, au_gpt` |
+| `targets/targets.csv` | `rank, target_id, easting, northing` (UTM), `area_ha, mean_score, max_score, rationale` |
+| `interop/` | One folder per exchange format and `interop_report.md` with the round-trip errors |
+
+## 4. Block model (`outputs/model/block_model.csv`)
+
+One row per in-ground block of 10 x 10 x 10 m (default configuration), centroid and size as in
+Leapfrog, Micromine, Datamine and Surpac imports; axis-aligned in the mine grid.
+
+| Field | Unit | Description |
+|---|---|---|
+| `xc, yc, zc` | m | Block centroid (mine grid, `zc` = RL) |
+| `dx, dy, dz` | m | Block size |
+| `lith`, `lith_code` | code | `AND` 0, `VCL` 1, `POR` 2, `DYK` 3 |
+| `weath`, `weath_code` | code | `LCH` 0, `OXD` 1, `SUP` 2, `HYP` 3 |
+| `domain_code` | | `lith_code * 4 + weath_code` |
+| `cu_ok`, `au_ok` | %, g/t | Ordinary kriging estimate at block support (empty where not estimated) |
+| `cu_kvar`, `au_kvar` | | Kriging variance |
+| `cu_slope`, `au_slope` | | Slope of regression (Vann et al., 2003) |
+| `n_samples`, `n_holes` | | Composites and holes used |
+| `hole_dist_m` | m | Mean distance to the nearest composite of the three nearest holes |
+| `class_code` | | 0 Unclassified, 1 Inferred, 2 Indicated, 3 Measured (illustrative rules) |
+| `est_domain` | | Index of `POR_HYP, HALO_HYP, SUPERGENE, OXIDE, LEACHED, WASTE` |
+
+## 5. Project GeoPackage (`outputs/gis/porphyry_geomodel.gpkg`)
+
+Every layer has a row in `meta_layer` (`layer_name, title, source, crs_epsg, created, synthetic,
+license, geometry_type, n_features`). Counts below are from the default configuration.
+
+| Layer | Geometry | EPSG | Fields |
+|---|---|---:|---|
+| `dh_collar_pt` | Point | 32750 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on` |
+| `dh_trace_ln3d` | LineString Z | 32750 | `hole_id, max_depth_m, n_assays` |
+| `dh_composite_pt3d` | Point Z | 32750 | `hole_id, from_m, to_m, domain, cu_pct, au_ppm, cu_capped_pct, au_capped_ppm` |
+| `dh_legacycollar_pt` | Point | 32750 | `hole_id, easting_legacy, northing_legacy, datum_shift_m, operation, operation_accuracy_m` |
+| `dh_assay_tbl` | table | | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id` (`flag`: `ok`, `below_detection`, `sentinel`, `missing`) |
+| `dh_lithology_tbl` | table | | `hole_id, from_m, to_m, lith_code, weathering` |
+| `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg, dip_deg` |
+| `geochem_soil_pt` | Point | 32750 | `sample_id, sample_type, collected_on, x_mine, y_mine, elevation_m, cu_ppm, au_ppb, mo_ppm, as_ppm, pb_ppm, zn_ppm` |
+| `geochem_rockchip_pt` | Point | 32750 | as soil plus `lith_code, alteration, weathering` |
+| `geophys_mag_pt` | Point | 32750 | `line_id, station_id, x_mine, y_mine, tmi_nt` (residual total field, reduced to the pole) |
+| `bm_block_pt3d` | Point Z | 32750 | `block_id, x_mine, y_mine, rl_m, lith, weath, domain, cu_ok_pct, au_ok_ppm, class_name`: classified blocks with Cu >= 0.1 %, every second block along each axis (a 20 m grid), Z = elevation |
+| `bm_cu_contour_ln` | LineString | 32750 | `level_pct` (0.2, 0.3, 0.4), `elevation_m, rl_m`: contours of the kriged Cu on horizontal slices every 100 m |
+| `geol_section_ln` | LineString | 32750 | `section_id, length_m`: three section lines perpendicular to the stock elongation |
+| `geol_stock_footprint_pl` | Polygon | 32750 | `surface, area_m2`: plan footprint of the stock surface read back from GOCAD TSurf (UC-5) |
+| `geol_stock_contour_ln` | LineString | 32750 | `surface, elevation_m, rl_m`: 20 m contours of the same surface |
+| `target_drill_pl` | Polygon | 32750 | `target_id, rank, score, max_score, area_ha, rationale` |
+| `permit_boundary_pl` | Polygon | 32750 | `permit_id, n_vertices, area_ha_geodesic, area_ha_planar, perimeter_m` |
+| `permit_vertex_pt` | Point | 32750 | `permit_id, vertex_no, easting_utm, northing_utm, lon_dms, lat_dms` |
+| `ref_porphyry_deposit_pt` | Point | 4326 | `deposit_id, name, country, province, subtype, age_my, tonnage_mt, cu_pct, mo_pct, au_gpt, ag_gpt` (USGS OFR 2008-1155, South-East Asia; public data, `synthetic = 0`) |
+| `field_outcrop_pt` | Point | 32750 | `obs_id, observed_on, geologist, lith_code, alteration, weathering, strike_deg, dip_deg, notes` |
+| `field_rockchip_pt` | Point | 32750 | `sample_id, sample_type, observed_on, geologist, lith_code, alteration, mineralisation, notes` |
+| `field_soil_pt` | Point | 32750 | `sample_id, sample_type, observed_on, geologist, depth_cm, horizon, notes` |
+
+Rasters in `outputs/gis/` (one band, CRS EPSG:32750): `geophys_mag_tmi.tif` (gridded magnetics, nT),
+`target_prospectivity.tif` (fuzzy prospectivity 0 to 1) and four `target_evidence_*.tif` evidence
+layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7946.
+
+## 6. Code lists (`src/porphyry_geomodel/standards/*.csv`)
+
+| List | Codes |
+|---|---|
+| lithology | `AND` andesite lava, `VCL` volcaniclastic, `POR` diorite porphyry stock, `DYK` late barren dyke |
+| weathering | `LCH` leached cap, `OXD` oxide, `SUP` supergene, `HYP` hypogene |
+| alteration | `POT` potassic, `PHY` phyllic, `PRO` propylitic, `ARG` argillic, `SIL` silicic, `UNA` unaltered |
+| sample type | `SOIL`, `ROCK_CHIP`, `CORE`, `CHANNEL` |
+| QC type | `crm`, `blank`, `duplicate` |
+| hole type | `DD`, `RC` |
+| confidence | `HIGH`, `MED`, `LOW` |
+| estimation domain | `POR_HYP`, `HALO_HYP`, `SUPERGENE`, `OXIDE`, `LEACHED`, `WASTE` (dyke, not estimated) |
+| resource class (illustrative) | `Indicated`, `Inferred`; `Measured` is never assigned |
+
+## 7. PostGIS (`sql/postgis/schema.sql`)
+
+Schema `geodb`: one table per drillhole and surface layer above with the same name and columns plus a
+`geom` column (EPSG:32750), code-list tables `std_*`, `CHECK (from_m < to_m)`, foreign keys to the
+collar and the code lists, and an exclusion constraint that forbids overlapping intervals of a hole.
+PostGIS is verified in CI only (`docs/limitations.md`).
