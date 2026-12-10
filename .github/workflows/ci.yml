@@ -5,17 +5,28 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_FROZEN: "1"
+
 jobs:
-  checks:
+  quality:
+    name: lint, types, layers
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
       - name: Install Python and dependencies
-        run: uv sync --frozen
+        run: uv sync
       - name: Lint
         run: uv run ruff check .
       - name: Format check
@@ -24,12 +35,61 @@ jobs:
         run: uv run mypy
       - name: Layer contract
         run: uv run lint-imports
-      - name: Tests with coverage gate on domain and application
+
+  tests:
+    name: tests, pipeline, site
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Off-screen rendering libraries (PyVista)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgl1 libxrender1
+      - name: Install Python and dependencies
+        run: uv sync
+      - name: Tests with coverage gate on domain and application (includes both notebooks)
         run: >
-          uv run pytest
+          xvfb-run -a uv run pytest
           --cov=porphyry_geomodel.domain
           --cov=porphyry_geomodel.application
           --cov-report=term-missing
           --cov-fail-under=85
       - name: End-to-end run on the small configuration
-        run: uv run pgm all --config configs/ci-small.yaml
+        run: xvfb-run -a uv run pgm all --config configs/ci-small.yaml
+      - name: Build the static site from that run
+        run: xvfb-run -a uv run pgm site --config configs/ci-small.yaml
+      - name: Site contents
+        run: find site -maxdepth 2 -type f | sort && du -sh site
+
+  postgis:
+    name: PostGIS integration (AC16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgis:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: pgm
+          POSTGRES_DB: pgm
+          # Throwaway database that lives only for this job; not a secret.
+          POSTGRES_PASSWORD: pgm-ci-${{ github.run_id }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pgm -d pgm"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      PGM_POSTGIS_URL: postgresql+psycopg://pgm:pgm-ci-${{ github.run_id }}@localhost:5432/pgm
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install Python and dependencies, including the PostGIS extra
+        run: uv sync --extra postgis
+      - name: Live PostGIS tests (must not be skipped)
+        run: uv run pytest tests/integration/gis/test_postgis.py -v -rs
