@@ -1,5 +1,6 @@
 """End-to-end: the pgm CLI runs synth, validate, qaqc and composite on the small config."""
 
+import json
 from pathlib import Path
 
 import yaml
@@ -54,6 +55,28 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     assert (blocks["cu_ok_pct"] >= 0.1).all()
     assert (blocks.geometry.has_z).all()
     assert "0 violations" in result.output
+
+
+def test_site_is_built_from_the_pipeline_outputs(tmp_path: Path) -> None:
+    cfg = str(_config(tmp_path))
+    assert runner.invoke(app, ["all", "--config", cfg]).exit_code == 0
+    out = tmp_path / "site"
+    result = runner.invoke(app, ["site", "--config", cfg, "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    for page in ("index", "map", "viewer", "report"):
+        text = (out / f"{page}.html").read_text(encoding="utf-8")
+        assert "Synthetic data" in text
+        assert "fictional location" in text
+    index = (out / "index.html").read_text(encoding="utf-8")
+    assert "Illustrative resource table" in index
+    assert "JORC" in index
+    layers = (out / "assets" / "layers.js").read_text(encoding="utf-8")
+    for name in ("dh_collar_pt", "permit_boundary_pl", "geochem_soil_pt", "bm_cu_contour_ln"):
+        assert f'"{name}"' in layers
+    scene = json.loads((out / "assets" / "viewer3d" / "scene.json").read_text(encoding="utf-8"))
+    assert {"stock", "dyke", "cu_shell", "drillholes"} <= {x["id"] for x in scene["layers"]}
+    total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
+    assert total < 15_000_000
 
 
 def test_clean_variant_passes_strict_validation_and_defects_fail_it(tmp_path: Path) -> None:

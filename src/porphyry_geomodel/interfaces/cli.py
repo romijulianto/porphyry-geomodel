@@ -7,7 +7,13 @@ from typing import Annotated
 import typer
 
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
-from porphyry_geomodel.interfaces import container, estimation_cli, geomodel_cli, gis_cli
+from porphyry_geomodel.interfaces import (
+    container,
+    estimation_cli,
+    geomodel_cli,
+    gis_cli,
+    site_cli,
+)
 from porphyry_geomodel.interfaces.settings import Settings
 
 app = typer.Typer(
@@ -85,6 +91,7 @@ def composite(config: ConfigOption = DEFAULT_CONFIG) -> None:
 geomodel_cli.register(app)
 estimation_cli.register(app)
 gis_cli.register(app)
+site_cli.register(app)
 
 
 @app.command(name="all")

@@ -1,0 +1,130 @@
+{% extends "base.html.j2" %}
+{% block title %}3D viewer{% endblock %}
+{% block head %}
+<script type="importmap">
+{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+             "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+{% endblock %}
+{% block body %}
+<div class="stage">
+  <div id="view" role="img" aria-label="Interactive 3D view of the synthetic deposit"></div>
+  <div class="panel">
+    <h3>Bukit Hijau 3D (synthetic)</h3>
+    <div id="layers"></div>
+    <label>Vertical exaggeration <input type="range" id="ve" min="1" max="3" step="0.5" value="1"> <span id="ve-v">1x</span></label>
+    <div class="small">Drillholes: Cu %</div>
+    <div class="ramp" id="ramp"></div>
+    <div class="small" style="display:flex;justify-content:space-between"><span>0</span><span id="cumax"></span></div>
+    <button id="reset" type="button">Reset view</button><button id="plan" type="button">Plan view</button>
+    <div class="small">Drag to rotate, right-drag to pan, wheel to zoom. Mine grid, metres. Arrow = grid north.
+    Hole colour grey = no assay. The Cu shell is the 0.3 % iso-surface of the kriged blocks.
+    No WebGL or no network? Use the <a href="{{ lite_viewer }}">dependency-free viewer</a>.</div>
+    <div class="small" id="status">Loading...</div>
+  </div>
+  <div class="fatal" id="fatal"><p>The 3D viewer could not start (three.js comes from a CDN and needs WebGL, and the page must be served over HTTP). Use the <a href="{{ lite_viewer }}">dependency-free viewer</a>.</p></div>
+</div>
+<script type="module">
+import * as THREE from "three";
+import {OrbitControls} from "three/addons/controls/OrbitControls.js";
+import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
+
+const META = {{ scene|tojson }};
+const host = document.getElementById("view"), status = document.getElementById("status");
+function fail(msg) { document.getElementById("fatal").style.display = "flex"; console.error(msg); }
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({antialias: true});
+} catch (e) { fail(e); throw e; }
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf4f6f6);
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 20000);
+const controls = new OrbitControls(camera, renderer.domElement);
+// render on demand: no animation loop, so an idle viewer costs nothing
+function render() { renderer.render(scene, camera); }
+controls.addEventListener("change", render);
+scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(-400, 800, 300); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.5); fill.position.set(400, -200, -300); scene.add(fill);
+const world = new THREE.Group(); scene.add(world);   // scaled for vertical exaggeration
+const objects = {};
+
+function resize() {
+  const w = host.clientWidth, h = host.clientHeight;
+  renderer.setSize(w, h, false); renderer.domElement.style.width = "100%"; renderer.domElement.style.height = "100%";
+  camera.aspect = w / h; camera.updateProjectionMatrix(); render();
+}
+window.addEventListener("resize", resize);
+
+function styleMesh(layer, root) {
+  root.traverse(function (o) {
+    if (!o.isMesh) { return; }
+    const g = o.geometry;
+    if (layer.kind === "lines") {
+      o.material = new THREE.MeshBasicMaterial({vertexColors: true});
+    } else {
+      if (!g.attributes.normal) { g.computeVertexNormals(); }
+      o.material = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(layer.colour), roughness: 0.85, metalness: 0,
+        transparent: layer.opacity < 1, opacity: layer.opacity, side: THREE.DoubleSide, depthWrite: layer.opacity >= 1
+      });
+    }
+  });
+}
+
+const loader = new GLTFLoader();
+const box = new THREE.Box3();
+const layersDiv = document.getElementById("layers");
+let loaded = 0;
+META.layers.forEach(function (layer) {
+  loader.load("assets/viewer3d/" + layer.file, function (gltf) {
+    const root = gltf.scene;
+    styleMesh(layer, root);
+    root.visible = layer.visible;
+    world.add(root); objects[layer.id] = root;
+    box.expandByObject(root);
+    const row = document.createElement("label"), cb = document.createElement("input"), sw = document.createElement("span");
+    cb.type = "checkbox"; cb.checked = layer.visible;
+    cb.addEventListener("change", function () { root.visible = cb.checked; render(); });
+    sw.className = "sw"; sw.style.background = layer.kind === "lines" ? "linear-gradient(90deg,#440154,#21918c,#fde725)" : layer.colour;
+    row.appendChild(cb); row.appendChild(sw); row.appendChild(document.createTextNode(layer.label));
+    layersDiv.appendChild(row);
+    loaded += 1;
+    if (loaded === META.layers.length) { done(); }
+  }, undefined, function (err) { status.textContent = "Could not load " + layer.file; fail(err); });
+});
+
+const home = {pos: new THREE.Vector3(), target: new THREE.Vector3()};
+function frame() {
+  const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+  const r = Math.max(size.x, size.y, size.z);
+  home.target.copy(centre);
+  home.pos.set(centre.x - r * 0.9, centre.y + r * 0.8, centre.z + r * 1.0);
+  controls.target.copy(home.target); camera.position.copy(home.pos); controls.update();
+  camera.far = r * 20; camera.updateProjectionMatrix();
+}
+function done() {
+  status.textContent = META.layers.length + " layers, synthetic data.";
+  frame();
+  // north arrow: mine-grid north is +x in the glTF frame
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const origin = new THREE.Vector3(box.min.x + s.x * 0.05, box.min.y, box.min.z + s.z * 0.05);
+  scene.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), origin, Math.max(s.x, s.z) * 0.18, 0xb4532a, 30, 18));
+  const grid = new THREE.GridHelper(Math.max(s.x, s.z) * 1.2, 12, 0x999999, 0xcccccc);
+  grid.position.set(c.x, box.min.y, c.z); scene.add(grid);
+  render();
+}
+document.getElementById("reset").addEventListener("click", frame);
+document.getElementById("plan").addEventListener("click", function () {
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  controls.target.copy(c); camera.position.set(c.x, c.y + Math.max(s.x, s.z) * 1.6, c.z + 0.01); controls.update();
+});
+const ve = document.getElementById("ve");
+ve.addEventListener("input", function () { world.scale.y = Number(ve.value); document.getElementById("ve-v").textContent = ve.value + "x"; render(); });
+document.getElementById("cumax").textContent = META.cu_max_pct + " %";
+document.getElementById("ramp").style.background = "linear-gradient(90deg," + META.cu_ramp.join(",") + ")";
+resize();
+</script>
+{% endblock %}

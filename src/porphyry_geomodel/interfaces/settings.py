@@ -14,6 +14,7 @@ from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.interfaces.estimation_settings import EstimationSettings
 from porphyry_geomodel.interfaces.geomodel_settings import ModellingSettings
 from porphyry_geomodel.interfaces.gis_settings import GisSettings
+from porphyry_geomodel.interfaces.site_settings import SiteSettings
 
 
 class _Model(BaseModel):
@@ -63,6 +64,7 @@ class Settings(BaseSettings):
     gis: GisSettings = GisSettings()
     modelling: ModellingSettings = ModellingSettings()
     estimation: EstimationSettings = EstimationSettings()
+    site: SiteSettings = SiteSettings()
 
     @classmethod
     def from_yaml(cls, path: Path) -> "Settings":

@@ -1,0 +1,105 @@
+{% extends "base.html.j2" %}
+{% block title %}Web map{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
+<script src="assets/layers.js"></script>
+{% endblock %}
+{% block body %}
+<div class="stage">
+  <div id="map" role="region" aria-label="Web map of the synthetic prospect"></div>
+  <div class="panel">
+    <h3>Bukit Hijau (synthetic)</h3>
+    <div id="layers"></div>
+    <label><input type="checkbox" id="basemap" checked> OpenStreetMap basemap</label>
+    <button id="zoom-project" type="button">Zoom to project</button><button id="zoom-region" type="button">Regional deposits</button>
+    <div class="small">Soil Cu (ppm)</div>
+    <div class="ramp" style="background:linear-gradient(90deg,#fff7bc,#fec44f,#d95f0e,#7f2704)"></div>
+    <div class="small" style="display:flex;justify-content:space-between"><span>low</span><span>high</span></div>
+    <div class="small">Click a feature for its attributes. The location is fictional: the permit is a placeholder and no real tenement is shown. Basemap: &copy; OpenStreetMap contributors.</div>
+  </div>
+  <div class="fatal" id="fatal"><p>The map library could not be loaded (it comes from a CDN). Check your connection and reload.</p></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  if (typeof maplibregl === "undefined" || !window.PGM_LAYERS) { document.getElementById("fatal").style.display = "flex"; return; }
+  var DATA = window.PGM_LAYERS, VIEW = window.PGM_VIEW;
+  var map = new maplibregl.Map({
+    container: "map", center: VIEW.center, zoom: VIEW.zoom,
+    style: {version: 8,
+      sources: {osm: {type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 19,
+        attribution: "&copy; OpenStreetMap contributors"}},
+      layers: [{id: "bg", type: "background", paint: {"background-color": "#eef1f0"}},
+               {id: "osm", type: "raster", source: "osm", paint: {"raster-opacity": 0.8}}]}
+  });
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+  map.addControl(new maplibregl.ScaleControl({maxWidth: 140, unit: "metric"}), "bottom-left");
+  var DEFS = [
+    {id: "ref_porphyry_deposit_pt", label: "Regional porphyry deposits (USGS OFR 2008-1155)", colour: "#6a3d9a", visible: false,
+     layers: [{type: "circle", paint: {"circle-radius": 4, "circle-color": "#6a3d9a", "circle-stroke-color": "#fff", "circle-stroke-width": 1}}]},
+    {id: "permit_boundary_pl", label: "Permit (fictional)", colour: "#0a5aa8", visible: true,
+     layers: [{type: "line", paint: {"line-color": "#0a5aa8", "line-width": 2, "line-dasharray": [3, 2]}}]},
+    {id: "geochem_soil_pt", label: "Soil geochemistry (Cu ppm)", colour: "#d95f0e", visible: true,
+     layers: [{type: "circle", paint: {"circle-radius": 3.5, "circle-stroke-width": 0.5, "circle-stroke-color": "#555",
+       "circle-color": ["interpolate", ["linear"], ["get", "cu_ppm"], 20, "#fff7bc", 100, "#fec44f", 300, "#d95f0e", 800, "#7f2704"]}}]},
+    {id: "geochem_rockchip_pt", label: "Rock-chip samples", colour: "#8c510a", visible: false,
+     layers: [{type: "circle", paint: {"circle-radius": 4, "circle-color": "#8c510a", "circle-stroke-color": "#fff", "circle-stroke-width": 1}}]},
+    {id: "geol_stock_footprint_pl", label: "Stock footprint (imported back from GOCAD TSurf)", colour: "#c0392b", visible: true,
+     layers: [{type: "fill", paint: {"fill-color": "#c0392b", "fill-opacity": 0.2}}, {type: "line", paint: {"line-color": "#c0392b", "line-width": 1.5}}]},
+    {id: "bm_cu_contour_ln", label: "Cu grade contours (0.2 / 0.3 / 0.4 %, kriged blocks)", colour: "#f03b20", visible: true,
+     layers: [{type: "line", paint: {"line-width": 1.2, "line-color": ["match", ["get", "level_pct"], 0.2, "#fe9929", 0.3, "#e31a1c", "#800026"]}}]},
+    {id: "dh_trace_ln3d", label: "Drillhole traces (plan)", colour: "#222", visible: true,
+     layers: [{type: "line", paint: {"line-color": "#333", "line-width": 1.1}}]},
+    {id: "dh_collar_pt", label: "Drillhole collars", colour: "#111", visible: true,
+     layers: [{type: "circle", paint: {"circle-radius": 3, "circle-color": "#111", "circle-stroke-color": "#fff", "circle-stroke-width": 1}}]},
+    {id: "target_drill_pl", label: "Ranked drill targets", colour: "#e6007e", visible: true,
+     layers: [{type: "fill", paint: {"fill-color": "#e6007e", "fill-opacity": 0.18}}, {type: "line", paint: {"line-color": "#e6007e", "line-width": 1.5}},
+              {type: "symbol", layout: {"text-field": ["get", "target_id"], "text-size": 12, "text-allow-overlap": true}, paint: {"text-color": "#8a0050", "text-halo-color": "#fff", "text-halo-width": 1.5}}]}
+  ];
+  var layersDiv = document.getElementById("layers"), interactive = [];
+  map.on("load", function () {
+    DEFS.forEach(function (d) {
+      if (!DATA[d.id]) { return; }
+      map.addSource(d.id, {type: "geojson", data: DATA[d.id]});
+      d.layers.forEach(function (l, i) {
+        var lid = d.id + "-" + i;
+        var spec = {id: lid, source: d.id, type: l.type, paint: l.paint || {}, layout: Object.assign({visibility: d.visible ? "visible" : "none"}, l.layout || {})};
+        map.addLayer(spec);
+        if (l.type !== "symbol") { interactive.push(lid); }
+      });
+      var row = document.createElement("label"), cb = document.createElement("input"), sw = document.createElement("span");
+      cb.type = "checkbox"; cb.checked = d.visible;
+      sw.className = "sw"; sw.style.background = d.colour;
+      cb.addEventListener("change", function () {
+        d.layers.forEach(function (l, i) { map.setLayoutProperty(d.id + "-" + i, "visibility", cb.checked ? "visible" : "none"); });
+      });
+      row.appendChild(cb); row.appendChild(sw); row.appendChild(document.createTextNode(d.label));
+      layersDiv.appendChild(row);
+    });
+    map.on("click", function (e) {
+      var hits = map.queryRenderedFeatures(e.point, {layers: interactive});
+      if (!hits.length) { return; }
+      var f = hits[0], table = document.createElement("table"), title = document.createElement("strong");
+      table.className = "popup-table";
+      title.textContent = f.layer.id.replace(/-\d+$/, "");
+      Object.keys(f.properties).forEach(function (k) {
+        var tr = table.insertRow(), a = tr.insertCell(), b = tr.insertCell();
+        a.textContent = k; b.textContent = String(f.properties[k]);
+      });
+      var box = document.createElement("div"); box.appendChild(title); box.appendChild(table);
+      new maplibregl.Popup({maxWidth: "320px"}).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+    });
+    interactive.forEach(function (id) {
+      map.on("mouseenter", id, function () { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", id, function () { map.getCanvas().style.cursor = ""; });
+    });
+  });
+  document.getElementById("basemap").addEventListener("change", function (e) {
+    map.setLayoutProperty("osm", "visibility", e.target.checked ? "visible" : "none");
+  });
+  document.getElementById("zoom-project").addEventListener("click", function () { map.fitBounds(VIEW.bounds, {padding: 40}); });
+  document.getElementById("zoom-region").addEventListener("click", function () { if (VIEW.region) { map.fitBounds(VIEW.region, {padding: 40}); } });
+})();
+</script>
+{% endblock %}

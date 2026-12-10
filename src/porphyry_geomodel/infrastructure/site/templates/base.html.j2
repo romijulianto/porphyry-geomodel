@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ title }}{% endblock %} | porphyry-geomodel (synthetic data)</title>
+<meta name="description" content="Open, reproducible 3D geological modelling and resource estimation for a synthetic porphyry Cu-Au deposit. Synthetic data, fictional location.">
+<link rel="stylesheet" href="assets/style.css">
+{% block head %}{% endblock %}
+</head>
+<body>
+<div class="banner"><strong>Synthetic data — fictional location.</strong> Nothing here is a real deposit, tenement or resource estimate.</div>
+<header class="site">
+  <a class="brand" href="index.html">porphyry-geomodel</a>
+  <nav>
+    {% for key, label, href in nav %}<a href="{{ href }}"{% if key == page %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+    <a href="{{ links.repo }}">GitHub</a>
+  </nav>
+</header>
+<main{% if wide %} class="wide"{% endif %}>
+{% block body %}{% endblock %}
+</main>
+<footer class="site">
+  Synthetic data (CC BY 4.0) and code (MIT) by <a href="{{ links.github }}">{{ links.author }}</a>
+  · <a href="{{ links.linkedin }}">LinkedIn</a> · <a href="{{ links.repo }}">source</a>.
+  Illustrative only; not a JORC 2012 or KCMI 2017 estimate; no Competent Person.
+  Built {{ built_on }}.
+</footer>
+</body>
+</html>

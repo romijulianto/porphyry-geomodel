@@ -1,0 +1,24 @@
+{% extends "base.html.j2" %}
+{% block title %}Technical report{% endblock %}
+{% block body %}
+<h1>Technical report</h1>
+<p class="note"><strong>Synthetic data — fictional location.</strong> The workflow is real; the numbers are illustrative and are not a JORC Code (2012) or KCMI Code (2017) estimate.</p>
+<nav class="toc" aria-label="Contents"><ul>
+{% for id, text in toc %}<li><a href="#{{ id }}">{{ text }}</a></li>{% endfor %}
+{% if appendices %}<li><a href="#appendices">Appendices: generated reports</a></li>{% endif %}
+</ul></nav>
+<div class="report">
+{{ methodology|safe }}
+{% if figures %}
+<h2 id="figures">Figures</h2>
+<div class="report-figs">
+{% for f in figures %}<figure><a href="assets/figures/{{ f.file }}"><img src="assets/figures/{{ f.file }}" alt="{{ f.caption }}" loading="lazy"></a><figcaption>{{ f.caption }}</figcaption></figure>{% endfor %}
+</div>
+{% endif %}
+{% if appendices %}
+<h2 id="appendices">Appendices: reports written by the pipeline</h2>
+<p>These are the unedited outputs of the run that built this site.</p>
+{% for a in appendices %}<details><summary>{{ a.title }}</summary>{{ a.html|safe }}</details>{% endfor %}
+{% endif %}
+</div>
+{% endblock %}

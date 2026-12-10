@@ -1,0 +1,51 @@
+{% extends "base.html.j2" %}
+{% block title %}Bukit Hijau: a synthetic porphyry Cu-Au geomodel{% endblock %}
+{% block body %}
+<section class="hero">
+  <div>
+    <h1>From drillhole database to resource estimate, with open tools</h1>
+    <p class="lead">Bukit Hijau is a <strong>fictional</strong> porphyry Cu-Au deposit. This project drills it with a seeded
+    generator, validates and curates the data, builds a 3D geological model, estimates grades by kriging and checks the answer
+    against the known true field, then delivers the result as GIS layers, maps, a web map and a 3D viewer. Every step is
+    code, tested and rerunnable.</p>
+    <p class="cta">
+      <a href="map.html">Web map</a><a href="viewer.html">3D viewer</a><a href="report.html" class="secondary">Technical report</a><a href="{{ links.repo }}" class="secondary">Source on GitHub</a>
+    </p>
+  </div>
+  <img src="assets/figures/{{ hero }}" alt="3D geological model of the synthetic deposit: stock, dyke and topography">
+</section>
+
+<h2>Key numbers</h2>
+<div class="stats">
+  {% if facts.n_holes %}<div class="stat"><div class="v">{{ "{:,}".format(facts.n_holes) }}</div><div class="l">diamond drillholes ({{ "{:,}".format(facts.n_samples) }} assay samples, {{ "{:,}".format(facts.n_qc_samples) }} QA/QC samples)</div></div>{% endif %}
+  {% if facts.n_defects %}<div class="stat"><div class="v">{{ facts.n_defects }}</div><div class="l">injected data defects of {{ facts.n_defect_types }} types, all reported by the validator</div></div>{% endif %}
+  {% if facts.lithology_agreement_pct %}<div class="stat"><div class="v">{{ facts.lithology_agreement_pct }} %</div><div class="l">model agrees with the logged lithology{% if facts.holdout_agreement_pct %}; {{ facts.holdout_agreement_pct }} % on held-out holes{% endif %}</div></div>{% endif %}
+  {% if facts.true_accuracy_pct %}<div class="stat"><div class="v">{{ facts.true_accuracy_pct }} %</div><div class="l">model accuracy against the true (synthetic) geometry</div></div>{% endif %}
+  {% if facts.cu_rmse_ok %}<div class="stat"><div class="v">{{ "%.1f"|format(100 * (1 - facts.cu_rmse_ok / facts.cu_rmse_nn)) }} %</div><div class="l">lower Cu error for kriging than nearest-neighbour (RMSE {{ "%.4f"|format(facts.cu_rmse_ok) }} vs {{ "%.4f"|format(facts.cu_rmse_nn) }} % Cu against the true field)</div></div>{% endif %}
+  {% if facts.mean_gate_total %}<div class="stat"><div class="v">{{ facts.mean_gate_passed }} / {{ facts.mean_gate_total }}</div><div class="l">global-mean checks passed (kriged vs nearest-neighbour mean, within 5 %; worst {{ "%.1f"|format(facts.mean_gate_max_abs_pct) }} %)</div></div>{% endif %}
+  {% if facts.targets_auc %}<div class="stat"><div class="v">{{ "%.2f"|format(facts.targets_auc) }}</div><div class="l">ROC AUC of the drill-target model against the true footprint</div></div>{% endif %}
+</div>
+
+{% if facts.resource %}
+<h2>Illustrative resource table</h2>
+<p class="note"><strong>Synthetic and fictional.</strong> Indicated + Inferred labels follow simple drill-spacing rules, not JORC 2012 or KCMI 2017; no Competent Person has reviewed this; densities and prices are assumptions.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Cu cut-off (%)</th><th>Tonnes (Mt)</th><th>Cu (%)</th><th>Au (g/t)</th><th>Contained Cu (kt)</th><th>Contained Au (koz)</th></tr></thead>
+<tbody>
+{% for r in facts.resource %}<tr{% if r.cutoff_cu_pct == 0.3 %} style="font-weight:700;background:#f6f1ea"{% endif %}><td>{{ "%.1f"|format(r.cutoff_cu_pct) }}</td><td>{{ "%.1f"|format(r.tonnes_mt) }}</td><td>{{ "%.2f"|format(r.cu_pct) }}</td><td>{{ "%.2f"|format(r.au_gpt) }}</td><td>{{ "{:,.0f}".format(r.cu_kt) }}</td><td>{{ "{:,.0f}".format(r.au_koz) }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+
+<h2>What is in the repository</h2>
+<ul>
+  <li><strong>Database and QA/QC:</strong> validation rules, CRM, blank and duplicate charts, curation log (<a href="report.html">report</a>).</li>
+  <li><strong>3D model and estimation:</strong> GemPy implicit model, variograms, local ordinary kriging validated on the true field.</li>
+  <li><strong>GIS and exchange:</strong> GeoPackage with a data standard, CRS chain (mine grid, UTM 50S, WGS 84), OMF, DXF, GOCAD and Surpac exports.</li>
+  <li><strong>Delivery:</strong> <a href="map.html">web map</a>, <a href="viewer.html">3D viewer</a>, A3 maps, a field-mapping template for QField, training notebooks.</li>
+</ul>
+
+<h2>Figures</h2>
+<div class="gallery">
+{% for f in figures %}<figure><a href="assets/figures/{{ f.file }}"><img src="assets/figures/{{ f.file }}" alt="{{ f.caption }}" loading="lazy"></a><figcaption>{{ f.caption }}</figcaption></figure>{% endfor %}
+</div>
+{% endblock %}

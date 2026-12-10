@@ -16,7 +16,7 @@ dist/
 data/processed/
 data/raw/truth/
 outputs/
-site/
+/site/
 
 # Editors / OS
 .idea/
