@@ -66,11 +66,10 @@ def _land(name: str) -> BaseGeometry:
 
 def footprint(settings: Settings) -> BaseGeometry:
     """Permit polygon plus the raw collars in UTM, as one convex footprint."""
-    transform = gc.build_transform(settings)
     permit = gc.build_permit(settings).execute()
     pts = [(e, n) for e, n in permit.outline_utm]
-    collars = pd.read_csv(ROOT / "data" / "raw" / "collar.csv")
-    e, n = transform.to_utm(collars["x_mine"].to_numpy(), collars["y_mine"].to_numpy())
+    collars = pd.read_csv(ROOT / "data" / "raw" / "collar.csv")  # delivered SRGI2013 fixes
+    e, n = collars["easting"].to_numpy(), collars["northing"].to_numpy()
     pts += list(zip(e.tolist(), n.tolist(), strict=True))
     return MultiPoint(pts).convex_hull
 

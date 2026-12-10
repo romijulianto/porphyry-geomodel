@@ -1,4 +1,8 @@
 {
+  "collar_methods": {
+    "DGPS": 18,
+    "RTK_GNSS": 104
+  },
   "counts": {
     "bdl_string": 12,
     "biased_crm_batch": 1,
@@ -258,6 +262,672 @@
   "n_qc_samples": 5061,
   "n_rc_precollar_holes": 27,
   "n_samples": 28905,
+  "n_survey_disturbance_detectable": 44,
   "n_unsampled_intervals": 47,
-  "seed": 20261210
+  "seed": 20261210,
+  "survey_disturbance": [
+    {
+      "azimuth_error_deg": -0.793,
+      "depth": 120.0,
+      "detectable": false,
+      "disturbance_nt": 679.7,
+      "hole_id": "BH007",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10022.47,
+        20029.86,
+        1313.16
+      ]
+    },
+    {
+      "azimuth_error_deg": 2.966,
+      "depth": 150.0,
+      "detectable": true,
+      "disturbance_nt": 4219.1,
+      "hole_id": "BH007",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10011.41,
+        20022.25,
+        1286.33
+      ]
+    },
+    {
+      "azimuth_error_deg": 2.191,
+      "depth": 180.0,
+      "detectable": true,
+      "disturbance_nt": 2880.4,
+      "hole_id": "BH007",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10000.39,
+        20014.62,
+        1259.49
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.67,
+      "depth": 210.0,
+      "detectable": true,
+      "disturbance_nt": 1020.6,
+      "hole_id": "BH007",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9989.31,
+        20006.99,
+        1232.68
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.565,
+      "depth": 270.0,
+      "detectable": true,
+      "disturbance_nt": 1099.7,
+      "hole_id": "BH007",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9966.72,
+        19991.26,
+        1179.36
+      ]
+    },
+    {
+      "azimuth_error_deg": 1.381,
+      "depth": 150.0,
+      "detectable": true,
+      "disturbance_nt": 3297.1,
+      "hole_id": "BH013",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9957.52,
+        20063.37,
+        1278.37
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.09,
+      "depth": 180.0,
+      "detectable": true,
+      "disturbance_nt": 1773.7,
+      "hole_id": "BH013",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9951.15,
+        20050.52,
+        1252.02
+      ]
+    },
+    {
+      "azimuth_error_deg": -1.568,
+      "depth": 210.0,
+      "detectable": true,
+      "disturbance_nt": 1202.6,
+      "hole_id": "BH015",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9946.18,
+        20059.88,
+        1242.91
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.101,
+      "depth": 240.0,
+      "detectable": true,
+      "disturbance_nt": 1219.2,
+      "hole_id": "BH015",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9956.91,
+        20067.5,
+        1215.95
+      ]
+    },
+    {
+      "azimuth_error_deg": -1.843,
+      "depth": 270.0,
+      "detectable": true,
+      "disturbance_nt": 3286.5,
+      "hole_id": "BH015",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9967.63,
+        20075.27,
+        1189.03
+      ]
+    },
+    {
+      "azimuth_error_deg": 3.018,
+      "depth": 270.0,
+      "detectable": true,
+      "disturbance_nt": 2296.7,
+      "hole_id": "BH019",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        10021.13,
+        19942.83,
+        1239.8
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.328,
+      "depth": 330.0,
+      "detectable": true,
+      "disturbance_nt": 639.6,
+      "hole_id": "BH019",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9999.29,
+        19957.14,
+        1185.78
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.042,
+      "depth": 300.0,
+      "detectable": true,
+      "disturbance_nt": 775.1,
+      "hole_id": "BH021",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9955.88,
+        20014.02,
+        1168.2
+      ]
+    },
+    {
+      "azimuth_error_deg": -4.671,
+      "depth": 330.0,
+      "detectable": true,
+      "disturbance_nt": 4552.5,
+      "hole_id": "BH021",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9964.75,
+        20001.83,
+        1142.26
+      ]
+    },
+    {
+      "azimuth_error_deg": -3.847,
+      "depth": 270.0,
+      "detectable": true,
+      "disturbance_nt": 3791.2,
+      "hole_id": "BH023",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        10076.55,
+        19980.66,
+        1241.8
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.386,
+      "depth": 300.0,
+      "detectable": true,
+      "disturbance_nt": 4110.3,
+      "hole_id": "BH023",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        10063.44,
+        19986.46,
+        1215.45
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.175,
+      "depth": 360.0,
+      "detectable": true,
+      "disturbance_nt": 1578.0,
+      "hole_id": "BH023",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        10036.56,
+        19997.87,
+        1163.04
+      ]
+    },
+    {
+      "azimuth_error_deg": 1.575,
+      "depth": 510.0,
+      "detectable": true,
+      "disturbance_nt": 1417.9,
+      "hole_id": "BH023",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9967.75,
+        20024.5,
+        1032.44
+      ]
+    },
+    {
+      "azimuth_error_deg": 3.351,
+      "depth": 270.0,
+      "detectable": true,
+      "disturbance_nt": 2369.3,
+      "hole_id": "BH025",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9939.33,
+        20048.18,
+        1185.67
+      ]
+    },
+    {
+      "azimuth_error_deg": -2.602,
+      "depth": 360.0,
+      "detectable": true,
+      "disturbance_nt": 3024.0,
+      "hole_id": "BH027",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10069.54,
+        19954.53,
+        1155.48
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.548,
+      "depth": 390.0,
+      "detectable": true,
+      "disturbance_nt": 1422.8,
+      "hole_id": "BH027",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10069.98,
+        19967.8,
+        1128.58
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.133,
+      "depth": 540.0,
+      "detectable": true,
+      "disturbance_nt": 611.4,
+      "hole_id": "BH027",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10071.55,
+        20035.01,
+        994.49
+      ]
+    },
+    {
+      "azimuth_error_deg": 1.129,
+      "depth": 570.0,
+      "detectable": true,
+      "disturbance_nt": 2346.9,
+      "hole_id": "BH027",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10071.74,
+        20048.93,
+        967.92
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.478,
+      "depth": 420.0,
+      "detectable": true,
+      "disturbance_nt": 810.3,
+      "hole_id": "BH029",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9953.73,
+        20030.45,
+        1053.76
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.822,
+      "depth": 450.0,
+      "detectable": true,
+      "disturbance_nt": 742.3,
+      "hole_id": "BH029",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9965.58,
+        20027.08,
+        1026.4
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.798,
+      "depth": 480.0,
+      "detectable": true,
+      "disturbance_nt": 841.1,
+      "hole_id": "BH029",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9977.59,
+        20023.78,
+        999.11
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.683,
+      "depth": 270.0,
+      "detectable": true,
+      "disturbance_nt": 637.4,
+      "hole_id": "BH031",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9949.31,
+        20016.04,
+        1205.15
+      ]
+    },
+    {
+      "azimuth_error_deg": -1.063,
+      "depth": 300.0,
+      "detectable": true,
+      "disturbance_nt": 2954.6,
+      "hole_id": "BH031",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9957.41,
+        20031.53,
+        1180.77
+      ]
+    },
+    {
+      "azimuth_error_deg": -4.329,
+      "depth": 360.0,
+      "detectable": true,
+      "disturbance_nt": 3551.4,
+      "hole_id": "BH031",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9973.89,
+        20062.22,
+        1131.92
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.154,
+      "depth": 420.0,
+      "detectable": true,
+      "disturbance_nt": 4787.9,
+      "hole_id": "BH031",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9991.01,
+        20092.76,
+        1083.2
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.236,
+      "depth": 270.0,
+      "detectable": true,
+      "disturbance_nt": 1972.9,
+      "hole_id": "BH038",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10078.41,
+        19993.52,
+        1210.17
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.019,
+      "depth": 300.0,
+      "detectable": true,
+      "disturbance_nt": 1408.7,
+      "hole_id": "BH038",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10073.47,
+        19977.08,
+        1185.57
+      ]
+    },
+    {
+      "azimuth_error_deg": 2.694,
+      "depth": 360.0,
+      "detectable": true,
+      "disturbance_nt": 3469.0,
+      "hole_id": "BH038",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10063.28,
+        19944.11,
+        1136.49
+      ]
+    },
+    {
+      "azimuth_error_deg": -1.012,
+      "depth": 330.0,
+      "detectable": true,
+      "disturbance_nt": 990.0,
+      "hole_id": "BH039",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10047.71,
+        20022.83,
+        1170.07
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.447,
+      "depth": 360.0,
+      "detectable": true,
+      "disturbance_nt": 744.9,
+      "hole_id": "BH039",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10034.21,
+        20019.74,
+        1143.45
+      ]
+    },
+    {
+      "azimuth_error_deg": 2.729,
+      "depth": 390.0,
+      "detectable": true,
+      "disturbance_nt": 3066.6,
+      "hole_id": "BH039",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10020.46,
+        20016.63,
+        1116.97
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.96,
+      "depth": 420.0,
+      "detectable": false,
+      "disturbance_nt": 716.5,
+      "hole_id": "BH039",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        10006.56,
+        20013.48,
+        1090.58
+      ]
+    },
+    {
+      "azimuth_error_deg": -1.399,
+      "depth": 480.0,
+      "detectable": true,
+      "disturbance_nt": 1395.7,
+      "hole_id": "BH039",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9978.25,
+        20007.28,
+        1038.04
+      ]
+    },
+    {
+      "azimuth_error_deg": -1.465,
+      "depth": 330.0,
+      "detectable": true,
+      "disturbance_nt": 1850.8,
+      "hole_id": "BH047",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9955.05,
+        20081.54,
+        1140.88
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.243,
+      "depth": 390.0,
+      "detectable": true,
+      "disturbance_nt": 963.8,
+      "hole_id": "BH047",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9967.81,
+        20050.98,
+        1090.84
+      ]
+    },
+    {
+      "azimuth_error_deg": -1.328,
+      "depth": 420.0,
+      "detectable": true,
+      "disturbance_nt": 1199.7,
+      "hole_id": "BH047",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9974.27,
+        20035.62,
+        1065.9
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.928,
+      "depth": 390.0,
+      "detectable": true,
+      "disturbance_nt": 984.5,
+      "hole_id": "BH049",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9976.4,
+        20080.84,
+        1067.77
+      ]
+    },
+    {
+      "azimuth_error_deg": -1.598,
+      "depth": 420.0,
+      "detectable": true,
+      "disturbance_nt": 1193.5,
+      "hole_id": "BH049",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9969.04,
+        20070.95,
+        1040.42
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.315,
+      "depth": 450.0,
+      "detectable": true,
+      "disturbance_nt": 1057.8,
+      "hole_id": "BH049",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        9961.69,
+        20060.92,
+        1013.12
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.421,
+      "depth": 420.0,
+      "detectable": true,
+      "disturbance_nt": 1045.1,
+      "hole_id": "BH057",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9968.41,
+        20083.69,
+        1047.92
+      ]
+    },
+    {
+      "azimuth_error_deg": -0.777,
+      "depth": 450.0,
+      "detectable": false,
+      "disturbance_nt": 621.1,
+      "hole_id": "BH057",
+      "instrument": "MAG_SS",
+      "north_ref": "MAG",
+      "xyz": [
+        9964.97,
+        20071.15,
+        1020.88
+      ]
+    },
+    {
+      "azimuth_error_deg": 0.14,
+      "depth": 450.0,
+      "detectable": true,
+      "disturbance_nt": 2908.2,
+      "hole_id": "BH061",
+      "instrument": "MAG_MS",
+      "north_ref": "MAG",
+      "xyz": [
+        10090.95,
+        19969.51,
+        1080.75
+      ]
+    }
+  ],
+  "survey_instruments": {
+    "GYRO_NS": 36,
+    "MAG_MS": 42,
+    "MAG_SS": 42
+  }
 }
