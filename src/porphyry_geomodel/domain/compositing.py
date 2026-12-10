@@ -1,9 +1,11 @@
 """Length-weighted compositing to a fixed length with domain breaks and residual handling.
 
-Samples are first split at lithology/weathering contacts so that no composite crosses a domain
-boundary, then runs of contiguous samples inside one domain are cut into composites of
-``length_m``. Every composite grade is the length-weighted mean of the sample metres that carry a
-grade, so metal (grade x length) is conserved exactly.
+Samples are first split at the logged lithology/weathering contacts, so that no composite
+crosses a logged contact; each piece keeps the grade of the whole sample (an assay cannot be
+divided). Runs of contiguous pieces inside one logged domain are then cut into composites of
+``length_m`` starting at the contact, so below a contact logged inside a sample the composite
+edges no longer fall on sample edges. Every composite grade is the length-weighted mean of the
+sample metres that carry a grade, so metal (grade x length) is conserved exactly.
 """
 
 import itertools

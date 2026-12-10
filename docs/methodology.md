@@ -47,8 +47,8 @@ grid, `data/raw/truth/`), then drills it. The design decisions are in ADR-0014.
 | assay | 28,952 | Cu (%), Au (ppm); laboratory method, certificate number, received and reported dates; 47 intervals are `NS` (not sampled: core loss in the leached cap) |
 | lithology, alteration | 1,778, 1,215 | logged with errors near contacts (see below); alteration zoned potassic -> phyllic -> argillic with a propylitic halo |
 | recovery | 18,854 | core recovery and RQD per 3 m run (mean recovery 94.8 %, mean RQD 79.8 %; low in the leached cap) |
-| density | 5,686 | Archimedes; 289 wax-coated (porous rock below 2.45 t/m3) |
-| seqcu | 132 | CuT, CuAS, CuCN, oxide and supergene samples only |
+| density | 5,686 | Archimedes; 289 wax-coated: core from the porous leached and oxide zones is waxed before weighing, whatever its density |
+| seqcu | 139 | CuT, CuAS, CuCN; oxide and supergene samples with measurable copper (five of them lie in rock logged hypogene at the base of the blanket) |
 | multielement | 28,905 | Mo (ppm) and S (%) |
 | qc, crm | 5,061, 3 | CRMs, blanks and three duplicate types (field, coarse, pulp), numbered inside the routine ticket sequence |
 
@@ -129,15 +129,22 @@ checks, not through a published numeric example. This is recorded as a deviation
 
 ## 4. Compositing and capping
 
-Samples are split at lithology and weathering contacts so that no composite crosses a domain
-boundary, then composited to **4 m** length-weighted (the metal grade x length is conserved). A
-residual shorter than half the composite length is merged to its neighbour; a composite with less than half its
-length covered by assays has no grade. Below-detection values enter at half the detection limit.
+**Samples are split at logged contacts** (`domain.compositing`). The domain of a composite is
+the logged lithology and weathering code of its interval. A sample that straddles a logged
+contact (801 of the 28,937 curated samples, 2.8 %) is cut at the contact into two pieces, and
+each piece keeps the grade of the whole sample, because an assay cannot be divided: the sample
+grade is assigned to both sides of the contact over the length of each piece, and the metal
+(grade x length) is conserved. The pieces of one logged domain are then cut into **4 m**
+length-weighted composites starting at the contact, so no composite crosses a logged contact. A
+residual shorter than half the composite length is merged to its neighbour; a composite with
+less than half its length covered by assays has no grade. Below-detection values enter at half
+the detection limit.
 
-**Composite length (AC26).** 4 m is two whole 2 m samples (no sample is split), at most half the
-10 m bench and block height (every bench holds two or more composites, so the vertical
+**Composite length (AC26).** 4 m is two 2 m samples where a run starts on a sample boundary;
+below a contact logged inside a sample the composite edges no longer fall on sample edges. 4 m
+is at most half the 10 m bench and block height (every bench holds two or more composites, so the vertical
 discretisation of a block is informed), and the lag of the downhole variogram that fixes the nugget
-(Section 7). The lengths of the 13,819 composites used run from 2.0 to 5.5 m (median 4.0 m); 344 are
+(Section 7). The lengths of the 13,818 composites used run from 2.0 to 5.5 m (median 4.0 m); 343 are
 shorter than 4 m (the last composite before a contact or the end of a hole). A composite
 shorter than 2 m is a sliver between two logged contacts and is excluded from estimation:
 994 of them, almost all made by the logging errors near contacts (ADR-0014). Against the true

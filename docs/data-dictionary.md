@@ -40,7 +40,7 @@ Layer naming and metadata rules are in `data-standards.md`.
 | | `recovery_pct`, `rqd_pct` | number | % | Recovery and RQD as a share of the run length; RQD never exceeds recovery |
 | `density` | `hole_id`, `from_m`, `to_m` | | m | Core piece measured |
 | | `density_t_m3` | number | t/m3 | Bulk density by the Archimedes method, treated as dry bulk density (the generator models no moisture). The resource report uses the mean per estimation domain (`dh_density_tbl` below; methodology Section 9) |
-| | `method` | code | | `ARCH`, or `ARCH-WAX` where the rock is porous (density below 2.45 t/m3) and was wax-coated |
+| | `method` | code | | `ARCH`, or `ARCH-WAX` where the core comes from a porous weathering zone (leached or oxide) and was wax-coated before weighing; the choice follows the rock, not the measured density |
 | `seqcu` | `sample_id` | text | | Routine sample (oxide, leached and supergene rock only) |
 | | `cu_t_pct`, `cu_as_pct`, `cu_cn_pct` | number | % | Total, acid-soluble and cyanide-soluble copper; `cu_as + cu_cn <= cu_t` |
 | `multielement` | `sample_id` | text | | Routine sample |
