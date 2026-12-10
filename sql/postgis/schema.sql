@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS dh_collar_pt (
     plan_azimuth_deg numeric(6, 2),
     plan_dip_deg  numeric(6, 2),
     survey_confidence text NOT NULL,
+    survey_method text,
+    easting       numeric(12, 3),
+    northing      numeric(12, 3),
+    ellipsoidal_height_m numeric(9, 3),
+    geoid_n_m     numeric(7, 3),
+    epoch         numeric(9, 4),
+    accuracy_m    numeric(6, 3),
+    accuracy_v_m  numeric(6, 3),
     geom          geometry(Point, 9490) NOT NULL
 );
 
@@ -59,6 +67,13 @@ CREATE TABLE IF NOT EXISTS dh_survey_tbl (
     azimuth_deg   numeric(6, 2) NOT NULL CHECK (azimuth_deg >= 0 AND azimuth_deg < 360),
     dip_deg       numeric(6, 2) NOT NULL CHECK (dip_deg BETWEEN -90 AND 90),
     source        text NOT NULL,
+    instrument    text,
+    north_ref     text,
+    azimuth_raw_deg numeric(6, 2),
+    survey_date   date,
+    declination_deg numeric(6, 3),
+    mag_field_nt  numeric(7, 0),
+    mag_dip_deg   numeric(6, 2),
     PRIMARY KEY (hole_id, depth_m)
 );
 

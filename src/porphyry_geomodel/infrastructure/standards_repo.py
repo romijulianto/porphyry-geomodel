@@ -18,6 +18,9 @@ CODE_LIST_FILES = (
     "ppkh_status",
     "plan_zone",
     "parcel_holder",
+    "survey_method",
+    "north_ref",
+    "survey_instrument",
 )
 
 

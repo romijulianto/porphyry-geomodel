@@ -38,6 +38,20 @@ def drillhole_layers(
     cx = np.array([h.collar.x for h in holes])
     cy = np.array([h.collar.y for h in holes])
     ce, cn = transform.to_utm(cx, cy)
+    # The surveyed SRGI2013 / UTM 50S fix is the primary position; the mine grid is derived from
+    # it. A collar without a delivered fix (an export already in the mine grid) is projected.
+    ce = np.array(
+        [
+            h.collar.easting if h.collar.easting is not None else e
+            for h, e in zip(holes, ce, strict=True)
+        ]
+    )
+    cn = np.array(
+        [
+            h.collar.northing if h.collar.northing is not None else n
+            for h, n in zip(holes, cn, strict=True)
+        ]
+    )
     collar = LayerData(
         name="dh_collar_pt",
         geometry_type="Point",
@@ -56,6 +70,14 @@ def drillhole_layers(
             "plan_azimuth_deg": [h.collar.plan_azimuth for h in holes],
             "plan_dip_deg": [h.collar.plan_dip for h in holes],
             "survey_confidence": [h.collar.survey_confidence for h in holes],
+            "survey_method": [h.collar.survey_method or None for h in holes],
+            "easting": [h.collar.easting for h in holes],
+            "northing": [h.collar.northing for h in holes],
+            "ellipsoidal_height_m": [h.collar.ellipsoidal_height_m for h in holes],
+            "geoid_n_m": [h.collar.geoid_undulation_m for h in holes],
+            "epoch": [h.collar.survey_epoch for h in holes],
+            "accuracy_m": [h.collar.accuracy_m for h in holes],
+            "accuracy_v_m": [h.collar.accuracy_v_m for h in holes],
         },
         geometries=[wkt_point(float(e), float(n)) for e, n in zip(ce, cn, strict=True)],
     )
@@ -161,6 +183,13 @@ def drillhole_layers(
             "azimuth_deg": [s.azimuth for s in surveys],
             "dip_deg": [s.dip for s in surveys],
             "source": [s.source for s in surveys],
+            "instrument": [s.instrument or None for s in surveys],
+            "north_ref": [s.north_ref_raw for s in surveys],
+            "azimuth_raw_deg": [s.azimuth_raw for s in surveys],
+            "survey_date": [_iso(s.survey_date) for s in surveys],
+            "declination_deg": [s.declination_applied for s in surveys],
+            "mag_field_nt": [s.mag_field_nt for s in surveys],
+            "mag_dip_deg": [s.mag_dip_deg for s in surveys],
         },
     )
     return [collar, trace_layer, composite_layer, assay_table, lith_table, survey_table]
