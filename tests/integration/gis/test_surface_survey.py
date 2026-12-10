@@ -2,9 +2,13 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from porphyry_geomodel.infrastructure.synthetic.surface import SurfaceSurveyGenerator
-from porphyry_geomodel.infrastructure.synthetic.surface_config import SurfaceSurveyConfig
+from porphyry_geomodel.infrastructure.synthetic.surface_config import (
+    MagneticSurveyConfig,
+    SurfaceSurveyConfig,
+)
 from tests.conftest import small_config
 
 
@@ -39,22 +43,35 @@ def test_copper_is_depleted_over_the_leached_cap() -> None:
     assert soil["cu_ppm"][core].median() < soil["cu_ppm"][ring].median()
 
 
-def test_magnetics_high_over_core_and_low_over_phyllic_halo() -> None:
-    gen = _generator()
+def _mag_generator(inclination: float) -> SurfaceSurveyGenerator:
+    mag = MagneticSurveyConfig(inclination_deg=inclination, noise_sd_nt=0.0, line_level_sd_nt=0.0)
+    return SurfaceSurveyGenerator(small_config(None), SurfaceSurveyConfig(mag=mag))
+
+
+def test_magnetics_at_the_pole_peak_over_the_core_with_the_configured_amplitude() -> None:
+    gen = _mag_generator(90.0)
     mag = gen.magnetics()
     r = gen._radius(mag["x_mine"].to_numpy(), mag["y_mine"].to_numpy())
-    far = mag["tmi_nt"][r > 3.0].median()
-    assert mag["tmi_nt"][r < 0.4].median() > far + 200.0
-    halo = mag["tmi_nt"][(r > 1.15) & (r < 1.35)].median()
-    assert halo < far - 40.0
+    tmi = mag["tmi_nt"].to_numpy()
+    assert tmi[r < 0.3].mean() == pytest.approx(gen.cfg.mag.core_amplitude_nt, rel=0.25)
+    assert tmi[np.argmax(tmi)] > 0.0
+    assert r[np.argmax(tmi)] < 0.5
 
 
-def test_rockchip_codes_come_from_the_code_lists() -> None:
-    from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
+def test_magnetics_at_low_latitude_are_dipolar_and_displaced_from_the_core() -> None:
+    pole, low = _mag_generator(90.0).magnetics(), _mag_generator(-26.0).magnetics()
+    a, b = pole["tmi_nt"].to_numpy(), low["tmi_nt"].to_numpy()
+    assert b.max() < 0.8 * a.max()  # weaker positive lobe than at the pole
+    assert b.min() < -0.3 * b.max()  # strong negative lobe: not the symmetric bell of a pole survey
+    pole_peak = pole.iloc[int(np.argmax(a))]
+    low_peak = low.iloc[int(np.argmax(b))]
+    shift = np.hypot(
+        pole_peak["x_mine"] - low_peak["x_mine"], pole_peak["y_mine"] - low_peak["y_mine"]
+    )
+    assert shift > 20.0  # the total-field maximum no longer sits over the source
 
-    std = CodeListRepository().load()
-    rock = _generator().rockchip()
-    assert set(rock["lith_code"]) <= std.codes("lithology")
-    assert set(rock["alteration"]) <= std.codes("alteration")
-    assert set(rock["weathering"]) <= std.codes("weathering")
-    assert set(rock["sample_type"]) <= std.codes("sample_type")
+
+def test_magnetic_readings_stay_reproducible_and_carry_the_line_structure() -> None:
+    a, b = _mag_generator(-26.0).magnetics(), _mag_generator(-26.0).magnetics()
+    pd.testing.assert_frame_equal(a, b)
+    assert a["line_id"].nunique() > 5

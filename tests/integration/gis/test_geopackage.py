@@ -180,4 +180,4 @@ def test_magnetic_geotiff_declares_epsg_and_covers_the_survey(gis_workspace: Gis
         data = src.read(1, masked=True)
         assert (src.width, src.height) == (grid.nx, grid.ny)
     assert data.count() > 0.4 * data.size  # a rotated square fills ~55 % of its bounding box
-    assert data.max() > 100.0  # the potassic core high
+    assert float(data.max() - data.min()) > 100.0  # the dipolar anomaly of the potassic core

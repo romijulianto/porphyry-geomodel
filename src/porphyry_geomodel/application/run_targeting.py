@@ -13,6 +13,11 @@ from porphyry_geomodel.application.gis_ports import (
     TargetWriter,
     TruthFootprintSource,
 )
+from porphyry_geomodel.application.validate_targeting import (
+    ValidateTargeting,
+    ValidationParams,
+    ValidationReport,
+)
 from porphyry_geomodel.domain.fuzzy import fuzzy_gamma, linear_membership
 from porphyry_geomodel.domain.plan_geometry import (
     convex_hull,
@@ -20,14 +25,13 @@ from porphyry_geomodel.domain.plan_geometry import (
     signed_distance_to_hull,
 )
 from porphyry_geomodel.domain.robust_stats import additive_index
-from porphyry_geomodel.domain.roc import roc_auc
 from porphyry_geomodel.domain.targeting import TargetRegion, extract_targets
 
 Array = NDArray[np.float64]
 
 EVIDENCE_LABELS = {
     "geochem": "Cu-Au-Mo geochemical index",
-    "magnetic": "magnetic response",
+    "magnetic": "magnetic analytic signal",
     "contact": "proximity to the drilled intrusive contact",
     "structure": "proximity to the dyke trend",
 }
@@ -51,13 +55,20 @@ class TargetingParams:
     )
     geochem_z_low: float = 0.5
     geochem_z_high: float = 3.0
-    mag_low_nt: float = 20.0
+    magnetic_evidence: str = "analytic_signal"  # or "tmi" (valid only near the magnetic pole)
+    mag_low_nt: float = 20.0  # TMI ramp, used only when ``magnetic_evidence == "tmi"``
     mag_high_nt: float = 250.0
+    as_low_nt_m: float = 0.3  # analytic-signal ramp (nT/m): membership 0 ...
+    as_high_nt_m: float = 1.5  # ... and 1
     contact_zero_m: float = 300.0  # membership falls to 0 this far outside the interpreted contact
     structure_zero_m: float = 400.0
     threshold: float = 0.5
     min_area_ha: float = 1.0
     max_targets: int = 5
+    cv_block_m: float = 100.0
+    cv_folds: int = 4
+    cv_buffer_blocks: int = 0
+    cv_seed: int = 20261210
 
 
 @dataclass(frozen=True)
@@ -86,6 +97,7 @@ class TargetingResult:
     n_footprint_cells: int
     n_evaluated_cells: int
     footprint_area_ha: float
+    validation: ValidationReport
 
 
 class RunTargeting:
@@ -120,6 +132,19 @@ class RunTargeting:
         )
         return gridded
 
+    def _magnetic(self, data: EvidenceInputs) -> Array:
+        """Magnetic membership: analytic signal by default (valid at low magnetic latitude).
+
+        The raw total field is only a usable proxy near the pole: at the site it is a dipole
+        displaced from its source, so a TMI ramp is available only by explicit choice.
+        """
+        p = self._params
+        if p.magnetic_evidence == "analytic_signal":
+            return linear_membership(data.analytic_signal_nt_m, p.as_low_nt_m, p.as_high_nt_m)
+        if p.magnetic_evidence == "tmi":
+            return linear_membership(data.tmi_nt, p.mag_low_nt, p.mag_high_nt)
+        raise ValueError(f"unknown magnetic_evidence {p.magnetic_evidence!r}")
+
     def execute(self) -> TargetingResult:
         """Run the model, validate it against the true footprint and write the products."""
         p, data = self._params, self._source.load()
@@ -131,7 +156,7 @@ class RunTargeting:
         x0, y0, az = data.structure
         memberships = {
             "geochem": linear_membership(z_index, p.geochem_z_low, p.geochem_z_high),
-            "magnetic": linear_membership(data.tmi_nt, p.mag_low_nt, p.mag_high_nt),
+            "magnetic": self._magnetic(data),
             "contact": linear_membership(signed, -p.contact_zero_m, 0.0),
             "structure": linear_membership(
                 distance_to_line(gx, gy, x0, y0, az), p.structure_zero_m, 0.0
@@ -148,13 +173,12 @@ class RunTargeting:
         targets = tuple(self._rank(i, r, data.grid, hull) for i, r in enumerate(regions, 1))
         footprint, covered = self._truth.footprint(data.grid)
         evaluated = usable & covered
-        auc = roc_auc(score[evaluated], footprint[evaluated])
-        # The contact layer is built from the drilled intrusive outline, so the AUC above is
-        # partly circular. The same score without it uses surface geochemistry, magnetics and the
-        # mapped structure only.
-        no_contact = {k: v for k, v in filled.items() if k != "contact"}
-        blind = np.where(usable, fuzzy_gamma(no_contact, p.weights, p.gamma), np.nan)
-        auc_blind = roc_auc(blind[evaluated], footprint[evaluated])
+        validation = ValidateTargeting(
+            ValidationParams(
+                p.weights, p.gamma, p.cv_block_m, p.cv_folds, p.cv_buffer_blocks, p.cv_seed
+            )
+        ).execute(filled, usable, gx, gy, footprint, covered)
+        auc, auc_blind = validation.auc, validation.auc_without_contact
         cell_ha = data.grid.cell**2 / 10_000.0
         result = TargetingResult(
             grid=data.grid,
@@ -163,11 +187,12 @@ class RunTargeting:
             prospectivity=score,
             target_labels=labels,
             targets=targets,
-            auc=float(auc),
-            auc_without_contact=float(auc_blind),
+            auc=auc,
+            auc_without_contact=auc_blind,
             n_footprint_cells=int((footprint & evaluated).sum()),
             n_evaluated_cells=int(evaluated.sum()),
             footprint_area_ha=float((footprint & evaluated).sum() * cell_ha),
+            validation=validation,
         )
         self._writer.write(result)
         return result

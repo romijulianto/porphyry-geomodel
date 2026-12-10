@@ -43,11 +43,16 @@ def blocked_folds(
     n_folds: int,
     seed: int,
     buffer_blocks: int = 0,
+    spread: ArrayLike | None = None,
 ) -> list[tuple[IntArray, IntArray]]:
     """``n_folds`` pairs ``(train_index, test_index)`` from square blocks of ``block_m``.
 
     Blocks are assigned to folds at random (seeded). Every point is tested exactly once. Training
     excludes the blocks within ``buffer_blocks`` (Chebyshev distance) of any test block.
+
+    ``spread`` is an optional boolean mask of points (for example the rare positive cells): the
+    blocks that contain such points are dealt to the folds in turn before the other blocks, so a
+    compact target does not end up in a single fold.
     """
     if block_m <= 0 or n_folds < 2:
         raise ValueError("block size must be positive and at least two folds are needed")
@@ -55,8 +60,24 @@ def blocked_folds(
     by = np.floor(np.asarray(northing, dtype=float) / block_m).astype(np.int64)
     keys = bx - bx.min() + (by - by.min()) * (int(bx.max() - bx.min()) + 1 + 2 * buffer_blocks)
     blocks = np.unique(keys)
-    order = np.random.default_rng(seed).permutation(len(blocks))
-    fold_of_block = {int(blocks[b]): int(rank % n_folds) for rank, b in enumerate(order)}
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(len(blocks))
+    if spread is not None:
+        marked = set(np.unique(keys[np.asarray(spread, dtype=bool)]).tolist())
+        order = np.array(
+            [b for b in order if int(blocks[b]) in marked]
+            + [b for b in order if int(blocks[b]) not in marked],
+            dtype=np.int64,
+        )
+        n_marked = len(marked)
+        fold_of_block = {
+            int(blocks[b]): int(rank % n_folds) for rank, b in enumerate(order[:n_marked])
+        }
+        fold_of_block.update(
+            {int(blocks[b]): int(rank % n_folds) for rank, b in enumerate(order[n_marked:])}
+        )
+    else:
+        fold_of_block = {int(blocks[b]): int(rank % n_folds) for rank, b in enumerate(order)}
     fold = np.array([fold_of_block[int(k)] for k in keys])
     folds: list[tuple[IntArray, IntArray]] = []
     for f in range(n_folds):

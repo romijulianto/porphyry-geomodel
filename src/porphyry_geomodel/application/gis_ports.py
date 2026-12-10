@@ -209,6 +209,7 @@ class EvidenceInputs:
 
     grid: GridSpec
     tmi_nt: Array
+    analytic_signal_nt_m: Array
     geochem: tuple[GeochemPoints, ...]
     intrusive_easting: Array
     intrusive_northing: Array

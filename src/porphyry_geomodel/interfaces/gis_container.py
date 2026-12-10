@@ -57,6 +57,7 @@ from porphyry_geomodel.infrastructure.geopackage import GeoPackagePublisher
 from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspector
 from porphyry_geomodel.infrastructure.grid_geometry import PyprojGridGeometry
 from porphyry_geomodel.infrastructure.interop.footprint import GeoJsonFootprintSource
+from porphyry_geomodel.infrastructure.mag_grid import grid_magnetics
 from porphyry_geomodel.infrastructure.maps.figures import MapRenderer, load_map_data
 from porphyry_geomodel.infrastructure.maps.sheet import OrientationNote
 from porphyry_geomodel.infrastructure.ofr_deposits import deposit_layer
@@ -64,6 +65,7 @@ from porphyry_geomodel.infrastructure.overlay_measure import (
     ParcelReprojector,
     ShapelyOverlayMeasure,
 )
+from porphyry_geomodel.infrastructure.raster import Grid
 from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.infrastructure.surface_store import SurfaceCsvStore
@@ -200,6 +202,23 @@ def build_surface_generator(settings: Settings) -> SurfaceSurveyGenerator:
     return SurfaceSurveyGenerator(settings.synth, settings.gis.surface)
 
 
+def mag_continuation_m(settings: Settings) -> float:
+    """Upward continuation before the magnetic derivatives: half a line spacing."""
+    return 0.5 * settings.gis.surface.mag.line_spacing
+
+
+def grid_survey_magnetics(settings: Settings) -> Grid:
+    """Grid the stored magnetic readings and write the TMI, analytic-signal and tilt rasters."""
+    return grid_magnetics(
+        build_surface_store(settings).magnetics(),
+        build_transform(settings),
+        settings.gis.crs.utm_epsg,
+        settings.gis.surface.mag.grid_cell_m,
+        gis_dir(settings) / "geophys_mag_tmi.tif",
+        mag_continuation_m(settings),
+    )
+
+
 def build_surface_store(settings: Settings) -> SurfaceCsvStore:
     """CSV storage of the surface surveys below ``processed_dir/surface``."""
     return SurfaceCsvStore(settings.paths.processed_dir / "surface")
@@ -296,6 +315,7 @@ def build_targeting(settings: Settings) -> RunTargeting:
     return RunTargeting(
         ProjectEvidenceSource(
             gis_dir(settings) / "geophys_mag_tmi.tif",
+            gis_dir(settings) / "geophys_mag_as.tif",
             build_surface_store(settings),
             CsvDrillholeRepository(root.raw_dir),
             transform,
@@ -318,8 +338,15 @@ def build_targeting(settings: Settings) -> RunTargeting:
             gamma=t.gamma,
             geochem_z_low=t.geochem_z_low,
             geochem_z_high=t.geochem_z_high,
+            magnetic_evidence=t.magnetic_evidence,
             mag_low_nt=t.mag_low_nt,
             mag_high_nt=t.mag_high_nt,
+            as_low_nt_m=t.as_low_nt_m,
+            as_high_nt_m=t.as_high_nt_m,
+            cv_block_m=t.cv_block_m,
+            cv_folds=t.cv_folds,
+            cv_buffer_blocks=t.cv_buffer_blocks,
+            cv_seed=t.cv_seed,
             contact_zero_m=t.contact_zero_m,
             structure_zero_m=t.structure_zero_m,
             threshold=t.threshold,

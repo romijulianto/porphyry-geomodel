@@ -99,3 +99,12 @@ def test_logistic_regression_is_stable_for_separable_data() -> None:
     coef = fit_logistic(x, y)
     assert np.all(np.isfinite(coef))  # the ridge penalty keeps the coefficients finite
     assert coef[1] > 0
+
+
+def test_spread_deals_the_blocks_of_a_compact_target_to_different_folds() -> None:
+    x, y = _grid_points()
+    target = np.hypot(x - 500.0, y - 500.0) < 150.0  # a compact cluster over several blocks
+    spread = blocked_folds(x, y, 100.0, 4, 11, 0, spread=target)
+    assert all(target[t].any() for _, t in spread)  # every fold tests part of the target
+    assert sorted(np.concatenate([t for _, t in spread])) == list(range(len(x)))
+    assert len(spread) == 4
