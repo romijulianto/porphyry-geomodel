@@ -88,6 +88,30 @@ rather than taken from a library. Abbreviations: DH = drillhole, BM = block mode
 | GIS integration and CRS | `pgm crs`, `pgm gis`, `pgm standards check`; `domain/crs.py`; mine grid fitted to SRGI2013 / UTM 50S (EPSG:9490) by a Helmert fit of control points, round trip below 0.0001 mm; explicit vertical datum (EGM2008 standing in for InaGeoid2020) | pyproj, GeoPackage, PostGIS, QGIS | Coordinate and projection handling is package-specific (generic) | As Surpac | Imports shapefiles, MapInfo and geodatabase vector data; exports shapefiles | Generic | Generic | GeoPackage, shapefile, GeoJSON | Packages usually work in a project grid and leave datum choice and transformations to the GIS side; that gap is where this repo contributes |
 | RPEEE pit shell (TD-001 resolved for RPEEE only); scheduling not implemented | `ReportResources` with a `ClosureSolver` port: the maximum closure of the block values as a minimum cut (`MaxFlowClosureSolver`) on parent cells with 45 degree precedence, one illustrative shell (ADR-0010) | scipy (`scipy.sparse.csgraph.maximum_flow`) | **Mine Designer** (bench, berm and ramp design constraints) | **Studio OP** ("complete solution for open pit design and operational scheduling"); the page checked does not mention optimisation | Not applicable | **Beyond**: "mine design, planning and surveying"; optimisation and scheduler modules are vendor-listed in third-party summaries only | Vulcan: 3D mine planning | CSV block values | One shell, one overall slope, no nested shells, no design or schedule; commercial optimisers and schedulers are mature and audited |
 
+### 2.5 Desktop GIS: the QGIS project and the ArcGIS Pro equivalent (AC77, AC78)
+
+`gis/qgis/` holds an open desktop-GIS deliverable: a QGIS project (`porphyry_geomodel.qgz`) with
+styled layers, an A3 permit layout, an atlas of one page per drill target and a Processing model
+(`permit_overlap_ha.model3`) that measures the permit overlap with each overlay in hectares
+(`gis/qgis/README.md`). On the default data the model reproduces the pipeline's overlap table to
+0.0005 ha for every class (`gis/qgis/overlap_comparison.md`).
+
+The author **has not used ArcGIS Pro** and does not claim to. The table maps each step of the model
+to the geoprocessing tool that Esri documents for the same operation, as a reading aid for a team
+that works in ArcGIS Pro. Tool names, toolboxes and parameters were read on the vendor pages cited
+below on 2026-12-11; none of it was run.
+
+| Model step (QGIS) | ArcGIS Pro geoprocessing tool | Parameters that matter | Notes |
+|---|---|---|---|
+| `native:intersection`: overlay cut by the permit | **Pairwise Intersect** (Analysis Tools), `arcpy.analysis.PairwiseIntersect(in_features, out_feature_class, {join_attributes}, ...)` | `in_features` = overlay and permit; `join_attributes` to keep the class `code` | Esri describes it as "Computes a pairwise intersection of the input features"; it takes exactly two inputs and does not support ranks, unlike Intersect |
+| `native:fieldcalculator`: `$area / 10000` on the ellipsoid | **Calculate Geometry Attributes** (Data Management Tools), `arcpy.management.CalculateGeometryAttributes(in_features, geometry_property, {length_unit}, {area_unit}, {coordinate_system}, ...)` | `geometry_property` = `[["overlap_ha", "AREA_GEODESIC"]]`, `area_unit` = `HECTARES` | `AREA_GEODESIC` is the shape-preserving geodesic area; the planar `AREA` property would repeat the +0.05 % grid-versus-ellipsoid difference the repository reports for the permit |
+| `native:aggregate`: sum per class code, and `native:dropgeometries`: plain table | **Summary Statistics** (Analysis Tools), `arcpy.analysis.Statistics(in_table, out_table, statistics_fields, {case_field})` | `statistics_fields` = `[["overlap_ha", "SUM"]]`, `case_field` = `code` | The output is a table, one record per case value, so no separate drop-geometry step is needed |
+
+Sources: Pairwise Intersect <https://doc.esri.com/en/arcgis-pro/latest/tool-reference/analysis/pairwise-intersect.html>;
+Calculate Geometry Attributes <https://doc.esri.com/en/arcgis-pro/latest/tool-reference/data-management/calculate-geometry-attributes.html>;
+Summary Statistics <https://doc.esri.com/en/arcgis-pro/latest/tool-reference/analysis/summary-statistics.html>
+(all read 2026-12-11; the older `pro.arcgis.com` addresses redirect to these).
+
 ## 3. How this would be delivered on a site that uses each package
 
 The repository ends where a resource geologist starts. Common rules for all packages:
@@ -220,7 +244,7 @@ the repository's validation numbers inside each package and explain every differ
   need a login or were not found), the cell is generic.
 - Nothing here has been tested in a licensed package.
 
-## 7. Sources (vendor documentation checked on 2026-12-10)
+## 7. Sources (vendor documentation checked on 2026-12-10; drillhole dip conventions on 2026-12-11)
 
 Datamine (Studio RM, EM, OP, Supervisor, Isatis.neo):
 - Studio RM introduction: <https://docs.dataminesoftware.com/StudioRM/Latest/STUDIO_RM/Introduction.htm>
@@ -242,6 +266,14 @@ Seequent (Leapfrog Geo, Edge):
 - Variography: <https://help.seequent.com/Geo/5.1/en-GB/Content/estimation/variograms.htm>
 - Meshes (import and export formats): <https://help.seequent.com/Geo/5.1/en-GB/Content/meshes/meshes.htm>
 - Supported data types and formats: <https://www.seequent.com/help-support/supported-data-types-formats/leapfrog-geo>
+
+Dip sign and field names of the drillhole CSV profiles (read 2026-12-11; the table and what is
+unverified are in [`interoperability.md`](interoperability.md)):
+- Datamine `HOLES3D` (collar `BHID, XCOLLAR, YCOLLAR, ZCOLLAR`, survey `BHID, AT, BRG, DIP`, `DIPMETH`): <https://docs.dataminesoftware.com/StudioUG/Latest/Process_Help_XML/holes3d.htm>
+- Datamine Drillhole Importer, "Positive dip down": <https://docs.dataminesoftware.com/StudioEM/3.1/COMMON/DrillholeImporter-Desurvey.htm>
+- Micromine drillhole survey file (negative inclination = down holes): <https://webhelp.micromine.com/mm/25.5/English/Content/mmdhole/IDH_DRILLHOLE_DATABASE_PROPERTIES3.htm>
+- Micromine drillhole database (collar and survey file roles): <https://webhelp.micromine.com/mm/25.5/English/Content/mmdhole/IDH_DRILLHOLE_DATABASES.htm>
+- Surpac: no official page stating the dip sign could be reached; unverified.
 
 Others:
 - GEOVIA Surpac product page: <https://www.3ds.com/products/geovia/surpac> (capabilities wording); Surpac brochure: <https://www.3ds.com/fileadmin/PRODUCTS-SERVICES/GEOVIA/PDF/brochure/GEOVIA-Surpac2019-Brochure.pdf> (compositing, variogram modelling, GSLIB interface)
