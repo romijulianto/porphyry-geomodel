@@ -1,0 +1,192 @@
+"""Illustrative resource classification, tonnage, grade-tonnage curve (synthetic data only).
+
+Nothing here is a JORC 2012 or KCMI 2017 classification: the classes are labelled with the
+generic words Indicated and Inferred and follow documented geometric rules on the drilling.
+"""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+from numpy.typing import NDArray
+
+from porphyry_geomodel.domain.structural import AIR, LITHOLOGY_CODES, WEATHERING_CODES
+
+Array = NDArray[np.float64]
+
+#: Class codes stored in the block model (``nan`` = not estimated, e.g. waste or out of range).
+UNCLASSIFIED, INFERRED, INDICATED, MEASURED = 0, 1, 2, 3
+CLASS_NAMES = {
+    UNCLASSIFIED: "Unclassified",
+    INFERRED: "Inferred",
+    INDICATED: "Indicated",
+    MEASURED: "Measured",
+}
+OZ_PER_GRAM = 1.0 / 31.1034768
+
+
+@dataclass(frozen=True)
+class DensityTable:
+    """In-situ dry bulk density (t/m3): by weathering zone, and by lithology where hypogene."""
+
+    weathered: dict[str, float] = field(
+        default_factory=lambda: {"LCH": 2.30, "OXD": 2.40, "SUP": 2.50}
+    )
+    hypogene: dict[str, float] = field(
+        default_factory=lambda: {"AND": 2.70, "VCL": 2.60, "POR": 2.65, "DYK": 2.70}
+    )
+
+    def of_blocks(self, lithology: NDArray[np.int8], weathering: NDArray[np.int8]) -> Array:
+        """Density per block (``nan`` for air)."""
+        out = np.full(lithology.shape, np.nan)
+        for j, w in enumerate(WEATHERING_CODES):
+            for i, lith in enumerate(LITHOLOGY_CODES):
+                sel = (lithology == i) & (weathering == j)
+                out[sel] = self.hypogene[lith] if w == "HYP" else self.weathered[w]
+        out[(lithology == AIR) | (weathering == AIR)] = np.nan
+        return out
+
+
+@dataclass(frozen=True)
+class ClassificationRules:
+    """Drill-spacing rules of the illustrative classes.
+
+    ``hole_distance`` is the mean distance from the block to the nearest sample of each of its
+    (up to three) nearest holes. Measured needs both a distance and a regression-slope test; the
+    default is to not use it (``measured_max_distance_m = 0``).
+    """
+
+    indicated_max_distance_m: float = 70.0
+    indicated_min_holes: int = 3
+    indicated_min_slope: float = 0.5
+    inferred_max_distance_m: float = 140.0
+    inferred_min_holes: int = 2
+    measured_max_distance_m: float = 0.0
+    measured_min_holes: int = 4
+    measured_min_slope: float = 0.8
+
+
+def classify_blocks(
+    n_holes: NDArray[np.int64],
+    hole_distance: Array,
+    slope: Array,
+    estimated: NDArray[np.bool_],
+    rules: ClassificationRules,
+) -> Array:
+    """Class code per block (``nan`` where the block was not estimated)."""
+    d, s = hole_distance, slope
+    code = np.full(n_holes.shape, float(UNCLASSIFIED))
+    inferred = (n_holes >= rules.inferred_min_holes) & (d <= rules.inferred_max_distance_m)
+    indicated = (
+        (n_holes >= rules.indicated_min_holes)
+        & (d <= rules.indicated_max_distance_m)
+        & (s >= rules.indicated_min_slope)
+    )
+    measured = (
+        (rules.measured_max_distance_m > 0)
+        & (n_holes >= rules.measured_min_holes)
+        & (d <= rules.measured_max_distance_m)
+        & (s >= rules.measured_min_slope)
+    )
+    code[inferred] = INFERRED
+    code[indicated] = INDICATED
+    code[measured] = MEASURED
+    return np.where(estimated, code, np.nan)
+
+
+@dataclass(frozen=True)
+class MetalPrices:
+    """Illustrative price and recovery assumptions for the copper-equivalent grade."""
+
+    cu_usd_per_t: float = 9000.0
+    au_usd_per_oz: float = 2300.0
+    cu_recovery: float = 0.88
+    au_recovery: float = 0.70
+
+    def cu_equivalent(self, cu_pct: Array, au_gpt: Array) -> Array:
+        """CuEq % = Cu % + Au g/t x (Au value per g x recovery) / (Cu value per % x recovery)."""
+        au_per_g = self.au_usd_per_oz * OZ_PER_GRAM * self.au_recovery
+        cu_per_pct = self.cu_usd_per_t / 100.0 * self.cu_recovery
+        return cu_pct + au_gpt * au_per_g / cu_per_pct
+
+
+@dataclass(frozen=True)
+class ResourceRow:
+    """One line of the resource table."""
+
+    domain: str
+    resource_class: str
+    cutoff_cu_pct: float
+    tonnes: float
+    cu_pct: float
+    au_gpt: float
+    cueq_pct: float
+    cu_kt: float
+    au_koz: float
+
+
+def _row(
+    domain: str, cls: str, cutoff: float, t: Array, cu: Array, au: Array, cueq: Array
+) -> ResourceRow:
+    tonnes = float(t.sum())
+    if tonnes <= 0:
+        return ResourceRow(
+            domain, cls, cutoff, 0.0, float("nan"), float("nan"), float("nan"), 0.0, 0.0
+        )
+    cu_m = float(np.average(cu, weights=t))
+    au_m = float(np.average(au, weights=t))
+    return ResourceRow(
+        domain,
+        cls,
+        cutoff,
+        tonnes,
+        cu_m,
+        au_m,
+        float(np.average(cueq, weights=t)),
+        tonnes * cu_m / 100.0 / 1000.0,
+        tonnes * au_m * OZ_PER_GRAM / 1000.0,
+    )
+
+
+def resource_table(
+    tonnes: Array,
+    cu: Array,
+    au: Array,
+    domain: NDArray[np.str_],
+    resource_class: NDArray[np.str_],
+    cutoffs: tuple[float, ...],
+    prices: MetalPrices,
+) -> list[ResourceRow]:
+    """Rows by domain and class (plus ``All``) for each Cu cut-off; blocks must be estimated."""
+    cueq = prices.cu_equivalent(cu, au)
+    rows: list[ResourceRow] = []
+    domains = [*sorted({str(d) for d in domain}), "All"]
+    classes = [c for c in ("Measured", "Indicated", "Inferred") if (resource_class == c).any()]
+    classes += ["Indicated+Inferred"] if {"Indicated", "Inferred"} & set(classes) else []
+    for cutoff in cutoffs:
+        above = cu >= cutoff
+        for dom in domains:
+            in_dom = np.ones(len(tonnes), dtype=bool) if dom == "All" else domain == dom
+            for cls in [*classes, "All classes"]:
+                if cls == "All classes":
+                    in_cls = np.isin(resource_class, ["Measured", "Indicated", "Inferred"])
+                elif cls == "Indicated+Inferred":
+                    in_cls = np.isin(resource_class, ["Indicated", "Inferred"])
+                else:
+                    in_cls = resource_class == cls
+                sel = above & in_dom & in_cls
+                rows.append(_row(dom, cls, cutoff, tonnes[sel], cu[sel], au[sel], cueq[sel]))
+    return rows
+
+
+def grade_tonnage_curve(
+    tonnes: Array, cu: Array, au: Array, cutoffs: Array
+) -> tuple[Array, Array, Array]:
+    """Tonnes, mean Cu % and mean Au g/t of the blocks at or above each Cu cut-off."""
+    t_out, cu_out, au_out = [], [], []
+    for c in cutoffs:
+        sel = cu >= c
+        t = tonnes[sel]
+        t_out.append(t.sum())
+        cu_out.append(np.average(cu[sel], weights=t) if t.sum() > 0 else np.nan)
+        au_out.append(np.average(au[sel], weights=t) if t.sum() > 0 else np.nan)
+    return np.array(t_out), np.array(cu_out), np.array(au_out)

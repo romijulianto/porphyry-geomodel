@@ -1,0 +1,61 @@
+"""Estimation domains: the geological units whose samples are estimated together.
+
+The Phase 2 block model carries a lithology and a weathering code per block, and every composite
+carries the same pair as ``"<LITH>-<WEATH>"`` (for example ``VCL-SUP``). Estimation merges those
+pairs into a few stationary-enough units and applies hard boundaries between them:
+
+- ``POR_HYP``   diorite porphyry stock, hypogene: the mineralised core;
+- ``HALO_HYP``  host volcanics (andesite and volcaniclastics), hypogene: the Cu-Au halo;
+- ``SUPERGENE`` supergene enrichment blanket (any host);
+- ``OXIDE``     oxide zone;
+- ``LEACHED``   leached cap, Cu depleted;
+- ``WASTE``     late barren dyke, any weathering: a hard boundary and never estimated.
+
+Weathering overprints the host, so a non-hypogene weathering zone wins over the lithology; the
+dyke wins over everything.
+"""
+
+import numpy as np
+from numpy.typing import NDArray
+
+from porphyry_geomodel.domain.structural import AIR, LITHOLOGY_CODES, WEATHERING_CODES
+
+WASTE = "WASTE"
+ESTIMATION_DOMAINS = ("POR_HYP", "HALO_HYP", "SUPERGENE", "OXIDE", "LEACHED")
+ALL_DOMAINS = (*ESTIMATION_DOMAINS, WASTE)
+#: Domains large enough to carry the acceptance checks on their own (the thin weathering sheets
+#: are reported but not gated).
+MAIN_DOMAINS = ("POR_HYP", "HALO_HYP", "SUPERGENE")
+
+_WEATHERED = {"SUP": "SUPERGENE", "OXD": "OXIDE", "LCH": "LEACHED"}
+
+
+def estimation_domain(lithology: str, weathering: str) -> str:
+    """Estimation domain of a lithology code and a weathering code (``WASTE`` for the dyke)."""
+    if lithology == "DYK":
+        return WASTE
+    if weathering in _WEATHERED:
+        return _WEATHERED[weathering]
+    if weathering != "HYP":
+        raise ValueError(f"unknown weathering code {weathering!r}")
+    return "POR_HYP" if lithology == "POR" else "HALO_HYP"
+
+
+def composite_estimation_domain(domain: str) -> str:
+    """Estimation domain of a composite domain label such as ``VCL-SUP``."""
+    lithology, _, weathering = domain.partition("-")
+    return estimation_domain(lithology, weathering)
+
+
+def block_domain_index(
+    lithology: NDArray[np.int8], weathering: NDArray[np.int8]
+) -> NDArray[np.int8]:
+    """Index into ``ALL_DOMAINS`` per block (``-1`` for air)."""
+    table = np.full((len(LITHOLOGY_CODES), len(WEATHERING_CODES)), -1, dtype=np.int8)
+    for i, lith in enumerate(LITHOLOGY_CODES):
+        for j, weath in enumerate(WEATHERING_CODES):
+            table[i, j] = ALL_DOMAINS.index(estimation_domain(lith, weath))
+    in_ground = (lithology != AIR) & (weathering != AIR)
+    out = np.full(lithology.shape, -1, dtype=np.int8)
+    out[in_ground] = table[lithology[in_ground], weathering[in_ground]]
+    return out
