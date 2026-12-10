@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 from porphyry_geomodel.application.gis_ports import (
     EvidenceInputs,
     EvidenceSource,
+    GeochemPoints,
     GridSpec,
     PointGridder,
     TargetWriter,
@@ -28,6 +29,10 @@ from porphyry_geomodel.domain.robust_stats import additive_index
 from porphyry_geomodel.domain.targeting import TargetRegion, extract_targets
 
 Array = NDArray[np.float64]
+
+#: Only the soil survey is gridded: it is a regular, systematic sampling of one medium. Rock chips
+#: are biased outcrop samples with a different support, so they are posted as points instead.
+GRIDDED_MEDIUM = "soil"
 
 EVIDENCE_LABELS = {
     "geochem": "Cu-Au-Mo geochemical index",
@@ -69,6 +74,7 @@ class TargetingParams:
     cv_folds: int = 4
     cv_buffer_blocks: int = 0
     cv_seed: int = 20261210
+    bootstrap_n: int = 2000
 
 
 @dataclass(frozen=True)
@@ -98,6 +104,7 @@ class TargetingResult:
     n_evaluated_cells: int
     footprint_area_ha: float
     validation: ValidationReport
+    posted_geochem: tuple[GeochemPoints, ...] = ()  # media shown as points, not gridded
 
 
 class RunTargeting:
@@ -120,17 +127,16 @@ class RunTargeting:
 
     def _geochem(self, data: EvidenceInputs) -> Array:
         p = self._params
-        xs: list[Array] = []
-        ys: list[Array] = []
-        index: list[Array] = []
-        for medium in data.geochem:  # each medium is standardised on its own population
-            xs.append(medium.easting)
-            ys.append(medium.northing)
-            index.append(additive_index(medium.values, p.geochem_elements))
-        gridded = self._gridder.grid(
-            data.grid, np.concatenate(xs), np.concatenate(ys), np.concatenate(index)
+        soil = [m for m in data.geochem if m.medium == GRIDDED_MEDIUM]
+        if not soil:
+            raise ValueError(f"the geochemical layer needs the {GRIDDED_MEDIUM!r} survey")
+        medium = soil[0]
+        return self._gridder.grid(
+            data.grid,
+            medium.easting,
+            medium.northing,
+            additive_index(medium.values, p.geochem_elements),
         )
-        return gridded
 
     def _magnetic(self, data: EvidenceInputs) -> Array:
         """Magnetic membership: analytic signal by default (valid at low magnetic latitude).
@@ -175,7 +181,13 @@ class RunTargeting:
         evaluated = usable & covered
         validation = ValidateTargeting(
             ValidationParams(
-                p.weights, p.gamma, p.cv_block_m, p.cv_folds, p.cv_buffer_blocks, p.cv_seed
+                p.weights,
+                p.gamma,
+                p.cv_block_m,
+                p.cv_folds,
+                p.cv_buffer_blocks,
+                p.cv_seed,
+                p.bootstrap_n,
             )
         ).execute(filled, usable, gx, gy, footprint, covered)
         auc, auc_blind = validation.auc, validation.auc_without_contact
@@ -193,6 +205,7 @@ class RunTargeting:
             n_evaluated_cells=int(evaluated.sum()),
             footprint_area_ha=float((footprint & evaluated).sum() * cell_ha),
             validation=validation,
+            posted_geochem=tuple(m for m in data.geochem if m.medium != GRIDDED_MEDIUM),
         )
         self._writer.write(result)
         return result

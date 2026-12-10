@@ -19,7 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from porphyry_geomodel.domain.fuzzy import fuzzy_gamma
-from porphyry_geomodel.domain.roc import roc_auc
+from porphyry_geomodel.domain.roc import AucInterval, bootstrap_auc, roc_auc
 from porphyry_geomodel.domain.spatial_validation import (
     blocked_folds,
     fit_logistic,
@@ -43,6 +43,8 @@ class ValidationParams:
     n_folds: int = 4
     buffer_blocks: int = 1
     seed: int = 20261210
+    n_boot: int = 2000  # bootstrap resamples of the AUC interval
+    ci_level: float = 0.95
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,8 @@ class ValidationReport:
     contact_geochem_correlation: float
     n_evaluated: int
     n_positive: int
+    auc_ci: AucInterval
+    auc_ci_block: AucInterval
     contact_verdict: str = ""
     extras: dict[str, float] = field(default_factory=dict)
 
@@ -125,6 +129,13 @@ def _verdict(layer_auc: float, adds: float, correlation: float) -> str:
         f"The drilling-derived contact layer {direction} the AUC by {abs(adds):.3f} "
         f"(alone {layer_auc:.3f}; correlation with the geochemical layer {correlation:+.2f})."
     )
+
+
+def _block_ids(easting: Array, northing: Array, block_m: float) -> NDArray[np.int64]:
+    """One integer id per square block of ``block_m`` (the blocks of the spatial folds)."""
+    bx = np.floor(easting / block_m).astype(np.int64)
+    by = np.floor(northing / block_m).astype(np.int64)
+    return bx - bx.min() + (by - by.min()) * (int(bx.max() - bx.min()) + 1)
 
 
 class ValidateTargeting:
@@ -178,6 +189,17 @@ class ValidateTargeting:
             contact_geochem_correlation=corr,
             n_evaluated=int(ok.sum()),
             n_positive=int(y.sum()),
+            auc_ci=bootstrap_auc(
+                full, y, n_boot=self._p.n_boot, seed=self._p.seed, level=self._p.ci_level
+            ),
+            auc_ci_block=bootstrap_auc(
+                full,
+                y,
+                n_boot=self._p.n_boot,
+                seed=self._p.seed,
+                level=self._p.ci_level,
+                groups=_block_ids(e, n, self._p.block_m),
+            ),
             contact_verdict=_verdict(layer_auc[CONTACT], auc - auc_blind, corr),
         )
 

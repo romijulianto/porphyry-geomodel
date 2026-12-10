@@ -466,11 +466,30 @@ class MapRenderer:
                 )
         if len(data.collars):
             data.collars.plot(ax=ax, color="black", markersize=5, zorder=4)
+        if len(data.rock):  # posted, not gridded: biased outcrop samples (AC81)
+            data.rock.plot(
+                ax=ax,
+                marker="^",
+                color="#1b7837",
+                edgecolor="white",
+                linewidth=0.4,
+                markersize=22,
+                zorder=6,
+            )
         self._common_layers(ax, data)
         sheet.finish_map(mine_grid_rotation_deg=data.mine_rotation_deg)
         sheet.inset((RIGHT, 0.655, RIGHT_W, 0.295), _location_inset(data))
         sheet.legend(
             [
+                Line2D(
+                    [],
+                    [],
+                    marker="^",
+                    color="#1b7837",
+                    ls="",
+                    markersize=6,
+                    label="Rock chip (posted, not gridded)",
+                ),
                 Patch(
                     facecolor="none",
                     edgecolor="#0b3d91",
@@ -482,7 +501,7 @@ class MapRenderer:
                 ),
                 Line2D([], [], color="#b00020", ls="--", lw=1.4, label="Permit boundary"),
             ],
-            (RIGHT, 0.520, RIGHT_W, 0.125),
+            (RIGHT, 0.505, RIGHT_W, 0.14),
         )
         if image is not None:
             cax = sheet.fig.add_axes((RIGHT + 0.01, 0.465, RIGHT_W - 0.03, 0.018))
@@ -496,8 +515,8 @@ class MapRenderer:
         sheet.text_panel(
             (RIGHT, 0.285, RIGHT_W, 0.150),
             "\n".join(lines)
-            + "\n\nMethod: docs/targeting.md\nEvidence: Au-Mo-Cu soil/rock index,\n"
-            "magnetics, drilled intrusive contact,\ndyke trend. Weights are expert\nchoices.",
+            + "\n\nMethod: docs/targeting.md\nEvidence: Au-Mo-Cu soil index (soil\n"
+            "grid alone; rock chips posted), magnetics,\ndrilled contact, dyke trend.\nWeights are expert choices.",
             size=7.5,
         )
         sheet.title_block()

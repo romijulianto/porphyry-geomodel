@@ -185,6 +185,7 @@ class TargetingSettings(_Model):
     cv_folds: int = 4
     cv_buffer_blocks: int = 0  # blocks around a test block removed from the training set
     cv_seed: int = 20261210
+    bootstrap_n: int = 2000  # resamples of the seeded AUC bootstrap interval (AC81)
 
 
 class PermitSettings(_Model):

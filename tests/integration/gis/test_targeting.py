@@ -136,3 +136,26 @@ def test_validation_report_carries_ablation_success_rate_and_spatial_cv(
     ):
         assert expected in text, expected
     assert (s.paths.outputs_dir / "targets" / "success_rate.csv").exists()
+
+
+def test_the_report_states_the_bootstrap_interval_the_positive_count_and_the_soil_only_grid(
+    gis_workspace: GisWorkspace,
+) -> None:
+    """AC81: AUC with a seeded bootstrap interval, the number of positive cells, soil gridded
+    alone and the rock chips posted (biased outcrop samples with a different support)."""
+    s = gis_workspace.settings
+    result = gc.build_targeting(s).execute()
+    v = result.validation
+    assert v.auc_ci.lower <= result.auc <= v.auc_ci.upper
+    assert v.n_positive == result.n_footprint_cells
+    assert [m.medium for m in result.posted_geochem] == ["rockchip"]
+    text = (s.paths.outputs_dir / "targets" / "targeting_report.md").read_text(encoding="utf-8")
+    assert f"{v.n_positive} positive cells" in text
+    assert "bootstrap" in text
+    assert "95 %" in text
+    assert "soil survey alone" in text
+    assert "rock chips" in text
+    assert "not gridded" in text
+    # the same seed reproduces the interval
+    again = gc.build_targeting(s).execute().validation.auc_ci
+    assert (again.lower, again.upper) == (v.auc_ci.lower, v.auc_ci.upper)
