@@ -47,3 +47,16 @@ composite:
   min_coverage_fraction: 0.5
   cap_cu_percentile: 99.5
   cap_au_percentile: 99.5
+gis:
+  # Phase 4a: GIS, geoscience database, targeting, maps and field data (all synthetic, fictional).
+  crs:
+    utm_epsg: 32750          # WGS 84 / UTM zone 50S
+    utm_e0: 790000.0         # FICTIONAL placement of the mine-grid reference point (deposit centre)
+    utm_n0: 9540000.0
+    legacy_operation_name: "ID74 to WGS 84 (3)"   # EPSG:1833, 3 m stated accuracy
+  geodb:
+    gpkg_name: porphyry_geomodel.gpkg
+    postgis_dsn_env: PGM_POSTGIS_DSN
+  surface:
+    soil: {spacing: 50.0, half_width: 600.0}
+    mag: {line_spacing: 50.0, station_spacing: 10.0, grid_cell_m: 25.0}

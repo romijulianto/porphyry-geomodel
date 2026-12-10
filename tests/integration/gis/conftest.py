@@ -1,0 +1,42 @@
+"""Fixtures for the GIS and geoscience-database integration tests (small configuration)."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from porphyry_geomodel.application.crs_report import CrsReport
+from porphyry_geomodel.application.publish_gis import PublishResult
+from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
+from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
+from porphyry_geomodel.interfaces import container
+from porphyry_geomodel.interfaces import gis_container as gc
+from porphyry_geomodel.interfaces.settings import Settings
+from tests.conftest import small_settings
+
+
+@dataclass(frozen=True)
+class GisWorkspace:
+    """A fully generated small project: raw data, composites, surveys and the GeoPackage."""
+
+    settings: Settings
+    crs: CrsReport
+    result: PublishResult
+
+    @property
+    def gpkg(self) -> Path:
+        """Path of the project GeoPackage."""
+        return gc.gpkg_path(self.settings)
+
+
+@pytest.fixture(scope="session")
+def gis_workspace(tmp_path_factory: pytest.TempPathFactory) -> GisWorkspace:
+    """Generate the small dataset and publish the GeoPackage once per test session."""
+    s = small_settings(tmp_path_factory.mktemp("gis"))
+    dataset = SyntheticPorphyryGenerator(s.synth).generate(defects=True, truth=True)
+    write_dataset(dataset, s.paths.raw_dir, s.paths.truth_dir)
+    container.build_compositor(s).execute()
+    gc.build_surface_store(s).write(gc.build_surface_generator(s).generate())
+    crs = gc.build_crs_report(s).execute()
+    result = gc.build_publish_gis(s).execute(crs)
+    return GisWorkspace(s, crs, result)

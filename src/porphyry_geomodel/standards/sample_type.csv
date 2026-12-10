@@ -1,0 +1,5 @@
+code,description
+SOIL,Soil sample (B or C horizon)
+ROCK_CHIP,Rock-chip sample from outcrop or float
+CORE,Drill core sample
+CHANNEL,Channel sample

@@ -1,10 +1,12 @@
 """Phase 4a ``pgm`` sub-commands (crs, geochem, gis, standards, target, maps, field)."""
 
+import time
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from porphyry_geomodel.infrastructure.mag_grid import grid_magnetics
 from porphyry_geomodel.interfaces import gis_container as gc
 from porphyry_geomodel.interfaces.settings import Settings
 
@@ -30,11 +32,62 @@ def crs(config: ConfigOption = DEFAULT_CONFIG) -> None:
         raise typer.Exit(code=1)
 
 
+def geochem(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Generate synthetic soil, rock-chip and ground magnetic data and grid the magnetics."""
+    s = Settings.from_yaml(config)
+    started = time.perf_counter()
+    dataset = gc.build_surface_generator(s).generate()
+    store = gc.build_surface_store(s)
+    store.write(dataset)
+    tif = gc.gis_dir(s) / "geophys_mag_tmi.tif"
+    grid = grid_magnetics(
+        store.magnetics(),
+        gc.build_transform(s),
+        s.gis.crs.utm_epsg,
+        s.gis.surface.mag.grid_cell_m,
+        tif,
+    )
+    typer.echo(
+        f"geochem: {len(dataset.soil)} soil, {len(dataset.rockchip)} rock-chip samples, "
+        f"{len(dataset.mag)} magnetic readings; grid {grid.nx}x{grid.ny} @ {grid.cell:g} m -> {tif} "
+        f"({time.perf_counter() - started:.1f} s)"
+    )
+
+
+def gis(
+    config: ConfigOption = DEFAULT_CONFIG,
+    postgis: Annotated[
+        bool, typer.Option(help="Also load PostGIS (DSN from the environment).")
+    ] = False,
+) -> None:
+    """Publish the project GeoPackage (EPSG:32750), GeoJSON web exports and optionally PostGIS."""
+    s = Settings.from_yaml(config)
+    started = time.perf_counter()
+    report = gc.build_crs_report(s).execute()
+    result = gc.build_publish_gis(s).execute(report)
+    publisher = gc.build_publisher(s)
+    exported = publisher.export_web(gc.gis_dir(s) / "web")
+    typer.echo(
+        f"gis: {len(result.counts)} layers -> {publisher.path} ({time.perf_counter() - started:.1f} s)"
+    )
+    for name, n in result.counts.items():
+        typer.echo(f"  {name}: {n}")
+    typer.echo(f"  {len(exported)} GeoJSON files (EPSG:4326) in {gc.gis_dir(s) / 'web'}")
+    if result.rejected_holes:
+        typer.echo(f"  holes left out (integrity): {sorted(result.rejected_holes)}")
+    if postgis:
+        counts = gc.load_postgis(s)
+        typer.echo(f"  PostGIS: {sum(counts.values())} rows in {len(counts)} tables")
+
+
 def register(app: typer.Typer) -> None:
     """Attach the Phase 4a commands to the main application."""
-    app.command()(crs)
+    for command in (crs, geochem, gis):
+        app.command()(command)
 
 
 def run_chain(config: Path) -> None:
     """The Phase 4a steps of ``pgm all`` (after compositing)."""
     crs(config)
+    geochem(config)
+    gis(config)

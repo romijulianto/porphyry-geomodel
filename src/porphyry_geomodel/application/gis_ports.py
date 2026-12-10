@@ -1,11 +1,15 @@
 """Ports of the GIS, database, standards, targeting and field use cases (``typing.Protocol``)."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 from numpy.typing import NDArray
+
+from porphyry_geomodel.application.gis_model import LayerData
+from porphyry_geomodel.domain.composite import Composite
 
 Array = NDArray[np.float64]
 
@@ -59,4 +63,64 @@ class ReportFileSink(Protocol):
 
     def write(self, name: str, text: str) -> Path:
         """Write ``text`` as ``name`` and return the path."""
+        ...
+
+
+@dataclass(frozen=True)
+class GeochemSample:
+    """A surface sample (soil or rock chip) in mine-grid coordinates; concentrations by column."""
+
+    sample_id: str
+    sample_type: str
+    collected_on: str
+    x: float
+    y: float
+    z_rl: float
+    values: dict[str, float]
+    lith_code: str = ""
+    alteration: str = ""
+    weathering: str = ""
+
+
+@dataclass(frozen=True)
+class MagReading:
+    """One ground magnetic reading (residual total field, nT) in mine-grid coordinates."""
+
+    line_id: str
+    station_id: str
+    x: float
+    y: float
+    z_rl: float
+    tmi_nt: float
+
+
+class SurfaceSurveySource(Protocol):
+    """Loads the synthetic surface surveys."""
+
+    def soil(self) -> list[GeochemSample]:
+        """Soil samples."""
+        ...
+
+    def rockchip(self) -> list[GeochemSample]:
+        """Rock-chip samples."""
+        ...
+
+    def magnetics(self) -> list[MagReading]:
+        """Ground magnetic readings."""
+        ...
+
+
+class CompositeSource(Protocol):
+    """Loads the located composites written by the compositing step."""
+
+    def load(self) -> Sequence[Composite]:
+        """All composites (located and capped)."""
+        ...
+
+
+class LayerPublisher(Protocol):
+    """Writes layers to a project store (GeoPackage, PostGIS...)."""
+
+    def publish(self, layers: Sequence[LayerData]) -> None:
+        """Create or replace each layer by name, with its metadata."""
         ...

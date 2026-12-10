@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from porphyry_geomodel.infrastructure.synthetic.surface_config import SurfaceSurveyConfig
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -25,7 +27,18 @@ class CrsSettings(_Model):
     roundtrip_tolerance_m: float = 0.001
 
 
+class GeoDbSettings(_Model):
+    """Project GeoPackage and the optional PostGIS target."""
+
+    gpkg_name: str = "porphyry_geomodel.gpkg"
+    trace_step_m: float = 10.0
+    created: str | None = None  # ISO date for layer metadata; today when omitted
+    postgis_dsn_env: str = "PGM_POSTGIS_DSN"  # the DSN is read from this environment variable
+
+
 class GisSettings(_Model):
     """Phase 4a settings; every field has a documented default."""
 
     crs: CrsSettings = Field(default_factory=CrsSettings)
+    surface: SurfaceSurveyConfig = Field(default_factory=SurfaceSurveyConfig)
+    geodb: GeoDbSettings = Field(default_factory=GeoDbSettings)

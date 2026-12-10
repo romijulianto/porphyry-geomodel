@@ -70,3 +70,41 @@ class CsvCompositeStore:
                 w = csv.writer(fh, lineterminator="\n")
                 w.writerow(["hole_id", "reason"])
                 w.writerows(sorted(result.rejected.items()))
+
+
+class CsvCompositeSource:
+    """Reads ``composites.csv`` back into composites (``CompositeSource`` port)."""
+
+    def __init__(self, directory: Path) -> None:
+        self._dir = directory
+
+    def load(self) -> list[Composite]:
+        """All composites; empty cells become ``None``."""
+        path = self._dir / "composites.csv"
+        if not path.exists():
+            return []
+
+        def num(text: str) -> float | None:
+            return float(text) if text.strip() else None
+
+        out: list[Composite] = []
+        with path.open(newline="", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                out.append(
+                    Composite(
+                        hole_id=r["hole_id"],
+                        from_m=float(r["from_m"]),
+                        to_m=float(r["to_m"]),
+                        domain=r["domain"],
+                        cu_pct=num(r["cu_pct"]),
+                        au_ppm=num(r["au_ppm"]),
+                        cu_length=float(r["cu_length_m"] or 0.0),
+                        au_length=float(r["au_length_m"] or 0.0),
+                        cu_capped_pct=num(r["cu_capped_pct"]),
+                        au_capped_ppm=num(r["au_capped_ppm"]),
+                        x=float(r["x"]),
+                        y=float(r["y"]),
+                        z=float(r["z"]),
+                    )
+                )
+        return out

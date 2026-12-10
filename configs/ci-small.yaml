@@ -30,3 +30,8 @@ paths:
   truth_dir: data/processed/ci-small/truth
   processed_dir: data/processed/ci-small
   outputs_dir: outputs/ci-small
+gis:
+  surface:
+    soil: {spacing: 100.0, half_width: 500.0}
+    rock: {n_samples: 40, half_width: 500.0}
+    mag: {line_spacing: 100.0, station_spacing: 20.0, half_width: 500.0, grid_cell_m: 50.0}

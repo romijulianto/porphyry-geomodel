@@ -1,0 +1,232 @@
+"""Builds the project layers (naming standard ``<theme>_<subject>_<geom>``) from domain objects."""
+
+from collections.abc import Sequence
+
+import numpy as np
+
+from porphyry_geomodel.application.crs_report import CrsReport
+from porphyry_geomodel.application.gis_model import (
+    LayerData,
+    wkt_linestring_z,
+    wkt_point,
+)
+from porphyry_geomodel.application.gis_ports import GeochemSample, MagReading
+from porphyry_geomodel.domain.composite import Composite
+from porphyry_geomodel.domain.crs import MineGridTransform
+from porphyry_geomodel.domain.desurvey import DesurveyedTrace
+from porphyry_geomodel.domain.drillhole import Drillhole, ValueFlag
+
+ELEMENTS = ("cu_ppm", "au_ppb", "mo_ppm", "as_ppm", "pb_ppm", "zn_ppm")
+
+
+def _iso(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
+def drillhole_layers(
+    holes: Sequence[Drillhole],
+    traces: dict[str, DesurveyedTrace],
+    composites: Sequence[Composite],
+    transform: MineGridTransform,
+    utm_epsg: int,
+    trace_step_m: float = 10.0,
+) -> list[LayerData]:
+    """Collars, 3D traces, composites and the downhole tables of the validated holes."""
+    holes = sorted(holes, key=lambda h: h.collar.hole_id)
+    cx = np.array([h.collar.x for h in holes])
+    cy = np.array([h.collar.y for h in holes])
+    ce, cn = transform.to_utm(cx, cy)
+    collar = LayerData(
+        name="dh_collar_pt",
+        geometry_type="Point",
+        epsg=utm_epsg,
+        title="Drillhole collars",
+        columns={
+            "hole_id": [h.collar.hole_id for h in holes],
+            "hole_type": [h.collar.hole_type for h in holes],
+            "x_mine": [round(h.collar.x, 2) for h in holes],
+            "y_mine": [round(h.collar.y, 2) for h in holes],
+            "rl_m": [round(h.collar.z, 2) for h in holes],
+            "elevation_m": [round(float(transform.rl_to_elevation(h.collar.z)), 2) for h in holes],
+            "max_depth_m": [h.collar.max_depth for h in holes],
+            "drilled_on": [_iso(h.collar.drilled_on) for h in holes],
+        },
+        geometries=[wkt_point(float(e), float(n)) for e, n in zip(ce, cn, strict=True)],
+    )
+    lines: list[str] = []
+    for h in holes:
+        trace = traces[h.collar.hole_id]
+        depths = np.unique(
+            np.r_[np.arange(0.0, h.collar.max_depth, trace_step_m), h.collar.max_depth]
+        )
+        pos = trace.positions_at(depths)
+        e, n = transform.to_utm(pos[:, 0], pos[:, 1])
+        elev = transform.rl_to_elevation(pos[:, 2])
+        lines.append(
+            wkt_linestring_z(list(zip(e.tolist(), n.tolist(), elev.tolist(), strict=True)))
+        )
+    trace_layer = LayerData(
+        name="dh_trace_ln3d",
+        geometry_type="LineString Z",
+        epsg=utm_epsg,
+        title="Desurveyed drillhole traces (minimum curvature, Z = elevation)",
+        columns={
+            "hole_id": [h.collar.hole_id for h in holes],
+            "max_depth_m": [h.collar.max_depth for h in holes],
+            "n_assays": [len(h.assays) for h in holes],
+        },
+        geometries=lines,
+    )
+    located = [c for c in composites if np.isfinite(c.x) and np.isfinite(c.y) and np.isfinite(c.z)]
+    pe, pn = transform.to_utm(np.array([c.x for c in located]), np.array([c.y for c in located]))
+    pz = transform.rl_to_elevation(np.array([c.z for c in located]))
+    composite_layer = LayerData(
+        name="dh_composite_pt3d",
+        geometry_type="Point Z",
+        epsg=utm_epsg,
+        title="Composites at interval midpoints (Z = elevation)",
+        columns={
+            "hole_id": [c.hole_id for c in located],
+            "from_m": [c.from_m for c in located],
+            "to_m": [c.to_m for c in located],
+            "domain": [c.domain for c in located],
+            "cu_pct": [c.cu_pct for c in located],
+            "au_ppm": [c.au_ppm for c in located],
+            "cu_capped_pct": [c.cu_capped_pct for c in located],
+            "au_capped_ppm": [c.au_capped_ppm for c in located],
+        },
+        geometries=[
+            wkt_point(float(a), float(b), float(c)) for a, b, c in zip(pe, pn, pz, strict=True)
+        ],
+    )
+    assays = [a for h in holes for a in h.assays]
+    liths = [x for h in holes for x in h.lithologies]
+    surveys = [s for h in holes for s in h.surveys]
+
+    def value(v: float | None, flag: ValueFlag) -> float | None:
+        return v if flag in (ValueFlag.OK, ValueFlag.BELOW_DETECTION) else None
+
+    assay_table = LayerData(
+        name="dh_assay_tbl",
+        geometry_type="",
+        epsg=None,
+        title="Assay intervals (validated holes; below-detection values keep the DL)",
+        columns={
+            "sample_id": [a.sample_id for a in assays],
+            "hole_id": [a.hole_id for a in assays],
+            "from_m": [a.from_m for a in assays],
+            "to_m": [a.to_m for a in assays],
+            "cu_pct": [value(a.cu_pct, a.cu_flag) for a in assays],
+            "au_ppm": [value(a.au_ppm, a.au_flag) for a in assays],
+            "cu_flag": [a.cu_flag.value for a in assays],
+            "au_flag": [a.au_flag.value for a in assays],
+            "batch_id": [a.batch_id for a in assays],
+        },
+    )
+    lith_table = LayerData(
+        name="dh_lithology_tbl",
+        geometry_type="",
+        epsg=None,
+        title="Lithology and weathering log",
+        columns={
+            "hole_id": [x.hole_id for x in liths],
+            "from_m": [x.from_m for x in liths],
+            "to_m": [x.to_m for x in liths],
+            "lith_code": [x.lith_code for x in liths],
+            "weathering": [x.weathering for x in liths],
+        },
+    )
+    survey_table = LayerData(
+        name="dh_survey_tbl",
+        geometry_type="",
+        epsg=None,
+        title="Downhole survey stations",
+        columns={
+            "hole_id": [s.hole_id for s in surveys],
+            "depth_m": [s.depth for s in surveys],
+            "azimuth_deg": [s.azimuth for s in surveys],
+            "dip_deg": [s.dip for s in surveys],
+        },
+    )
+    return [collar, trace_layer, composite_layer, assay_table, lith_table, survey_table]
+
+
+def surface_layers(
+    soil: Sequence[GeochemSample],
+    rock: Sequence[GeochemSample],
+    mag: Sequence[MagReading],
+    transform: MineGridTransform,
+    utm_epsg: int,
+) -> list[LayerData]:
+    """Soil, rock-chip and ground magnetic point layers."""
+
+    def geochem(
+        name: str, title: str, items: Sequence[GeochemSample], *, rock_fields: bool
+    ) -> LayerData:
+        e, n = transform.to_utm(np.array([s.x for s in items]), np.array([s.y for s in items]))
+        columns: dict[str, list[object]] = {
+            "sample_id": [s.sample_id for s in items],
+            "sample_type": [s.sample_type for s in items],
+            "collected_on": [s.collected_on for s in items],
+            "x_mine": [round(s.x, 2) for s in items],
+            "y_mine": [round(s.y, 2) for s in items],
+            "elevation_m": [round(float(transform.rl_to_elevation(s.z_rl)), 2) for s in items],
+        }
+        if rock_fields:
+            columns["lith_code"] = [s.lith_code for s in items]
+            columns["alteration"] = [s.alteration for s in items]
+            columns["weathering"] = [s.weathering for s in items]
+        for element in ELEMENTS:
+            columns[element] = [round(s.values[element], 3) for s in items]
+        return LayerData(
+            name=name,
+            geometry_type="Point",
+            epsg=utm_epsg,
+            title=title,
+            columns=columns,
+            geometries=[wkt_point(float(a), float(b)) for a, b in zip(e, n, strict=True)],
+        )
+
+    me, mn = transform.to_utm(np.array([m.x for m in mag]), np.array([m.y for m in mag]))
+    mag_layer = LayerData(
+        name="geophys_mag_pt",
+        geometry_type="Point",
+        epsg=utm_epsg,
+        title="Ground magnetic survey readings (residual TMI, reduced to the pole)",
+        columns={
+            "line_id": [m.line_id for m in mag],
+            "station_id": [m.station_id for m in mag],
+            "x_mine": [round(m.x, 2) for m in mag],
+            "y_mine": [round(m.y, 2) for m in mag],
+            "tmi_nt": [round(m.tmi_nt, 2) for m in mag],
+        },
+        geometries=[wkt_point(float(a), float(b)) for a, b in zip(me, mn, strict=True)],
+    )
+    return [
+        geochem("geochem_soil_pt", "Soil geochemistry (ppm; Au in ppb)", soil, rock_fields=False),
+        geochem(
+            "geochem_rockchip_pt", "Rock-chip geochemistry (ppm; Au in ppb)", rock, rock_fields=True
+        ),
+        mag_layer,
+    ]
+
+
+def legacy_collar_layer(report: CrsReport, utm_epsg: int) -> LayerData:
+    """Legacy-datum collars transformed to UTM with the named operation (for the audit trail)."""
+    cs = report.legacy_collars
+    op = report.operation
+    return LayerData(
+        name="dh_legacycollar_pt",
+        geometry_type="Point",
+        epsg=utm_epsg,
+        title=f"Legacy collars transformed with {op.name} ({op.authority_code})",
+        columns={
+            "hole_id": [c.hole_id for c in cs],
+            "easting_legacy": [round(c.legacy_easting, 2) for c in cs],
+            "northing_legacy": [round(c.legacy_northing, 2) for c in cs],
+            "datum_shift_m": [round(c.datum_shift_m, 2) for c in cs],
+            "operation": [op.name for _ in cs],
+            "operation_accuracy_m": [op.accuracy_m for _ in cs],
+        },
+        geometries=[wkt_point(c.utm_easting, c.utm_northing) for c in cs],
+    )

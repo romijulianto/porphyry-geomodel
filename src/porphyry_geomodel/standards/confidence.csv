@@ -1,0 +1,4 @@
+code,description
+HIGH,Observed directly
+MED,Inferred from nearby observations
+LOW,Uncertain
