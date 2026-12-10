@@ -1,0 +1,173 @@
+"""Drillhole entities and the Drillhole aggregate that guards interval integrity.
+
+Conventions: azimuth in degrees clockwise from grid north; dip in degrees from horizontal,
+negative downwards (a vertical hole going down has dip -90); depths are metres along the hole.
+"""
+
+import itertools
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+
+_TOL = 1e-6
+
+
+class DrillholeIntegrityError(ValueError):
+    """Raised when records of one hole violate interval or reference integrity."""
+
+
+class ValueFlag(StrEnum):
+    """How an assay value was reported by the laboratory."""
+
+    OK = "ok"
+    BELOW_DETECTION = "below_detection"
+    SENTINEL = "sentinel"
+    MISSING = "missing"
+
+
+@dataclass(frozen=True)
+class Collar:
+    """Hole collar in the local mine grid (RL = elevation + 1000 m)."""
+
+    hole_id: str
+    x: float
+    y: float
+    z: float
+    max_depth: float
+    hole_type: str = "DD"
+    drilled_on: date | None = None
+
+
+@dataclass(frozen=True)
+class SurveyStation:
+    """One downhole survey reading."""
+
+    hole_id: str
+    depth: float
+    azimuth: float
+    dip: float
+
+
+@dataclass(frozen=True)
+class Interval:
+    """A depth interval of a hole. Raw records may be invalid; the aggregate checks them."""
+
+    hole_id: str
+    from_m: float
+    to_m: float
+
+    @property
+    def length(self) -> float:
+        """Interval length in metres."""
+        return self.to_m - self.from_m
+
+    @property
+    def midpoint(self) -> float:
+        """Depth of the interval midpoint."""
+        return 0.5 * (self.from_m + self.to_m)
+
+    @property
+    def is_valid(self) -> bool:
+        """True when ``from_m < to_m``."""
+        return self.from_m < self.to_m
+
+
+@dataclass(frozen=True)
+class Assay(Interval):
+    """Laboratory result for a drill sample. Cu in percent, Au in g/t (ppm)."""
+
+    sample_id: str
+    cu_pct: float | None
+    au_ppm: float | None
+    batch_id: str
+    cu_flag: ValueFlag = ValueFlag.OK
+    au_flag: ValueFlag = ValueFlag.OK
+
+
+@dataclass(frozen=True)
+class LithologyInterval(Interval):
+    """Logged rock unit and weathering zone over an interval."""
+
+    lith_code: str
+    weathering: str
+
+    @property
+    def domain_code(self) -> str:
+        """Estimation domain: rock unit plus weathering zone, e.g. ``POR-SUP``."""
+        return f"{self.lith_code}-{self.weathering}"
+
+
+def check_intervals(
+    intervals: list[Interval] | tuple[Interval, ...], max_depth: float, table: str
+) -> None:
+    """Raise ``DrillholeIntegrityError`` when intervals are invalid, outside the hole or overlap.
+
+    Gaps are allowed (they are a data-quality warning, not an integrity violation).
+    """
+    previous_to = float("-inf")
+    for iv in sorted(intervals, key=lambda i: (i.from_m, i.to_m)):
+        if not iv.is_valid:
+            raise DrillholeIntegrityError(
+                f"{table}: from_m {iv.from_m} is not below to_m {iv.to_m} in {iv.hole_id}"
+            )
+        if iv.from_m < -_TOL or iv.to_m > max_depth + _TOL:
+            raise DrillholeIntegrityError(
+                f"{table}: interval {iv.from_m}-{iv.to_m} is beyond hole depth {max_depth}"
+                f" in {iv.hole_id}"
+            )
+        if iv.from_m < previous_to - _TOL:
+            raise DrillholeIntegrityError(
+                f"{table}: interval {iv.from_m}-{iv.to_m} overlaps the previous one in {iv.hole_id}"
+            )
+        previous_to = iv.to_m
+
+
+@dataclass(frozen=True)
+class Drillhole:
+    """Aggregate root: a collar with its survey, assays and lithology log.
+
+    Construction fails with ``DrillholeIntegrityError`` if the hole cannot be trusted; use
+    ``Drillhole.create`` to sort the records first.
+    """
+
+    collar: Collar
+    surveys: tuple[SurveyStation, ...]
+    assays: tuple[Assay, ...]
+    lithologies: tuple[LithologyInterval, ...]
+
+    def __post_init__(self) -> None:
+        """Verify reference and interval integrity."""
+        hole_id = self.collar.hole_id
+        if not self.surveys:
+            raise DrillholeIntegrityError(f"{hole_id}: at least one survey station is required")
+        records: tuple[SurveyStation | Assay | LithologyInterval, ...] = (
+            *self.surveys,
+            *self.assays,
+            *self.lithologies,
+        )
+        for record in records:
+            if record.hole_id != hole_id:
+                raise DrillholeIntegrityError(
+                    f"{hole_id}: record with hole_id {record.hole_id} does not belong to this hole"
+                )
+        depths = [s.depth for s in self.surveys]
+        if any(b <= a for a, b in itertools.pairwise(depths)):
+            raise DrillholeIntegrityError(f"{hole_id}: survey depths must be strictly increasing")
+        check_intervals(self.assays, self.collar.max_depth, "assay")
+        check_intervals(self.lithologies, self.collar.max_depth, "lithology")
+
+    @classmethod
+    def create(
+        cls,
+        collar: Collar,
+        surveys: list[SurveyStation] | tuple[SurveyStation, ...],
+        assays: list[Assay] | tuple[Assay, ...],
+        lithologies: list[LithologyInterval] | tuple[LithologyInterval, ...],
+    ) -> "Drillhole":
+        """Sort the records by depth and build the aggregate."""
+        return cls(
+            collar=collar,
+            surveys=tuple(sorted(surveys, key=lambda s: s.depth)),
+            assays=tuple(sorted(assays, key=lambda a: (a.from_m, a.to_m))),
+            lithologies=tuple(sorted(lithologies, key=lambda x: (x.from_m, x.to_m))),
+        )
