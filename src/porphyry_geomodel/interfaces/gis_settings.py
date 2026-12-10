@@ -36,9 +36,34 @@ class GeoDbSettings(_Model):
     postgis_dsn_env: str = "PGM_POSTGIS_URL"  # the DSN is read from this environment variable
 
 
+class TargetingSettings(_Model):
+    """Fuzzy prospectivity parameters (expert weights, set before looking at the validation)."""
+
+    weights: dict[str, float] = {
+        "geochem": 0.35,
+        "magnetic": 0.25,
+        "contact": 0.30,
+        "structure": 0.10,
+    }
+    gamma: float = 0.8
+    geochem_z_low: float = 0.5
+    geochem_z_high: float = 3.0
+    mag_low_nt: float = 20.0
+    mag_high_nt: float = 250.0
+    contact_zero_m: float = 300.0
+    structure_zero_m: float = 400.0
+    threshold: float = 0.5
+    min_area_ha: float = 1.0
+    max_targets: int = 5
+    truth_cu_threshold_pct: float = 0.30  # true footprint: mean Cu above this ...
+    truth_window_m: float = 100.0  # ... in the top 100 m below the stock apex
+    min_auc: float = 0.80
+
+
 class GisSettings(_Model):
     """Phase 4a settings; every field has a documented default."""
 
     crs: CrsSettings = Field(default_factory=CrsSettings)
     surface: SurfaceSurveyConfig = Field(default_factory=SurfaceSurveyConfig)
     geodb: GeoDbSettings = Field(default_factory=GeoDbSettings)
+    targeting: TargetingSettings = Field(default_factory=TargetingSettings)

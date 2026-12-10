@@ -80,6 +80,24 @@ def gis(
         typer.echo(f"  PostGIS: {sum(counts.values())} rows in {len(counts)} tables")
 
 
+def target(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Fuzzy prospectivity, ranked drill targets and ROC validation against the true footprint."""
+    s = Settings.from_yaml(config)
+    result = gc.build_targeting(s).execute()
+    typer.echo(
+        f"target: {len(result.targets)} targets; ROC AUC {result.auc:.3f} "
+        f"({result.n_footprint_cells} footprint cells of {result.n_evaluated_cells})"
+    )
+    for t in result.targets:
+        typer.echo(
+            f"  T{t.rank:02d} E {t.easting:.0f} N {t.northing:.0f}  {t.region.area_ha:.1f} ha  "
+            f"score {t.region.mean_score:.2f}"
+        )
+    if result.auc < s.gis.targeting.min_auc:
+        typer.echo(f"target: AUC below the required {s.gis.targeting.min_auc:g}")
+        raise typer.Exit(code=1)
+
+
 standards_app = typer.Typer(help="Data standards as code (naming, code lists, CRS, metadata).")
 
 
@@ -110,7 +128,7 @@ def standards_check(
 
 def register(app: typer.Typer) -> None:
     """Attach the Phase 4a commands to the main application."""
-    for command in (crs, geochem, gis):
+    for command in (crs, geochem, gis, target):
         app.command()(command)
     app.add_typer(standards_app, name="standards")
 
@@ -120,4 +138,5 @@ def run_chain(config: Path) -> None:
     crs(config)
     geochem(config)
     gis(config)
+    target(config)
     standards_check(None, config)

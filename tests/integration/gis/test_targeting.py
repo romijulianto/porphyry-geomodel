@@ -1,0 +1,77 @@
+"""AC19: prospectivity raster, ranked targets and a ROC AUC of at least 0.80 against the truth."""
+
+import csv
+from pathlib import Path
+
+import numpy as np
+import pyogrio
+import rasterio
+
+from porphyry_geomodel.infrastructure.targeting_io import TruthFootprint
+from porphyry_geomodel.interfaces import gis_container as gc
+from tests.integration.gis.conftest import GisWorkspace
+
+
+def test_prospectivity_validates_against_the_true_footprint(gis_workspace: GisWorkspace) -> None:
+    s = gis_workspace.settings
+    result = gc.build_targeting(s).execute()
+    assert result.auc >= s.gis.targeting.min_auc
+    assert result.n_footprint_cells > 10
+    assert result.targets
+    assert result.targets[0].rank == 1
+    assert result.targets[0].region.integrated_score >= result.targets[-1].region.integrated_score
+
+
+def test_products_are_written_with_declared_epsg(gis_workspace: GisWorkspace) -> None:
+    s = gis_workspace.settings
+    gc.build_targeting(s).execute()
+    tif = gc.gis_dir(s) / "target_prospectivity.tif"
+    with rasterio.open(tif) as src:
+        data = src.read(1, masked=True)
+        assert src.crs.to_epsg() == 32750
+    assert float(data.min()) >= 0.0
+    assert float(data.max()) <= 1.0
+    layer = pyogrio.read_dataframe(gis_workspace.gpkg, layer="target_drill_pl")
+    assert layer.crs.to_epsg() == 32750
+    assert layer["rank"].tolist() == sorted(layer["rank"].tolist())
+    assert layer["rationale"].str.len().min() > 20
+    with (s.paths.outputs_dir / "targets" / "targets.csv").open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert rows[0]["target_id"] == "T01"
+    report = (s.paths.outputs_dir / "targets" / "targeting_report.md").read_text(encoding="utf-8")
+    assert "ROC AUC" in report
+    assert "SYNTHETIC" in report
+
+
+def test_the_target_polygon_covers_the_true_footprint_centre(gis_workspace: GisWorkspace) -> None:
+    s = gis_workspace.settings
+    result = gc.build_targeting(s).execute()
+    truth = TruthFootprint(
+        s.paths.truth_dir / "true_field.npz",
+        gc.build_transform(s),
+        s.synth.stock.apex_rl,
+        s.gis.targeting.truth_window_m,
+        s.gis.targeting.truth_cu_threshold_pct,
+    )
+    footprint, covered = truth.footprint(result.grid)
+    rows, cols = np.nonzero(footprint & covered)
+    in_target = result.target_labels[rows, cols] > 0
+    assert in_target.mean() > 0.5  # most of the true footprint lies inside a ranked target
+
+
+def test_prospectivity_does_not_depend_on_the_truth(
+    gis_workspace: GisWorkspace, tmp_path: Path
+) -> None:
+    """Truth only validates: a different truth file changes the AUC, never the prospectivity."""
+    s = gis_workspace.settings
+    a = gc.build_targeting(s).execute()
+    other = tmp_path / "truth"
+    other.mkdir()
+    with np.load(s.paths.truth_dir / "true_field.npz") as t:
+        arrays = {k: t[k] for k in t.files}
+    arrays["cu_pct"] = np.flip(arrays["cu_pct"], axis=0).copy()
+    np.savez_compressed(other / "true_field.npz", **arrays)
+    s2 = s.model_copy(update={"paths": s.paths.model_copy(update={"truth_dir": other})})
+    b = gc.build_targeting(s2).execute()
+    assert np.array_equal(a.prospectivity, b.prospectivity, equal_nan=True)
+    assert a.auc != b.auc

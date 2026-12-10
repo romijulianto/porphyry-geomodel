@@ -6,6 +6,7 @@ from pathlib import Path
 from porphyry_geomodel.application.check_standards import CheckStandards
 from porphyry_geomodel.application.crs_report import ReportCrsChain
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
+from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
@@ -16,6 +17,12 @@ from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.infrastructure.surface_store import SurfaceCsvStore
 from porphyry_geomodel.infrastructure.synthetic.surface import SurfaceSurveyGenerator
+from porphyry_geomodel.infrastructure.targeting_io import (
+    ProjectEvidenceSource,
+    ScipyGridder,
+    TargetOutputWriter,
+    TruthFootprint,
+)
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -122,3 +129,43 @@ def load_postgis(settings: Settings) -> dict[str, int]:
 def build_standards_check() -> CheckStandards:
     """Standards check use case with the packaged code lists."""
     return CheckStandards(PyogrioInspector(), CodeListRepository().load())
+
+
+def build_targeting(settings: Settings) -> RunTargeting:
+    """Targeting use case: evidence from the project files, truth only for validation."""
+    t, root = settings.gis.targeting, settings.paths
+    transform = build_transform(settings)
+    return RunTargeting(
+        ProjectEvidenceSource(
+            gis_dir(settings) / "geophys_mag_tmi.tif",
+            build_surface_store(settings),
+            CsvDrillholeRepository(root.raw_dir),
+            transform,
+            settings.synth.dyke,
+            settings.gis.crs.utm_epsg,
+        ),
+        ScipyGridder(),
+        TruthFootprint(
+            root.truth_dir / "true_field.npz",
+            transform,
+            settings.synth.stock.apex_rl,
+            t.truth_window_m,
+            t.truth_cu_threshold_pct,
+        ),
+        TargetOutputWriter(
+            gis_dir(settings), root.outputs_dir / "targets", build_publisher(settings)
+        ),
+        TargetingParams(
+            weights=dict(t.weights),
+            gamma=t.gamma,
+            geochem_z_low=t.geochem_z_low,
+            geochem_z_high=t.geochem_z_high,
+            mag_low_nt=t.mag_low_nt,
+            mag_high_nt=t.mag_high_nt,
+            contact_zero_m=t.contact_zero_m,
+            structure_zero_m=t.structure_zero_m,
+            threshold=t.threshold,
+            min_area_ha=t.min_area_ha,
+            max_targets=t.max_targets,
+        ),
+    )

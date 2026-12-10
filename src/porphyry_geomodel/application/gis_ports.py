@@ -3,13 +3,16 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 
 from porphyry_geomodel.application.gis_model import LayerData
 from porphyry_geomodel.domain.composite import Composite
+
+if TYPE_CHECKING:
+    from porphyry_geomodel.application.run_targeting import TargetingResult
 
 Array = NDArray[np.float64]
 
@@ -150,4 +153,81 @@ class GeoPackageInspector(Protocol):
 
     def distinct_values(self, path: Path, layer: str, field: str) -> set[str]:
         """Distinct non-empty text values of one field."""
+        ...
+
+
+@dataclass(frozen=True)
+class GridSpec:
+    """A north-up raster grid in a projected CRS (row 0 is the northern row)."""
+
+    west: float
+    north: float
+    cell: float
+    nx: int
+    ny: int
+    epsg: int
+
+    def centres(self) -> tuple[Array, Array]:
+        """Cell-centre ``(easting, northing)`` arrays of shape ``(ny, nx)``."""
+        xs = self.west + (np.arange(self.nx) + 0.5) * self.cell
+        ys = self.north - (np.arange(self.ny) + 0.5) * self.cell
+        gx, gy = np.meshgrid(xs, ys)
+        return gx, gy
+
+
+@dataclass(frozen=True)
+class GeochemPoints:
+    """Surface samples of one medium in UTM with their element concentrations."""
+
+    medium: str
+    easting: Array
+    northing: Array
+    values: dict[str, Array]
+
+
+@dataclass(frozen=True)
+class EvidenceInputs:
+    """Everything the targeting model reads, in the project UTM CRS.
+
+    ``intrusive_*`` are plan positions of drill intercepts logged as intrusion (interpreted from
+    drilling only); ``structure`` is a mapped structural trend (point and UTM azimuth).
+    """
+
+    grid: GridSpec
+    tmi_nt: Array
+    geochem: tuple[GeochemPoints, ...]
+    intrusive_easting: Array
+    intrusive_northing: Array
+    structure: tuple[float, float, float]
+
+
+class EvidenceSource(Protocol):
+    """Supplies the evidence data (grids, samples, drill intercepts)."""
+
+    def load(self) -> EvidenceInputs:
+        """Read and georeference everything in UTM."""
+        ...
+
+
+class PointGridder(Protocol):
+    """Interpolates scattered values to a grid (NaN outside the data hull)."""
+
+    def grid(self, spec: GridSpec, easting: Array, northing: Array, values: Array) -> Array:
+        """Return an array of shape ``(ny, nx)``."""
+        ...
+
+
+class TruthFootprintSource(Protocol):
+    """The true mineralised footprint on the grid, used only to validate the model."""
+
+    def footprint(self, spec: GridSpec) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+        """Return ``(is_footprint, is_covered)``; cells outside the truth extent are not covered."""
+        ...
+
+
+class TargetWriter(Protocol):
+    """Persists the targeting products (rasters, target polygons, table, report)."""
+
+    def write(self, result: "TargetingResult") -> None:
+        """Write GeoTIFFs, the ``target_drill_pl`` layer, the table and the report."""
         ...

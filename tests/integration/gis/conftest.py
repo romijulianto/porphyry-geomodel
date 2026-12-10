@@ -7,6 +7,7 @@ import pytest
 
 from porphyry_geomodel.application.crs_report import CrsReport
 from porphyry_geomodel.application.publish_gis import PublishResult
+from porphyry_geomodel.infrastructure.mag_grid import grid_magnetics
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
 from porphyry_geomodel.interfaces import container
@@ -36,7 +37,15 @@ def gis_workspace(tmp_path_factory: pytest.TempPathFactory) -> GisWorkspace:
     dataset = SyntheticPorphyryGenerator(s.synth).generate(defects=True, truth=True)
     write_dataset(dataset, s.paths.raw_dir, s.paths.truth_dir)
     container.build_compositor(s).execute()
-    gc.build_surface_store(s).write(gc.build_surface_generator(s).generate())
+    store = gc.build_surface_store(s)
+    store.write(gc.build_surface_generator(s).generate())
+    grid_magnetics(
+        store.magnetics(),
+        gc.build_transform(s),
+        s.gis.crs.utm_epsg,
+        s.gis.surface.mag.grid_cell_m,
+        gc.gis_dir(s) / "geophys_mag_tmi.tif",
+    )
     crs = gc.build_crs_report(s).execute()
     result = gc.build_publish_gis(s).execute(crs)
     return GisWorkspace(s, crs, result)
