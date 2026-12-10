@@ -9,13 +9,13 @@ from porphyry_geomodel.application.estimation_models import FittedVariogram
 from porphyry_geomodel.domain.variography import model_gamma_along
 from porphyry_geomodel.infrastructure.estimation.charts import (
     BLUE,
-    ELEMENT_LABEL,
     GREY,
     ORANGE,
     VERMILION,
     _footer,
     _save,
     plt,
+    standardised_label,
 )
 
 Array = NDArray[np.float64]
@@ -63,7 +63,7 @@ def plot_variograms(fit: FittedVariogram, path: Path) -> None:
         ax.set_xlabel("lag (m)")
         ax.set_ylim(0, max(1.4, float(np.nanmax(e.gamma)) * 1.05 if ok.any() else 1.4))
         ax.grid(alpha=0.25)
-    flat[0].set_ylabel(f"standardised variogram of {ELEMENT_LABEL.get(m.element, m.element)}")
+    flat[0].set_ylabel(standardised_label(m.element))
     flat[0].legend(fontsize=7, loc="lower right")
     k = len(fit.experimental)
     if fit.fans:

@@ -2,6 +2,7 @@
 
 import csv
 import textwrap
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,19 @@ UNITS = {"cu": "%", "au": "g/t"}
 
 def _size(size: tuple[float, float, float]) -> str:
     return "x".join(f"{v:g}" for v in size)
+
+
+def _legend_below(fig: plt.Figure, axes: Sequence[plt.Axes], ncol: int = 3) -> None:
+    """One legend under the panels, so it never covers a curve, a bar or a label."""
+    for ax in axes:
+        handles, labels = ax.get_legend_handles_labels()
+        if handles:
+            fig.legend(
+                handles, labels, loc="lower center", bbox_to_anchor=(0.5, 0.03), ncol=ncol,
+                fontsize=8, frameon=False,
+            )  # fmt: skip
+            break
+    fig.tight_layout(rect=(0.0, 0.11, 1.0, 1.0))  # the legend sits above the footer
 
 
 def _num(v: float, digits: int = 3) -> str:
@@ -146,7 +160,6 @@ class FileKnaWriter:
             ax.set_xlabel(label)
             ax.set_ylim(0, 1.05)
             ax.grid(alpha=0.25)
-        axes[0].legend(fontsize=7, loc="lower left")
         axes[0].set_ylabel("pooled mean over the test blocks")
         fig.suptitle(
             "Kriging neighbourhood analysis (dashed: chosen; the typical-position sweep is "
@@ -154,7 +167,7 @@ class FileKnaWriter:
             fontsize=10,
         )
         _footer(fig)
-        fig.tight_layout()
+        _legend_below(fig, list(axes))
         _save(fig, self._dir / "kna.png")
 
 
@@ -210,11 +223,10 @@ class FileContactWriter:
             ax.set_xlabel(f"along-hole distance to the contact (m): {a} < 0 < {b}")
             ax.set_ylabel(f"{element.capitalize()} mean ({UNITS.get(element, '')})")
             ax.set_title(element.capitalize(), fontsize=9)
-            ax.legend(fontsize=7)
             ax.grid(alpha=0.25)
         fig.suptitle(f"Contact {a} / {b}: {result.choice.kind} boundary", fontsize=10)
         _footer(fig)
-        fig.tight_layout()
+        _legend_below(fig, list(np.atleast_1d(axes)))
         _save(fig, self._dir / f"{self._stem}_profile.png")
         c = result.choice
         lines = [
