@@ -9,10 +9,12 @@
 
 > **Synthetic data, fictional location.** Every number, map and model here comes from a seeded
 > generator for a made-up porphyry copper-gold prospect ("Bukit Hijau"). Nothing is real, nothing
-> is a mineral resource statement. The prospect is placed on land in the interior of Borneo
-> (Central Kalimantan, UTM zone 50S) only so that the maps and the coordinate chain are plausible;
-> the location is fictional, and any overlap with real tenements, forest areas or communities is
-> coincidental.
+> is a mineral resource statement. The prospect is placed in the interior of Borneo (Central
+> Kalimantan) only because the site is in UTM zone 50S and on land, so that the maps and the
+> coordinate chain work. Geologically it is implausible for a porphyry: the point lies in the
+> Barito Basin, a sedimentary basin. The name and the location are fictional, and any
+> overlap with real tenements, forest areas or communities is coincidental
+> ([`docs/indonesian-data-sources.md`](docs/indonesian-data-sources.md)).
 
 ![3D geological model: topography, porphyry stock, dyke and drillholes coloured by copper grade](docs/figures/geology_model.png)
 
@@ -49,7 +51,7 @@ Because the truth is known, every step has a measurable result instead of an opi
 | Illustrative resource statement | 78 Mt at 0.25 % Cu and 0.25 g/t Au (200 kt Cu, 620 koz Au) inside an illustrative pit shell above an NSR cut-off of US$9/t, with tonnage from the measured core densities; rounded to two significant figures and two decimals. **Synthetic data, illustrative only: not JORC 2012 or KCMI 2017 compliant, no Competent Person** |
 | Targeting | Fuzzy prospectivity against the true footprint: ROC AUC 0.98, 0.97 without the drilling-derived contact layer, 0.98 on average over four blocked spatial cross-validation folds. A consistency check, not a blind test: the surface data and the truth come from the same synthetic geometry |
 | Interoperability | 9 export formats with self round-trip checks of the repository's own writers and readers (CSV, OMF, DXF, GOCAD TSurf, Surpac `.str` strings with the repository's own `.tri` table, block CSV with a JSON sidecar); no Surpac DTM is written; not tested in any mining package |
-| GIS and geodesy | Project GeoPackage with 32 layers checked, 0 data-standard violations; deliverables in SRGI2013 / UTM 50S (EPSG:9490) with heights above EGM2008; mine grid fitted to control points; CRS round trip below 0.0001 mm |
+| GIS and geodesy | Project GeoPackage with 32 layers checked, 0 data-standard violations; deliverables in SRGI2013 / UTM 50S (EPSG:9490) with heights above EGM2008; collars delivered on SRGI2013 with ellipsoidal heights and downhole readings in their instrument's north, converted on load; mine grid fitted to control points (scale 1.0001765 +/- 4.1 ppm); CRS round trip below 0.0001 mm (a consistency check, not an accuracy check); a hand-coded transverse Mercator agrees with PROJ to below 1 micrometre |
 
 The one honest weakness is stated up front: the implicit model over-extends the porphyry stock
 (precision 0.75), which biases the estimate in that domain about 19 % high. See
@@ -63,7 +65,7 @@ Generic requirements of a senior GIS engineer in mineral exploration, and where 
 |---|---|
 | Geoscience database design, PostGIS and SQL | [`sql/postgis/schema.sql`](sql/postgis/schema.sql) (constraints, foreign keys, exclusion constraint against overlapping intervals), `infrastructure/postgis.py`, live PostGIS job in [CI](.github/workflows/ci.yml); [`docs/data-dictionary.md`](docs/data-dictionary.md) |
 | QA/QC and data integrity | Validation rules and curation log (`application/validation/`, `domain/validation.py`, `domain/curation.py`), CRM, blank and duplicate review (`domain/qaqc.py`), training notebook 1 |
-| CRS, datums, transformations | `domain/crs.py`, `domain/helmert.py`, `domain/azimuth.py`, `infrastructure/crs_chain.py`: SRGI2013 / UTM 50S (EPSG:9490) as the project CRS, orthometric heights above EGM2008 with an explicit vertical datum on every 3D layer, a mine grid fitted to control points, the azimuth chain from instrument to mine grid, legacy datums with the chosen operation and its accuracy recorded, geodesic against planar areas ([`docs/geodesy.md`](docs/geodesy.md), [`docs/data-standards.md`](docs/data-standards.md)) |
+| CRS, datums, transformations | `domain/crs.py`, `domain/helmert.py`, `domain/azimuth.py`, `domain/transverse_mercator.py`, `domain/plate_motion.py`, `infrastructure/crs_chain.py`: SRGI2013 / UTM 50S (EPSG:9490) as the project CRS, plate motion since the 2012.0 datum epoch from a cited model, orthometric heights above EGM2008 with an explicit vertical datum on every 3D layer, a mine grid fitted to control points, the azimuth chain from instrument to mine grid, legacy datums with the chosen operation and its accuracy recorded, geodesic against planar areas ([`docs/geodesy.md`](docs/geodesy.md), [`docs/data-standards.md`](docs/data-standards.md)) |
 | Spatial analysis and exploration targeting | Fuzzy-logic overlay and ROC validation (`domain/fuzzy.py`, `domain/targeting.py`, [`docs/targeting.md`](docs/targeting.md)), geochemistry and magnetics gridding |
 | 3D modelling interoperability | Open exchange formats documented for import into Leapfrog, Micromine, Datamine and Surpac (not tested in licensed software): OMF, DXF, GOCAD TSurf, Surpac-style string files, drillhole and block CSV with self round-trip tests and a UC-5 import-back ([`docs/interoperability.md`](docs/interoperability.md)) |
 | Resource modelling support | Domaining, declustering, variography, ordinary kriging, swath plots, validation against the truth, classification and grade-tonnage ([`docs/methodology.md`](docs/methodology.md)) |

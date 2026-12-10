@@ -13,11 +13,11 @@ synthetic; the result shows the method, not a real target. Run `uv run pgm targe
      depletes it, because the index averages three elements: Au and Mo carry the cap.
    - *Magnetic response.* The **analytic signal** (nT/m) computed from the gridded residual
      total field (FFT gradients after an upward continuation of half a line spacing). At this
-     magnetic latitude (inclination about -26 deg, illustrative) the field of a body is a dipole
+     magnetic latitude (WMM-2025 inclination -18.999 deg, ADR-0020) the field of a body is a dipole
      with a trough on its south side, so the raw total-field maximum is displaced from the
      source and reduction to the pole is unstable; the analytic signal and the tilt derivative
      (`geophys_mag_tilt.tif`) depend little on the magnetisation direction. The synthetic
-     survey is forward-modelled for induced magnetisation at that inclination, so the
+     survey is forward-modelled for induced magnetisation in that field (42080 nT), so the
      analytic signal is computed from a realistic anomaly, not relabelled from a symmetric one
      (`domain/magnetics.py`). The old TMI ramp stays available (`gis.targeting.magnetic_evidence:
      tmi`).

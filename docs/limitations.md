@@ -103,9 +103,11 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   drilling. The AUC is therefore reported with every layer, without the drilling-derived contact
   layer, and under blocked spatial cross-validation (`outputs/targets/targeting_report.md`,
   `docs/targeting.md`).
-- **The magnetic inclination is illustrative** (TD-012, ADR-0012). The synthetic total field is
-  forward-modelled at that field direction, and the targeting uses its analytic signal because
-  reduction to the pole is unstable at low latitude (ADR-0013).
+- **The magnetic sources are illustrative** (ADR-0020). The synthetic total field is
+  forward-modelled in the WMM-2025 field of the site (inclination -18.999 deg, 42080 nT), but the
+  susceptibility contrasts of the core, the phyllic ring and the dyke are invented values, and
+  remanence is ignored. The targeting uses the analytic signal because reduction to the pole is
+  unstable at low latitude (ADR-0013).
 
 ## Interoperability
 
@@ -119,10 +121,16 @@ work is tracked in `tech-debt.md` (the TD numbers below).
 
 ## CRS and geodesy
 
-- **Static datum, epoch not applied (TD-012, ADR-0011).** The project CRS is SRGI2013 / UTM zone
-  50S (EPSG:9490). PROJ applies static operations: the plate motion since the 2012.0 reference
-  epoch (about 0.45 m, rate to verify against the national velocity model) is quantified in
+- **Static datum, epoch not applied (TD-012, ADR-0020).** The project CRS is SRGI2013 / UTM zone
+  50S (EPSG:9490), ITRF2008 at epoch 2012.0. PROJ applies static operations, and its WGS 84 route
+  passes through a null step: its 0.18 m shift is a routing artefact below the route's 1.2 m
+  stated accuracy. The physical difference, plate motion since 2012.0, is 0.469 m at the survey
+  epoch from the rigid Sunda plate of ITRF2008-PMM; it is quantified in
   `outputs/crs/geodesy_report.md`, not applied, and there is no adjustment to national control.
+- **Round trips are consistency checks.** Forward-then-inverse transformations agree to far
+  below a millimetre, which shows the code is consistent, not that positions are accurate. One
+  independent check exists: a hand-coded transverse Mercator agrees with PROJ to below a
+  micrometre, which checks the projection call, not the datum. No published control was used.
 - **EGM2008 stands in for InaGeoid2020.** Heights are orthometric above EGM2008 through a committed
   grid crop; the national geoid is not distributed through PROJ, and the difference between the
   two is not quantified.
@@ -130,12 +138,21 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   operation accuracies come from the PROJ database, not from a survey. The Gunung Segara operation
   is used outside its EPSG area of use, and says so.
 - **Mine grid and azimuths.** The mine-grid transformation is a Helmert fit to synthetic control
-  points (ADR-0012); its residuals describe those points, not a real survey.
+  points (ADR-0012); its residuals and standard errors (scale 4.1 ppm, rotation 0.85 arc-sec)
+  describe those points, not a real survey.
+- **Survey delivery (ADR-0021).** Collars are delivered on SRGI2013 with ellipsoidal heights and
+  readings in their instrument's north, and are converted on load. The GNSS fixes carry no
+  simulated position error and no epoch is applied (TD-020). The magnetic QC cannot see a
+  disturbance at right angles to the field (three stations, up to 0.96 deg on the default data),
+  and survey dates before 2025.0 use a declination extrapolated backwards from WMM-2025 (TD-021).
 - **TM-3 parcel areas** stay on the TM-3 grid: the TM-3 point scale is not applied to them.
 - **The location and the permit are fictional.** The mine grid is anchored at an arbitrary position
-  on land in the interior of Borneo (Central Kalimantan), chosen so the whole footprint plus a
-  25 km buffer is on land (guarded by `tests/integration/gis/test_location_on_land.py`). The
-  permit follows WIUP/IUP practice in form only (ADR-0013); its boundary and every overlay
+  on land in the interior of Borneo (Central Kalimantan), chosen for its UTM zone and so the whole
+  footprint plus a 25 km buffer is on land (guarded by
+  `tests/integration/gis/test_location_on_land.py`). The point lies in the Barito Basin, a
+  sedimentary basin: geologically implausible for a porphyry (`docs/indonesian-data-sources.md`). The
+  permit follows WIUP/IUP practice in form only (ADR-0013); the protection-forest overlay encodes
+  the open-pit prohibition of UU 41/1999 Pasal 38(4) (ADR-0020); its boundary and every overlay
   (forest status, spatial plan, neighbouring permit, land parcels) are invented and are not a
   statement about any real tenement, forest area or community. Any overlap is coincidental.
   Regional layers show real public deposits only for context.
