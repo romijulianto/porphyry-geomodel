@@ -98,6 +98,9 @@ class FileVariogramStore:
                 plot_variograms(fit, self._dir / f"variogram_{domain}_{element}.png")
             a = fit.assessment
             verdict = "" if a is None else ("pass" if a.passed else "FAIL")
+            if fit.borrowed_from and verdict:
+                # the borrower's own data were never tested against the model
+                verdict = f"{verdict} on {fit.borrowed_from} (borrowed)"
             worst = "" if a is None else f"{max(v for v in a.misfit if v == v):.3f}"
             for i, st in enumerate(m.structures, 1):
                 rows.append(

@@ -2,6 +2,7 @@
 
 import csv
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import gstools as gs
@@ -12,6 +13,7 @@ from typer.testing import CliRunner
 
 from porphyry_geomodel.application.estimation_models import (
     EstimationRequest,
+    FittedVariogram,
     SearchParams,
     SearchRule,
     VariogramRequest,
@@ -20,7 +22,13 @@ from porphyry_geomodel.application.estimation_models import (
 from porphyry_geomodel.domain.block_model import BlockModelDefinition
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.kriging import block_variance, discretisation_offsets, krige_batch
-from porphyry_geomodel.domain.variography import Structure, VariogramModel
+from porphyry_geomodel.domain.variography import (
+    ExperimentalVariogram,
+    FitAssessment,
+    FitCriteria,
+    Structure,
+    VariogramModel,
+)
 from porphyry_geomodel.infrastructure.estimation.estimators import (
     InverseDistanceEstimator,
     LocalOrdinaryKriging,
@@ -30,6 +38,7 @@ from porphyry_geomodel.infrastructure.estimation.search import scaled
 from porphyry_geomodel.infrastructure.estimation.stores import (
     CsvDuplicateSource,
     FileGradeBlockStore,
+    FileVariogramStore,
     NpzTruthSource,
 )
 from porphyry_geomodel.infrastructure.estimation.variography import CorrelogramVariogramFitter
@@ -405,3 +414,25 @@ def test_max_flow_pit_matches_brute_force_on_small_instances() -> None:
             if is_closed(np.array(sel, dtype=bool), arcs)
         )
         assert float(values[pit].sum()) == pytest.approx(best, abs=1e-6 * np.abs(values).sum())
+
+
+def test_variogram_table_says_a_borrowed_model_was_accepted_on_the_donor(tmp_path: Path) -> None:
+    model = VariogramModel(0.01, (Structure("spherical", 0.1, (50.0, 40.0, 30.0)),), 315.0)
+    passed = FitAssessment((0.05,), 1.0, True, True, FitCriteria())
+    lags = np.array([10.0, 30.0, 50.0])
+    experimental = (
+        ExperimentalVariogram("major", lags, np.array([0.3, 0.7, 0.95]), np.full(3, 40)),
+    )
+    own = FittedVariogram(
+        replace(model, domain="OXIDE"), experimental, 300, 0.11, assessment=passed,
+        directions=(np.array([1.0, 0.0, 0.0]),), fit_window=(np.ones(3, bool),),
+    )  # fmt: skip
+    borrowed = FittedVariogram(
+        replace(model, domain="SUPERGENE"), (), 80, 0.11, "OXIDE", assessment=passed
+    )
+    FileVariogramStore(tmp_path).save({("OXIDE", "cu"): own, ("SUPERGENE", "cu"): borrowed})
+    with (tmp_path / "variogram_models.csv").open(encoding="utf-8") as fh:
+        rows = {r["domain"]: r for r in csv.DictReader(fh)}
+    assert rows["OXIDE"]["acceptance"] == "pass"
+    # the borrower's own data were never tested against the model: say whose test it passed
+    assert rows["SUPERGENE"]["acceptance"] == "pass on OXIDE (borrowed)"
