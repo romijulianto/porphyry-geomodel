@@ -6,6 +6,7 @@
 --   * CHECK (from_m < to_m)
 --   * foreign keys to the collar and to the code lists
 --   * an EXCLUDE constraint that forbids overlapping intervals of one hole
+--     (lithology, assay, alteration and core-run tables)
 -- Run: psql -f sql/postgis/schema.sql   (or PostgisLoader.create_schema())
 
 CREATE EXTENSION IF NOT EXISTS postgis;
@@ -30,6 +31,10 @@ CREATE TABLE IF NOT EXISTS dh_collar_pt (
     elevation_m   numeric(8, 2)  NOT NULL,
     max_depth_m   numeric(8, 2)  NOT NULL CHECK (max_depth_m > 0),
     drilled_on    date,
+    precollar_m   numeric(8, 2)  NOT NULL,
+    plan_azimuth_deg numeric(6, 2),
+    plan_dip_deg  numeric(6, 2),
+    survey_confidence text NOT NULL,
     geom          geometry(Point, 32750) NOT NULL
 );
 
@@ -45,6 +50,7 @@ CREATE TABLE IF NOT EXISTS dh_survey_tbl (
     depth_m       numeric(8, 2) NOT NULL CHECK (depth_m >= 0),
     azimuth_deg   numeric(6, 2) NOT NULL CHECK (azimuth_deg >= 0 AND azimuth_deg < 360),
     dip_deg       numeric(6, 2) NOT NULL CHECK (dip_deg BETWEEN -90 AND 90),
+    source        text NOT NULL,
     PRIMARY KEY (hole_id, depth_m)
 );
 
@@ -70,9 +76,61 @@ CREATE TABLE IF NOT EXISTS dh_assay_tbl (
     cu_flag       text NOT NULL,
     au_flag       text NOT NULL,
     batch_id      text,
+    lab_method    text,
+    certificate_no text,
+    received_on   date,
+    reported_on   date,
+    sample_status text NOT NULL,
+    qc_status     text NOT NULL,
     CONSTRAINT ck_assay_interval CHECK (from_m < to_m),
     CONSTRAINT ex_assay_no_overlap
         EXCLUDE USING gist (hole_id WITH =, numrange(from_m, to_m, '[)') WITH &&)
+);
+
+CREATE TABLE IF NOT EXISTS dh_alteration_tbl (
+    hole_id       text NOT NULL REFERENCES dh_collar_pt (hole_id),
+    from_m        numeric(8, 2) NOT NULL,
+    to_m          numeric(8, 2) NOT NULL,
+    alt_code      text NOT NULL REFERENCES std_alteration (code),
+    PRIMARY KEY (hole_id, from_m),
+    CONSTRAINT ck_alteration_interval CHECK (from_m < to_m),
+    CONSTRAINT ex_alteration_no_overlap
+        EXCLUDE USING gist (hole_id WITH =, numrange(from_m, to_m, '[)') WITH &&)
+);
+
+CREATE TABLE IF NOT EXISTS dh_recovery_tbl (
+    hole_id       text NOT NULL REFERENCES dh_collar_pt (hole_id),
+    from_m        numeric(8, 2) NOT NULL,
+    to_m          numeric(8, 2) NOT NULL,
+    recovery_pct  numeric(6, 2) NOT NULL CHECK (recovery_pct BETWEEN 0 AND 100),
+    rqd_pct       numeric(6, 2) NOT NULL CHECK (rqd_pct BETWEEN 0 AND 100),
+    PRIMARY KEY (hole_id, from_m),
+    CONSTRAINT ck_recovery_interval CHECK (from_m < to_m),
+    CONSTRAINT ex_recovery_no_overlap
+        EXCLUDE USING gist (hole_id WITH =, numrange(from_m, to_m, '[)') WITH &&)
+);
+
+CREATE TABLE IF NOT EXISTS dh_density_tbl (
+    hole_id       text NOT NULL REFERENCES dh_collar_pt (hole_id),
+    from_m        numeric(8, 2) NOT NULL,
+    to_m          numeric(8, 2) NOT NULL,
+    density_t_m3  numeric(6, 3) NOT NULL CHECK (density_t_m3 > 0),
+    method        text NOT NULL,
+    PRIMARY KEY (hole_id, from_m),
+    CONSTRAINT ck_density_interval CHECK (from_m < to_m)
+);
+
+CREATE TABLE IF NOT EXISTS dh_seqcu_tbl (
+    sample_id     text PRIMARY KEY REFERENCES dh_assay_tbl (sample_id),
+    cu_t_pct      numeric(10, 5) NOT NULL,
+    cu_as_pct     numeric(10, 5) NOT NULL,
+    cu_cn_pct     numeric(10, 5) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dh_multielement_tbl (
+    sample_id     text PRIMARY KEY REFERENCES dh_assay_tbl (sample_id),
+    mo_ppm        numeric(10, 3) NOT NULL,
+    s_pct         numeric(10, 4) NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS dh_composite_pt3d (

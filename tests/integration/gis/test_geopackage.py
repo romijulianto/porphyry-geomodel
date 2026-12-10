@@ -30,6 +30,11 @@ EXPECTED = {
     "dh_assay_tbl": None,
     "dh_lithology_tbl": None,
     "dh_survey_tbl": None,
+    "dh_alteration_tbl": None,
+    "dh_recovery_tbl": None,
+    "dh_density_tbl": None,
+    "dh_seqcu_tbl": None,
+    "dh_multielement_tbl": None,
     "geochem_soil_pt": "Point",
     "geochem_rockchip_pt": "Point",
     "geophys_mag_pt": "Point",
@@ -60,7 +65,10 @@ def test_the_curated_database_is_published_not_the_raw_one(gis_workspace: GisWor
     collars = pyogrio.read_dataframe(ws.gpkg, layer="dh_collar_pt")
     assays = pyogrio.read_dataframe(ws.gpkg, layer="dh_assay_tbl")
     assert set(collars["hole_id"]) == {c.hole_id for c in curated.collars}
-    assert len(collars) < len({c.hole_id for c in raw.collars})  # holes without a survey stay out
+    # spec 003 (AC50): a hole without a survey is no longer dropped; it keeps its planned
+    # orientation and is published with survey_confidence LOW, which caps its classification
+    assert len(collars) == len({c.hole_id for c in raw.collars})
+    assert (collars["survey_confidence"] == "LOW").sum() == 1
     assert ws.result.rejected_holes == {}  # curation leaves no hole that fails integrity
     assert len(assays) == len(curated.assays)
     assert assays["sample_id"].is_unique  # the raw table carries injected duplicate sample ids
