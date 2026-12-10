@@ -90,3 +90,29 @@ def test_rejects_unsorted_or_empty_stations() -> None:
         desurvey(COLLAR, [], [], [])
     with pytest.raises(ValueError, match="increasing"):
         desurvey(COLLAR, [30.0, 0.0], [0.0, 0.0], [-60.0, -60.0])
+
+
+def test_matches_the_textbook_minimum_curvature_formulas() -> None:
+    """Independent implementation of the standard station-to-station equations.
+
+    DL = acos(cos(I2 - I1) - sin I1 sin I2 (1 - cos(A2 - A1))), RF = 2/DL tan(DL/2),
+    dN = dMD/2 (sin I1 cos A1 + sin I2 cos A2) RF, dE likewise with sin A, dTVD with cos I.
+    I is the inclination from vertical, A the azimuth.
+    """
+    md = np.array([0.0, 100.0, 250.0])
+    inc = np.radians([20.0, 35.0, 52.0])
+    azi = np.radians([30.0, 55.0, 80.0])
+    north = east = tvd = 0.0
+    expected = []
+    for k in range(2):
+        i1, i2, a1, a2 = inc[k], inc[k + 1], azi[k], azi[k + 1]
+        dl = math.acos(math.cos(i2 - i1) - math.sin(i1) * math.sin(i2) * (1 - math.cos(a2 - a1)))
+        rf = 2.0 / dl * math.tan(dl / 2.0)
+        half = (md[k + 1] - md[k]) / 2.0 * rf
+        north += half * (math.sin(i1) * math.cos(a1) + math.sin(i2) * math.cos(a2))
+        east += half * (math.sin(i1) * math.sin(a1) + math.sin(i2) * math.sin(a2))
+        tvd += half * (math.cos(i1) + math.cos(i2))
+        expected.append((east, north, -tvd))
+    trace = desurvey((0.0, 0.0, 0.0), md, np.degrees(azi), np.degrees(inc) - 90.0)
+    got = trace.positions_at(md[1:])
+    assert np.allclose(got, np.array(expected) * [1, 1, 1], atol=1e-9)

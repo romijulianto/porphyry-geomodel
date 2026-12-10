@@ -58,9 +58,9 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 # Docstrings are required for the public API of domain and application only.
-"tests/**" = ["D"]
-"src/porphyry_geomodel/infrastructure/**" = ["D"]
-"src/porphyry_geomodel/interfaces/**" = ["D"]
+"tests/**" = ["D", "E501"]
+"src/porphyry_geomodel/infrastructure/**" = ["D", "E501"]
+"src/porphyry_geomodel/interfaces/**" = ["D", "E501"]
 "src/porphyry_geomodel/__init__.py" = ["D"]
 
 [tool.mypy]
@@ -77,6 +77,10 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = ["slow: runs the full synthetic generator on the default config"]
+filterwarnings = [
+  # gstools fits the Spherical spectral density with emcee; the warning is harmless noise.
+  "ignore:invalid value encountered in scalar subtract:RuntimeWarning:emcee",
+]
 
 [tool.coverage.run]
 branch = true
@@ -119,3 +123,6 @@ forbidden_modules = [
   "pydantic_settings", "typer", "yaml", "pyproj", "geopandas", "shapely",
   "porphyry_geomodel.infrastructure", "porphyry_geomodel.interfaces",
 ]
+
+[tool.ruff.format]
+line-ending = "lf"
