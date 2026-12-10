@@ -12,6 +12,7 @@ from porphyry_geomodel.interfaces import (
     estimation_cli,
     geomodel_cli,
     gis_cli,
+    notebooks_cli,
     site_cli,
     validation_cli,
 )
@@ -101,6 +102,7 @@ estimation_cli.register(app)
 gis_cli.register(app)
 site_cli.register(app)
 validation_cli.register(app)
+notebooks_cli.register(app)
 
 
 @app.command(name="all")
