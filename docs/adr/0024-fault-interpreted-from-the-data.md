@@ -42,7 +42,7 @@ Two ways to avoid the copy were considered:
 
 ## Consequences
 
-On the default data the interpretation is accepted: 382 broken runs in 26 holes (plane RMS
+On the default data (integrated run of 2026-12-11) the interpretation is accepted: 382 broken runs in 26 holes (plane RMS
 4.6 m), a dip of 70.5 deg toward N045, a throw of 34.4 m (standard error 0.2 m) from 92 host
 picks (82 in the footwall, 10 in the hanging wall). Against the generator's plane, used only for
 the audit, the dip direction is within 0.6 deg, the position within 0.8 m and the throw within
@@ -50,14 +50,14 @@ the audit, the dip direction is within 0.6 deg, the position within 0.8 m and th
 
 | Variant (default data) | Lithology vs logs | vs truth | Accuracy near the fault | Host F1 near the fault |
 |---|---:|---:|---:|---:|
-| Interpreted | 97.36 % | 98.42 % | 99.62 % | 0.997 |
-| Dip -10 / +10 deg | 97.22 / 97.13 % | 98.27 / 98.16 % | 98.48 / 98.37 % | 0.986 / 0.986 |
-| Position -25 / +25 m | 97.07 / 97.11 % | 98.09 / 98.16 % | 97.73 / 97.87 % | 0.978 / 0.978 |
-| Throw -15 / +15 m | 96.84 / 96.95 % | 97.32 / 97.84 % | 97.98 / 97.82 % | 0.980 / 0.979 |
-| No fault | 96.25 % | 96.74 % | 95.98 % | 0.957 |
+| Interpreted | 97.35 % | 98.41 % | 99.62 % | 0.997 |
+| Dip -10 / +10 deg | 97.21 / 97.13 % | 98.26 / 98.14 % | 98.48 / 98.37 % | 0.986 / 0.986 |
+| Position -25 / +25 m | 97.07 / 97.11 % | 98.08 / 98.16 % | 97.73 / 97.87 % | 0.978 / 0.978 |
+| Throw -15 / +15 m | 96.84 / 96.95 % | 97.30 / 97.82 % | 97.98 / 97.83 % | 0.980 / 0.979 |
+| No fault | 96.25 % | 96.73 % | 96.00 % | 0.957 |
 
 The headline agreement moves by at most 1.1 points for any perturbation, but the accuracy within
 50 m of the fault loses 1-2 points for a plausible error of position or throw, and almost 4
-points without a fault. The stock F1 (0.847) does not move, because the fault does not displace
+points without a fault. The stock F1 (0.849) does not move, because the fault does not displace
 the stock (TD-011). On the ci-small configuration (16 holes) the broken core is too sparse, the
 interpretation is rejected and that model has no fault; its report says so.

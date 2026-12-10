@@ -26,20 +26,20 @@ superseding ADRs; the second keeps the ADR on what was decided and why.
    README and `docs/methodology.md`, and all of them come from one run of `configs/default.yaml`
    (spec 004 AC76: the hosted site is built from that run too).
 
-### ADR-0010 and ADR-0013 (default run of 2026-12-11)
+### ADR-0010 and ADR-0013 (integrated default run of 2026-12-11)
 
 | ADR | Figure as written | Current | Where it lives |
 |---|---|---|---|
 | 0010 | Pit cells of 30 x 30 x 10 m, "the estimation parent" | Pit cells stay 30 x 30 x 10 m (`estimation.resource.pit.cell_m`); the estimation parent is 20 x 20 x 10 m, chosen by the neighbourhood analysis | `kna_report.md`; methodology Section 7 |
 | 0010 | Flotation recovery per metallurgical domain: hypogene Cu 88 %, Au 70 %; supergene Cu 80 %, Au 60 % | Recovery per block from sequential copper: residual (primary) Cu 88 %, cyanide-soluble (secondary) Cu 80 %, acid-soluble Cu 0 %; Au 70 % primary, 60 % secondary; the hypogene is assumed primary sulphide (spec 004 AC72) | `resource_report.md` Section 1.1; methodology Section 9 |
-| 0010 | Shell about 710 Mt in the ground, about 180 Mt reported at 0.26 % Cu and 0.22 g/t Au, strip ratio about 2.9 | 530 Mt in the ground, 80 Mt reported at 0.26 % Cu and 0.25 g/t Au, strip ratio 5.7, undiscounted value US$590 M | `resource_report.md` Section 1 |
-| 0010 | Max-flow solve on about 140,000 cells takes seconds | 31,780 cells in the shell; the whole report step, solve included, takes about 18 s on a laptop | `pgm report` log |
-| 0013 | Targeting AUC 0.982, 0.978 without the contact layer | 0.977 over 2,308 cells, 0.973 without the contact layer | `outputs/targets/targeting_report.md` |
-| 0013 | Contact layer +0.003 AUC, alone 0.986; dyke-trend layer lowers the AUC (0.984 without it) | Contact layer +0.004, alone 0.986 (correlation +0.90 with the geochemical layer); the ablation now covers geochemistry, magnetics, contact and structure (AUC without each 0.979, 0.978, 0.973, 0.979) and lists no dyke-trend layer | the layer ablation table of the same report |
+| 0010 | Shell about 710 Mt in the ground, about 180 Mt reported at 0.26 % Cu and 0.22 g/t Au, strip ratio about 2.9 | 330 Mt in the ground, 57 Mt reported at 0.25 % Cu and 0.25 g/t Au, strip ratio 4.7, undiscounted value US$500 M (integrated run, with the intercept-support rule of ADR-0026) | `resource_report.md` Section 1 |
+| 0010 | Max-flow solve on about 140,000 cells takes seconds | 21,433 cells in the shell; the whole report step, solve included, takes about 15 s on a laptop | `pgm report` log |
+| 0013 | Targeting AUC 0.982, 0.978 without the contact layer | 0.983 over 2,308 cells (seeded bootstrap 95 % interval 0.977 to 0.988 by cells), 0.982 without the contact layer | `outputs/targets/targeting_report.md` |
+| 0013 | Contact layer +0.003 AUC, alone 0.986; dyke-trend layer lowers the AUC (0.984 without it) | Contact layer +0.001, alone 0.986 (correlation +0.90 with the geochemical layer); the ablation now covers geochemistry, magnetics, contact and structure (AUC without each 0.984, 0.978, 0.982, 0.986) and lists no dyke-trend layer | the layer ablation table of the same report |
 | 0013 | Permit area 484.10 ha (geodesic) | 484.10 ha, unchanged | `outputs/permit/permit_vertices.md` |
 
-The targeting and permit figures belong to workstream G of spec 004, which may move them again;
-the pointer, not the number, is the reference.
+The targeting figures moved again with the WMM-driven magnetics and the soil-only geochemistry of
+spec 004 (ADR-0020, ADR-0025); the pointer, not the number, is the reference.
 
 ### Estimation ADRs whose example figures moved (decisions unchanged)
 
@@ -47,7 +47,7 @@ the pointer, not the number, is the reference.
 |---|---|---|---|
 | 0007 | OK within 1.6 % of NN in every domain and element; stock precision 0.77 | Within 4.4 % in the four main domains (POR_HYP, HALO_PROX, HALO_HYP, SUPERGENE); stock precision 0.75 | `validation_report.md` Section 1; `model_validation.json` |
 | 0008 | All ten fits pass; nugget 0.017 to 0.089 of the variance | Twelve models; three that estimate (stock Cu and Au, proximal Cu) fail the range-bound criterion (ADR-0022); nugget 0.12 to 0.90 of the variance after the realistic nugget (spec 004 AC75) | `variogram_models.csv` |
-| 0009 | Parent 30 x 30 x 10 m (efficiency 0.847), 8 to 16 composites, 4 x 4 x 2 discretisation; soft stock contact with 36 m sharing | Parent 20 x 20 x 10 m (efficiency 0.595 at well-informed, 0.134 at typical positions), 8 to 24 composites with at least two holes, 5 x 5 x 2; stock / proximal contact hard, proximal / distal soft with 28 m sharing | `kna_report.md`, `contact_report.md`, `halo_contact_report.md` |
+| 0009 | Parent 30 x 30 x 10 m (efficiency 0.847), 8 to 16 composites, 4 x 4 x 2 discretisation; soft stock contact with 36 m sharing | Parent 20 x 20 x 10 m (efficiency 0.578 at well-informed, 0.125 at typical positions), 8 to 24 composites with at least two holes, 5 x 5 x 2; stock / proximal contact hard, proximal / distal soft with 28 m sharing | `kna_report.md`, `contact_report.md`, `halo_contact_report.md` |
 | 0017 | Supergene misses the mean gate (-6.2 % Cu, -7.2 % Au), 87 composites; stock contact step -0.111 % Cu, 39 % of -0.284 | Supergene passes (-1.4 %, -1.2 %), 86 composites (TD-017 kept as a watch item); stock / proximal step -0.113 % Cu, 41 % of -0.274 | `validation_report.md`, `contact_report.md` |
 
 ## Consequences
