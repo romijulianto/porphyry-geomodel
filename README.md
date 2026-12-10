@@ -72,6 +72,18 @@ Generic requirements of a senior GIS engineer in mineral exploration, and where 
 | Training | Two notebooks with exercises and solutions and a workshop agenda ([`docs/training.md`](docs/training.md)) |
 | Engineering practice | Clean architecture enforced by import-linter, ADRs, spec-driven and test-first work, CI/CD, [`docs/tech-debt.md`](docs/tech-debt.md) |
 
+## Commercial mining software: equivalence and licences
+
+No commercial mining software was used to build this repository, and no proficiency in any of it is
+claimed. Product names (Surpac, Datamine, Leapfrog, Micromine, Vulcan, Isatis.neo, Supervisor) belong
+to their owners; the project is not affiliated with or endorsed by any vendor and writes only open,
+documented exchange formats (CSV, DXF, OMF, GOCAD TSurf, Surpac text files), none of them validated in
+licensed software. Each step maps to a commercial counterpart: GemPy for implicit modelling, gstools
+and an in-house kriging engine for variography and estimation, ezdxf and `omf` for exchange, PostGIS
+and GeoPackage for the drillhole database. The author intends to learn the commercial packages through
+official channels. Step-by-step mapping, delivery notes and comparison:
+[`docs/commercial-software-equivalence.md`](docs/commercial-software-equivalence.md).
+
 ## For geologists
 
 - **Method in one paragraph.** Assays are desurveyed by minimum curvature, composited to 4 m with
