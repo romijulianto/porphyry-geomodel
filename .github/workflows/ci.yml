@@ -31,3 +31,5 @@ jobs:
           --cov=porphyry_geomodel.application
           --cov-report=term-missing
           --cov-fail-under=85
+      - name: End-to-end run on the small configuration
+        run: uv run pgm all --config configs/ci-small.yaml
