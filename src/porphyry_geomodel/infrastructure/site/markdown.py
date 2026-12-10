@@ -44,7 +44,9 @@ def inline(text: str, rewrite: Callable[[str], str] = lambda u: u) -> str:
     text = _INLINE_CODE.sub(stash, text)
     text = html.escape(text, quote=False)
     text = _IMAGE.sub(
-        lambda m: f'<img src="{_url(m.group(2), rewrite)}" alt="{html.escape(m.group(1))}" loading="lazy">',
+        lambda m: (
+            f'<img src="{_url(m.group(2), rewrite)}" alt="{html.escape(m.group(1))}" loading="lazy">'
+        ),
         text,
     )
     text = _LINK.sub(lambda m: f'<a href="{_url(m.group(2), rewrite)}">{m.group(1)}</a>', text)
@@ -96,7 +98,9 @@ def render(
                 i += 1
             i += 1
             cls = f' class="language-{html.escape(lang)}"' if lang else ""
-            out.append(f"<pre><code{cls}>{html.escape(chr(10).join(code), quote=False)}</code></pre>")
+            out.append(
+                f"<pre><code{cls}>{html.escape(chr(10).join(code), quote=False)}</code></pre>"
+            )
             continue
         if not line.strip():
             para(buf)

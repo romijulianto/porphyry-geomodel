@@ -262,7 +262,11 @@ class SiteBuilder:
         return {"facts": facts, "figures": gallery, "hero": hero}
 
     def _report_ctx(self, figures: dict[str, Path]) -> dict[str, object]:
-        text = self._src.methodology.read_text(encoding="utf-8") if self._src.methodology.exists() else ""
+        text = (
+            self._src.methodology.read_text(encoding="utf-8")
+            if self._src.methodology.exists()
+            else ""
+        )
         body = markdown.render(text, rewrite=self._rewrite)
         toc = [
             (m.group(1), re.sub(r"<[^>]+>", "", m.group(2)))

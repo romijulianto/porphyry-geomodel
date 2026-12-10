@@ -92,6 +92,7 @@ convention = "google"
 [tool.ruff.lint.per-file-ignores]
 # Docstrings are required for the public API of domain and application only.
 "tests/**" = ["D", "E501"]
+"notebooks/**" = ["D", "E501", "PT018"]
 "src/porphyry_geomodel/infrastructure/**" = ["D", "E501"]
 "src/porphyry_geomodel/interfaces/**" = ["D", "E501"]
 "src/porphyry_geomodel/__init__.py" = ["D"]

@@ -85,12 +85,12 @@ def collect_facts(raw_dir: Path, processed_dir: Path, outputs_dir: Path) -> Site
         au_rmse_nn=au_nn,
         mean_gate_passed=sum(1 for m in gated if m["passed"]) if gated else None,
         mean_gate_total=len(gated) or None,
-        mean_gate_max_abs_pct=(
-            100 * max(abs(m["ok_vs_nn"]) for m in gated) if gated else None
-        ),
+        mean_gate_max_abs_pct=(100 * max(abs(m["ok_vs_nn"]) for m in gated) if gated else None),
         targets_auc=_auc(outputs_dir / "targets" / "targeting_report.md"),
         flagged_batches=tuple(qaqc.get("flagged_batches", [])),  # type: ignore[attr-defined]
-        contaminated_blanks=len(qaqc["contaminated_blanks"]) if "contaminated_blanks" in qaqc else None,
+        contaminated_blanks=len(qaqc["contaminated_blanks"])
+        if "contaminated_blanks" in qaqc
+        else None,
         resource=_resource(outputs_dir / "estimation" / "resource_table.csv"),
     )
 
@@ -118,7 +118,9 @@ def _resource(path: Path) -> tuple[ResourceLine, ...]:
         return ()
     with path.open(newline="", encoding="utf-8") as fh:
         rows = [
-            r for r in csv.DictReader(fh) if r["domain"] == "All" and r["class"] == "Indicated+Inferred"
+            r
+            for r in csv.DictReader(fh)
+            if r["domain"] == "All" and r["class"] == "Indicated+Inferred"
         ]
     return tuple(
         ResourceLine(
