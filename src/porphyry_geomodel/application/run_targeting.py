@@ -82,6 +82,7 @@ class TargetingResult:
     target_labels: NDArray[np.int32]
     targets: tuple[RankedTarget, ...]
     auc: float
+    auc_without_contact: float  # same score without the drilling-derived contact layer
     n_footprint_cells: int
     n_evaluated_cells: int
     footprint_area_ha: float
@@ -148,6 +149,12 @@ class RunTargeting:
         footprint, covered = self._truth.footprint(data.grid)
         evaluated = usable & covered
         auc = roc_auc(score[evaluated], footprint[evaluated])
+        # The contact layer is built from the drilled intrusive outline, so the AUC above is
+        # partly circular. The same score without it uses surface geochemistry, magnetics and the
+        # mapped structure only.
+        no_contact = {k: v for k, v in filled.items() if k != "contact"}
+        blind = np.where(usable, fuzzy_gamma(no_contact, p.weights, p.gamma), np.nan)
+        auc_blind = roc_auc(blind[evaluated], footprint[evaluated])
         cell_ha = data.grid.cell**2 / 10_000.0
         result = TargetingResult(
             grid=data.grid,
@@ -157,6 +164,7 @@ class RunTargeting:
             target_labels=labels,
             targets=targets,
             auc=float(auc),
+            auc_without_contact=float(auc_blind),
             n_footprint_cells=int((footprint & evaluated).sum()),
             n_evaluated_cells=int(evaluated.sum()),
             footprint_area_ha=float((footprint & evaluated).sum() * cell_ha),

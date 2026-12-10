@@ -22,6 +22,21 @@ def test_prospectivity_validates_against_the_true_footprint(gis_workspace: GisWo
     assert result.targets[0].region.integrated_score >= result.targets[-1].region.integrated_score
 
 
+def test_auc_is_also_reported_without_the_drilling_derived_layer(
+    gis_workspace: GisWorkspace,
+) -> None:
+    """The contact layer comes from drilling, so the headline AUC is partly circular: the AUC
+    without that layer is reported next to it (the two can be equal when the surface evidence
+    alone already ranks the footprint first)."""
+    result = gc.build_targeting(gis_workspace.settings).execute()
+    assert 0.5 < result.auc_without_contact <= 1.0
+    text = (gis_workspace.settings.paths.outputs_dir / "targets" / "targeting_report.md").read_text(
+        encoding="utf-8"
+    )
+    assert "without the drilling-derived contact layer" in text
+    assert "consistency check, not a blind test" in text
+
+
 def test_products_are_written_with_declared_epsg(gis_workspace: GisWorkspace) -> None:
     s = gis_workspace.settings
     gc.build_targeting(s).execute()

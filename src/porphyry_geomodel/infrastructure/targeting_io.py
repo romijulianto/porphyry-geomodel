@@ -238,6 +238,10 @@ def report_markdown(result: TargetingResult) -> str:
         "- Weights: " + ", ".join(f"{k} {v:g}" for k, v in p.weights.items()),
         f"- Validation: ROC AUC = {result.auc:.3f} over {result.n_evaluated_cells} cells "
         f"({result.n_footprint_cells} in the true footprint, {result.footprint_area_ha:.1f} ha)",
+        f"- ROC AUC without the drilling-derived contact layer = {result.auc_without_contact:.3f} "
+        "(surface geochemistry, magnetics and mapped structure only)",
+        "- A consistency check, not a blind test: the surface data and the truth come from the "
+        "same synthetic geometry, and the contact layer comes from the drilling.",
         "",
         "| rank | id | easting | northing | area (ha) | mean score | rationale |",
         "|---|---|---|---|---|---|---|",

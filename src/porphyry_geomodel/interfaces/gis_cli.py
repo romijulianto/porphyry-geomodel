@@ -107,6 +107,8 @@ def target(config: ConfigOption = DEFAULT_CONFIG) -> None:
     result = gc.build_targeting(s).execute()
     typer.echo(
         f"target: {len(result.targets)} targets; ROC AUC {result.auc:.3f} "
+        f"({result.auc_without_contact:.3f} without the drilling-derived contact layer; "
+        "a consistency check, not a blind test) "
         f"({result.n_footprint_cells} footprint cells of {result.n_evaluated_cells})"
     )
     for t in result.targets:

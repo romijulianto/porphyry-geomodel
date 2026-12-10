@@ -11,7 +11,8 @@ synthetic; the result shows the method, not a real target. Run `uv run pgm targe
      [-2, 8] and averaged (additive index, equal weights). The two media are pooled and
      interpolated (linear, convex hull of the samples). Cu is included although the leached cap
      depletes it, because the index averages three elements: Au and Mo carry the cap.
-   - *Magnetic response.* Gridded residual TMI (reduced to the pole).
+   - *Magnetic response.* Gridded synthetic residual TMI (RTP-equivalent: simulated as a symmetric anomaly; a real
+     reduction to the pole is unstable at this low magnetic latitude).
    - *Distance to the intrusive contact.* The outline is the convex hull of plan positions of
      drill intercepts logged as intrusion (`POR`): interpreted from drilling only. The truth
      field and the generator geometry are not used.
@@ -57,6 +58,12 @@ threshold is 0.80 (AC19).
 
 Result on the default configuration: ROC AUC = 0.990 (64 footprint cells, 4.0 ha, of 2,308
 evaluated cells); the ci-small configuration passes the same threshold in the tests.
+
+The **contact** layer is built from the drilled intrusive outline, so the figure above is partly
+circular. The report therefore also gives the AUC of the same fuzzy score **without the
+drilling-derived contact layer** (surface geochemistry, magnetics and the mapped dyke trend only):
+0.990 as well. That does not make the result a blind test: the surface data are generated from the
+same stock geometry as the truth field. It is a **consistency check, not a blind test**.
 
 ## Limits
 

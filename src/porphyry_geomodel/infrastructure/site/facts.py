@@ -40,6 +40,7 @@ class SiteFacts:
     mean_gate_total: int | None = None
     mean_gate_max_abs_pct: float | None = None
     targets_auc: float | None = None
+    targets_auc_without_contact: float | None = None
     flagged_batches: tuple[str, ...] = ()
     contaminated_blanks: int | None = None
     resource: tuple[ResourceLine, ...] = ()
@@ -87,6 +88,9 @@ def collect_facts(raw_dir: Path, processed_dir: Path, outputs_dir: Path) -> Site
         mean_gate_total=len(gated) or None,
         mean_gate_max_abs_pct=(100 * max(abs(m["ok_vs_nn"]) for m in gated) if gated else None),
         targets_auc=_auc(outputs_dir / "targets" / "targeting_report.md"),
+        targets_auc_without_contact=_auc(
+            outputs_dir / "targets" / "targeting_report.md", without_contact=True
+        ),
         flagged_batches=tuple(qaqc.get("flagged_batches", [])),  # type: ignore[attr-defined]
         contaminated_blanks=len(qaqc["contaminated_blanks"])
         if "contaminated_blanks" in qaqc
@@ -106,10 +110,11 @@ def _count_rows(path: Path) -> int | None:
         return max(0, sum(1 for _ in fh) - 1)
 
 
-def _auc(path: Path) -> float | None:
+def _auc(path: Path, *, without_contact: bool = False) -> float | None:
     if not path.exists():
         return None
-    m = re.search(r"ROC AUC = ([0-9.]+)", path.read_text(encoding="utf-8"))
+    label = "without the drilling-derived contact layer" if without_contact else "ROC AUC"
+    m = re.search(rf"{label} = ([0-9.]+)", path.read_text(encoding="utf-8"))
     return float(m.group(1)) if m else None
 
 
