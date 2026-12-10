@@ -328,7 +328,9 @@ def test_estimate_and_report_commands_on_a_fabricated_deposit(tmp_path: Path) ->
                  "resource_statement.csv", "kna_report.md", "kna.csv", "contact_report.md"):  # fmt: skip
         assert (out / name).exists(), name
     assert "inside the illustrative pit shell" in text
-    meta = json.loads((tmp_path / "outputs" / "model" / "block_model.json").read_text(encoding="utf-8"))
+    meta = json.loads(
+        (tmp_path / "outputs" / "model" / "block_model.json").read_text(encoding="utf-8")
+    )
     assert "sub_block_size_m" in meta
     summary_cv = json.loads((out / "validation.json").read_text(encoding="utf-8"))
     assert summary_cv["cross_validation"]

@@ -345,9 +345,9 @@ def _specs(thin: bool, p: VariographyParams) -> list[tuple[tuple[bool, bool, boo
     """Candidate model shapes, simplest first (``True`` marks a zonal axis).
 
     One to ``max_structures`` geometric structures, then, if allowed, a geometric structure
-    nested with one that is zonal along the major or the semi-major axis (a direction whose
-    variogram stays below the sill across the whole domain). A thin sheet is zonal across the
-    sheet in every structure.
+    nested with one that is zonal along the major, the semi-major or (not for a sheet) the minor
+    axis: a direction whose variogram stays below the sill across the whole domain. A thin sheet
+    is zonal across the sheet in every structure.
     """
     across = thin
     geometric = (False, False, across)
@@ -355,6 +355,8 @@ def _specs(thin: bool, p: VariographyParams) -> list[tuple[tuple[bool, bool, boo
     if p.allow_zonal and p.max_structures >= 2:
         specs.append((geometric, (True, False, across)))
         specs.append((geometric, (False, True, across)))
+        if not thin:
+            specs.append((geometric, (False, False, True)))
     return specs
 
 

@@ -40,7 +40,12 @@ from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
 from porphyry_geomodel.domain.pit import PitEconomics
 from porphyry_geomodel.domain.top_cut import TopCutRules
-from porphyry_geomodel.domain.variography import Structure, VariogramModel
+from porphyry_geomodel.domain.variography import (
+    FitAssessment,
+    FitCriteria,
+    Structure,
+    VariogramModel,
+)
 
 
 def comp(hole: str, i: int, domain: str, cu: float, au: float, x: float) -> Composite:
@@ -603,3 +608,25 @@ def test_resource_statement_inside_the_pit_by_metallurgical_domain_and_nsr() -> 
     assert result.pit is not None
     assert result.pit.ore_tonnes == pytest.approx(total.tonnes)
     assert result.pit.total_tonnes >= result.pit.ore_tonnes
+
+
+class PickyFitter(RecordingFitter):
+    """Gold fails the acceptance in the copper orientation and passes in its own."""
+
+    def fit(self, request: VariogramRequest) -> FittedVariogram:
+        fit = super().fit(request)
+        passed = request.element == "cu" or request.orientation is None
+        criteria = FitCriteria()
+        assessment = FitAssessment((0.05 if passed else 0.2,), 1.0, True, True, criteria)
+        return replace(fit, assessment=assessment)
+
+
+def test_gold_gets_its_own_orientation_when_the_copper_one_fails_its_acceptance() -> None:
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    fitter = PickyFitter()
+    fits = FitVariograms(fitter, VariographyParams(min_composites=10)).execute(eda)
+    au = [r for r in fitter.requests if r.domain == "POR_HYP" and r.element == "au"]
+    assert [r.orientation is None for r in au] == [False, True]
+    assert fits[("POR_HYP", "au")].assessment.passed  # type: ignore[union-attr]
