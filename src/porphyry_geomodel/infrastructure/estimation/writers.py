@@ -17,6 +17,7 @@ from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimation_domains import MAIN_DOMAINS
 from porphyry_geomodel.domain.resource import ResourceRow
 from porphyry_geomodel.infrastructure.estimation import charts
+from porphyry_geomodel.infrastructure.formatting import significant as _sig
 
 DISCLAIMER = (
     "**Synthetic and fictional.** The Bukit Hijau deposit does not exist: every drillhole, assay "
@@ -229,8 +230,9 @@ class FileValidationWriter:
 
 def _row_md(r: ResourceRow) -> str:
     return (
-        f"| {r.domain} | {r.resource_class} | {r.cutoff_cu_pct:g} | {r.tonnes / 1e6:.2f} | "
-        f"{_f(r.cu_pct)} | {_f(r.au_gpt)} | {_f(r.cueq_pct)} | {r.cu_kt:.1f} | {r.au_koz:.1f} |"
+        f"| {r.domain} | {r.resource_class} | {r.cutoff_cu_pct:g} | {_sig(r.tonnes / 1e6)} | "
+        f"{_f(r.cu_pct, 2)} | {_f(r.au_gpt, 2)} | {_f(r.cueq_pct, 2)} | {_sig(r.cu_kt)} | "
+        f"{_sig(r.au_koz)} |"
     )
 
 
@@ -347,9 +349,14 @@ class FileResourceWriter:
             )
             if r is not None:
                 lines.append(
-                    f"| {c:g} | {r.tonnes / 1e6:.2f} | {_f(r.cu_pct)} | {_f(r.au_gpt)} | {_f(r.cueq_pct)} | {r.cu_kt:.1f} | {r.au_koz:.1f} |"
+                    f"| {c:g} | {_sig(r.tonnes / 1e6)} | {_f(r.cu_pct, 2)} | {_f(r.au_gpt, 2)} | "
+                    f"{_f(r.cueq_pct, 2)} | {_sig(r.cu_kt)} | {_sig(r.au_koz)} |"
                 )
         lines += [
+            "",
+            "Rounded for reading: tonnes and contained metal to three significant figures, grades to "
+            "two decimals (`resource_table.csv` keeps the unrounded values). The precision of the "
+            "inputs does not support more.",
             "",
             "## 2. By domain, class and Cu cut-off",
             "",
@@ -382,14 +389,17 @@ class FileResourceWriter:
             f"{p.prices.cu_recovery:.0%} (Cu) and {p.prices.au_recovery:.0%} (Au). Assumed round numbers, "
             "not market quotes.",
             "- Contained Au in koz uses 31.1035 g/oz.",
+            "- Reasonable prospects for eventual economic extraction (RPEEE): the illustrative "
+            "resource is **not** constrained by a pit shell or any other RPEEE test. Pit "
+            "optimisation is deferred (TD-001).",
             "",
             "## 4. Classification and waste",
             "",
             "| Class | Tonnes (Mt) |",
             "|---|---:|",
         ]
-        lines += [f"| {k} | {v / 1e6:.2f} |" for k, v in res.classification.items() if v > 0]
-        lines += [f"| Dyke waste (not estimated) | {res.waste_tonnes / 1e6:.2f} |", ""]
+        lines += [f"| {k} | {_sig(v / 1e6)} |" for k, v in res.classification.items() if v > 0]
+        lines += [f"| Dyke waste (not estimated) | {_sig(res.waste_tonnes / 1e6)} |", ""]
         if self._validation is not None and self._validation.exists():
             lines += self._quality_section(json.loads(self._validation.read_text(encoding="utf-8")))
         lines += [

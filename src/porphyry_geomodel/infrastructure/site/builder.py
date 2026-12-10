@@ -16,6 +16,7 @@ import geopandas as gpd
 import pyogrio
 from jinja2 import Environment, PackageLoader, select_autoescape
 
+from porphyry_geomodel.infrastructure.formatting import significant
 from porphyry_geomodel.infrastructure.site import markdown
 from porphyry_geomodel.infrastructure.site.facts import SiteFacts, collect_facts
 
@@ -56,7 +57,7 @@ APPENDICES = (
     ("estimation/resource_report.md", "F. Illustrative resource report"),
     ("targets/targeting_report.md", "G. Exploration targeting"),
     ("crs/crs_report.md", "H. Coordinate reference systems"),
-    ("interop/interop_report.md", "I. Exchange formats and round-trip checks"),
+    ("interop/interop_report.md", "I. Exchange formats and self round-trip checks"),
 )
 #: GeoPackage layers shown on the web map, with the attributes kept for the popups.
 WEB_LAYERS: dict[str, tuple[str, ...] | None] = {
@@ -149,6 +150,7 @@ class SiteBuilder:
             trim_blocks=True,
             lstrip_blocks=True,
         )
+        self._env.filters["sig"] = significant
 
     def build(self, out_dir: Path) -> list[Path]:
         """Write the site; returns every file written."""
