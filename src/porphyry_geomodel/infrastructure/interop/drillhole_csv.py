@@ -139,10 +139,7 @@ class DrillholeCsvExporter:
         _write(
             out / "survey.csv",
             list(p.survey),
-            [
-                [s.hole_id, fmt(s.depth), fmt(s.azimuth), fmt(_dip(p, s.dip))]
-                for s in db.surveys
-            ],
+            [[s.hole_id, fmt(s.depth), fmt(s.azimuth), fmt(_dip(p, s.dip))] for s in db.surveys],
         )
         h, f, t = p.interval
         _write(

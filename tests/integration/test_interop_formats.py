@@ -110,7 +110,7 @@ def test_datamine_survey_writes_positive_dip_downward_and_the_others_negative(
     bundle = _bundle()
     source = [s.dip for s in bundle.database.surveys]
     assert max(source) < 0  # every synthetic hole points down
-    for name, profile in PROFILES.items():
+    for profile in PROFILES.values():
         DrillholeCsvExporter(profile).export(bundle, tmp_path)
     assert _survey_dips(tmp_path, "datamine") == pytest.approx([-d for d in source], abs=1e-6)
     for name in ("leapfrog", "micromine", "surpac"):
