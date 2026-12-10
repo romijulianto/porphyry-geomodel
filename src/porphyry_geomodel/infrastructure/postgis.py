@@ -2,6 +2,12 @@
 
 Optional adapter (extra ``postgis``: SQLAlchemy and psycopg). The same layers that go to the
 GeoPackage are loaded here, so the two stores share one schema (``sql/postgis/schema.sql``).
+Which layers are loaded, in which order, and which are left out on purpose (with the reason) is
+decided by ``postgis_layers``; a layer on neither list raises ``UnknownLayerError``.
+
+The SQL files run in this order: ``schema.sql`` (tables, constraints, indexes), ``audit.sql``
+(audit columns and trigger), ``functions.sql``, ``views.sql`` and ``roles.sql`` (NOLOGIN roles and
+their grants; no password anywhere in the repository).
 """
 
 from collections.abc import Sequence
@@ -11,35 +17,27 @@ from typing import Any
 from sqlalchemy import Engine, create_engine, text
 
 from porphyry_geomodel.application.gis_model import LayerData
+from porphyry_geomodel.infrastructure.postgis_layers import (
+    CODE_TABLES,
+    EXTENSION_FILES,
+    LOAD_ORDER,
+    SCHEMA_FILE,
+    SKIPPED_LAYERS,
+    UnknownLayerError,
+    plan_load,
+)
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 
 SCHEMA = "geodb"
-SCHEMA_FILE = Path(__file__).resolve().parents[3] / "sql" / "postgis" / "schema.sql"
-# Parents first: foreign keys need the collar (and the code lists) to exist.
-LOAD_ORDER = (
-    "dh_collar_pt",
-    "dh_trace_ln3d",
-    "dh_survey_tbl",
-    "dh_lithology_tbl",
-    "dh_assay_tbl",
-    "dh_alteration_tbl",
-    "dh_recovery_tbl",
-    "dh_density_tbl",
-    "dh_seqcu_tbl",
-    "dh_multielement_tbl",
-    "dh_composite_pt3d",
-    "dh_legacycollar_pt",
-    "geochem_soil_pt",
-    "geochem_rockchip_pt",
-    "geophys_mag_pt",
-)
-CODE_TABLES = {
-    "std_lithology": "lithology",
-    "std_weathering": "weathering",
-    "std_alteration": "alteration",
-    "std_sample_type": "sample_type",
-    "std_hole_type": "hole_type",
-}
+
+__all__ = [
+    "CODE_TABLES",
+    "LOAD_ORDER",
+    "SCHEMA",
+    "SKIPPED_LAYERS",
+    "PostgisLoader",
+    "UnknownLayerError",
+]
 
 
 class PostgisLoader:
@@ -49,6 +47,7 @@ class PostgisLoader:
         """``dsn`` is a SQLAlchemy URL (``postgresql+psycopg://...``) read from the environment."""
         self._engine: Engine = create_engine(dsn, future=True)
         self._schema_file = schema_file
+        self.skipped: dict[str, str] = {}  # layers left out by the last ``load`` and why
 
     @property
     def engine(self) -> Engine:
@@ -61,32 +60,40 @@ class PostgisLoader:
             con.exec_driver_sql(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
 
     def create_schema(self) -> None:
-        """Run ``schema.sql`` and load the code lists."""
-        sql = self._schema_file.read_text(encoding="utf-8")
+        """Run ``schema.sql``, load the code lists, then audit, functions, views and roles."""
         with self._engine.begin() as con:
-            con.exec_driver_sql(sql)
+            con.exec_driver_sql(self._schema_file.read_text(encoding="utf-8"))
             con.exec_driver_sql(f"SET search_path TO {SCHEMA}, public")
             for table, name in CODE_TABLES.items():
-                con.execute(text(f"DELETE FROM {table}"))
                 rows = [
                     {"code": c.code, "description": c.description}
                     for c in CodeListRepository().load().lists[name]
                 ]
-                con.execute(
-                    text(f"INSERT INTO {table} (code, description) VALUES (:code, :description)"),
-                    rows,
-                )
+                self._fill_codes(con, table, rows)
+            for name in EXTENSION_FILES:
+                path = self._schema_file.with_name(name)
+                if path.exists():
+                    con.exec_driver_sql(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _fill_codes(con: Any, table: str, rows: list[dict[str, str]]) -> None:
+        con.execute(text(f"DELETE FROM {table}"))
+        con.execute(
+            text(f"INSERT INTO {table} (code, description) VALUES (:code, :description)"), rows
+        )
 
     def load(self, layers: Sequence[LayerData]) -> dict[str, int]:
-        """Insert each known layer; unknown layers (no table in the schema) are skipped."""
-        by_name = {layer.name: layer for layer in layers}
+        """Insert every known layer (parents first); layers on the skip list are reported.
+
+        Raises ``UnknownLayerError``, before anything is inserted, for a layer that is neither
+        loaded nor on the skip list. ``skipped`` holds the skipped layers and the reasons.
+        """
+        to_load, self.skipped = plan_load(layers)
         counts: dict[str, int] = {}
         with self._engine.begin() as con:
             con.exec_driver_sql(f"SET search_path TO {SCHEMA}, public")
-            for name in LOAD_ORDER:
-                layer = by_name.get(name)
-                if layer is not None:
-                    counts[name] = self._insert(con, layer)
+            for layer in to_load:
+                counts[layer.name] = self._insert(con, layer)
         return counts
 
     @staticmethod
