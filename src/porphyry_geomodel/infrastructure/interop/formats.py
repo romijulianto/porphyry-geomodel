@@ -21,3 +21,13 @@ def distinct_format_names(format_names: Iterable[str]) -> tuple[str, ...]:
     for name in format_names:
         seen.setdefault("csv" if name.startswith("csv-") else name, None)
     return tuple(seen)
+
+
+def format_summary(format_names: Iterable[str]) -> str:
+    """One honest line: distinct formats, then the drillhole CSV header profiles."""
+    names = list(format_names)
+    profiles = sum(1 for n in names if n.startswith("csv-"))
+    return (
+        f"{len(distinct_format_names(names))} distinct formats plus "
+        f"{profiles} drillhole CSV header profiles"
+    )

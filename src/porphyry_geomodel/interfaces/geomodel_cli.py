@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from porphyry_geomodel.infrastructure.interop import format_summary
 from porphyry_geomodel.interfaces import geomodel_container as gc
 from porphyry_geomodel.interfaces.settings import Settings
 
@@ -113,7 +114,8 @@ def interop(config: ConfigOption = DEFAULT_CONFIG) -> None:
             f"{len(footprint.contours)} contour levels -> {path}"
         )
     typer.echo(
-        f"interop: {len(results)} formats ({time.perf_counter() - started:.1f} s) "
+        f"interop: {format_summary(r.format_name for r in results)} "
+        f"({time.perf_counter() - started:.1f} s) "
         f"-> {gc.interop_dir(s)}"
     )
     if any(not r.passed for r in results):

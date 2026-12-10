@@ -151,6 +151,13 @@ def test_the_distinct_format_count_is_derived_from_the_registered_exporters() ->
     assert DRILLHOLE_CSV_PROFILES == len(PROFILES) == 4
 
 
+def test_format_summary_counts_formats_not_exporters() -> None:
+    from porphyry_geomodel.infrastructure.interop import format_summary
+
+    names = ["csv-leapfrog", "csv-micromine", "csv-datamine", "csv-surpac", "omf", "dxf"]
+    assert format_summary(names) == "3 distinct formats plus 4 drillhole CSV header profiles"
+
+
 def test_tsurf_round_trip(tmp_path: Path) -> None:
     bundle = _bundle()
     exporter = TSurfExporter()
