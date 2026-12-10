@@ -54,6 +54,9 @@ estimation:
   variography:
     max_points: 3000
     min_composites: 100
+    # one experimental set only: 15 holes rarely pass the acceptance criteria, and trying the
+    # whole schedule (ADR-0008) on every failing fit costs minutes, not seconds
+    experimental_schedule: [[22.5, 20.0]]
   search:
     min_radius_m: 60.0
     max_radius_m: 250.0

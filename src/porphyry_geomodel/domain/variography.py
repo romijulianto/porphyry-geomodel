@@ -10,6 +10,7 @@ to 5 %), ``spherical`` ones the true range. Coordinates are east, north, RL in m
 """
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -158,14 +159,25 @@ class ExperimentalVariogram:
 
 
 def rotation_axes(azimuth_deg: float, plunge_deg: float = 0.0, rotation_deg: float = 0.0) -> Array:
-    """Rows: unit vectors of the major, second and third axes of an anisotropy ellipsoid."""
+    """Rows: unit vectors of the major, second and third axes of an anisotropy ellipsoid.
+
+    The result is cached per orientation and read-only: a variogram fit evaluates the model
+    thousands of times in one orientation.
+    """
+    return _rotation_axes(float(azimuth_deg), float(plunge_deg), float(rotation_deg))
+
+
+@lru_cache(maxsize=1024)
+def _rotation_axes(azimuth_deg: float, plunge_deg: float, rotation_deg: float) -> Array:
     major = direction_vector(azimuth_deg, plunge_deg)
     across = direction_vector(azimuth_deg + 90.0, 0.0)
     normal = np.cross(across, major)
     r = np.radians(rotation_deg)
     second = np.cos(r) * across + np.sin(r) * normal
     third = -np.sin(r) * across + np.cos(r) * normal
-    return np.array([major, second, third])
+    axes = np.array([major, second, third])
+    axes.setflags(write=False)
+    return axes
 
 
 def direction_vector(azimuth_deg: float, dip_deg: float) -> Array:

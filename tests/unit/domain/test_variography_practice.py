@@ -36,6 +36,15 @@ def test_rotation_axes_are_orthonormal_and_follow_azimuth_plunge_and_rotation() 
     assert abs(turned[1][2]) == pytest.approx(1.0)
 
 
+def test_rotation_axes_are_computed_once_per_orientation_and_read_only() -> None:
+    # a variogram fit evaluates the model thousands of times in one orientation
+    a = rotation_axes(315.0, 45.0, 90.0)
+    assert rotation_axes(315, 45, 90) is a
+    assert not a.flags.writeable
+    m = VariogramModel(0.1, (Structure("spherical", 0.9, (200.0, 100.0, 50.0)),), 315.0, "cu")
+    assert m.axes() is rotation_axes(315.0, 0.0, 0.0)
+
+
 def test_a_plunging_model_is_longest_along_its_plunge() -> None:
     m = VariogramModel(
         0.0, (Structure("spherical", 1.0, (200.0, 50.0, 50.0)),), 315.0, plunge_deg=70.0

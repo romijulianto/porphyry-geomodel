@@ -46,7 +46,6 @@ from porphyry_geomodel.domain.variography import (
     downhole_correlogram,
     extent_along,
     hole_geometry,
-    model_gamma_along,
     nugget_from_downhole,
     rotation_axes,
     stationary_window,
@@ -310,16 +309,20 @@ class CorrelogramVariogramFitter:
             )
             return VariogramModel(c0, structures, az, plunge_deg=plunge, rotation_deg=rotation)
 
+        # every fitted lag of every direction as one array: one model evaluation per residual
+        used = [
+            (e, np.asarray(d), np.isfinite(e.gamma))
+            for e, d in zip(windowed, s.directions, strict=True)
+        ]
+        sep = np.concatenate(
+            [np.zeros((0, 3))] + [e.lags[u][:, None] * d[None, :] for e, d, u in used]
+        )
+        observed = np.concatenate([np.zeros(0)] + [e.gamma[u] for e, _, u in used])
+        weight = np.concatenate([np.zeros(0)] + [np.sqrt(e.pairs[u]) for e, _, u in used])
+
         def residuals(theta: Array) -> Array:
-            model = build(theta)
-            res = [np.zeros(1)]
-            for e, d in zip(windowed, s.directions, strict=True):
-                use = np.isfinite(e.gamma)
-                if not use.any():
-                    continue
-                g = np.maximum(model_gamma_along(model, d, e.lags[use]), 0.05)
-                res.append((e.gamma[use] - g) * np.sqrt(e.pairs[use]) / g)
-            return np.concatenate(res)
+            g = np.maximum(build(theta).variogram(sep), 0.05)
+            return np.concatenate([np.zeros(1), (observed - g) * weight / g])
 
         starts = []
         for frac in (0.2, 0.5, 0.9):
