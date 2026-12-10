@@ -94,3 +94,30 @@ regenerates every committed artefact and updates the shared documents:
 - Validation in licensed commercial software.
 - Mine scheduling and production planning beyond the RPEEE shell.
 - Claiming any software proficiency.
+
+## 5. Status at integration (2026-12-11)
+
+Checked on `main` after the three merges and the integration fixes (ADR-0017), on the default
+configuration unless stated. Numbers: `docs/methodology.md`.
+
+| AC | Status | Evidence or open point |
+|---|---|---|
+| AC25 | Met | Top-cut per domain from the log-probability plot and a decile check (`top_cut.csv`, `eda_report.md`) |
+| AC26 | Met | 4 m composites justified; length distribution reported; composites under 2 m excluded and tested |
+| AC27 | Met | Nugget from the downhole correlogram, never below the duplicate measurement error; no zero nugget |
+| AC28 | Met, with a borrowed model | Every fitted model passes its acceptance criteria; the supergene blanket is too sparse for its own fit and borrows the OXIDE model in its own unfolded frame, rescaled (ADR-0017); `variogram_models.csv` says so |
+| AC29 | Met | KNA chooses a 20 x 20 x 10 m parent with 10 m sub-blocks and 5 x 5 x 2 discretisation |
+| AC30 | Met | Contact profiled; the step makes the POR/HALO boundary hard on the realistic data, so no sample sharing changes the stock bias (methodology Sections 6 and 8) |
+| AC31 | Met | Informed-block swaths with NN reference and count bars; truth at parent support; leave-one-hole-out cross-validation |
+| AC32 | Met | Maximum-flow pit shell (scipy only) with stated economics; the statement is inside it (TD-001 resolved for RPEEE only) |
+| AC33 | Met | NSR cut-off per metallurgical domain, oxide without flotation recovery, supergene separate; classes smoothed; rounding to two significant figures; labels kept |
+| AC34-AC44 | Met | SRGI2013 (EPSG:9490), EGM2008 with `STD-VDATUM`, scale factor, Helmert mine grid, azimuth chain, legacy datums, WIUP-style permit with PP 96/2021 only, synthetic overlays, map furniture, analytic-signal magnetics, targeting validation (ADR-0011 to ADR-0013). Open items in TD-012 |
+| AC45-AC53 | Met | Realistic generator, logging errors, weathering and relief, extra tables, query register and frozen extract, acting QA/QC, no unconfirmed Surpac DTM, independent interop checks and block CSV sidecar (ADR-0014 to ADR-0016). Open items in TD-011, TD-014 |
+| AC54 | Met locally | Merged; pipeline exit 0 on default, ci-small and pages with 0 standards violations; figures and documents regenerated |
+| AC55 | Met locally, CI pending | ruff, format, mypy, import-linter, pytest with the coverage gate pass; no new dependency. Green CI, including the PostGIS job with SRID 9490 (TD-013), is confirmed only after the push |
+| AC56 | Not started | Needs a blind reviewer after publication |
+
+Carried over from spec 001: the AC9 mean gate is met in the stock and the halo but **missed in the
+supergene blanket** on the default data (TD-017). The threshold is unchanged; the miss is reported.
+On `configs/ci-small.yaml` (16 holes, a smoke test) several domains miss the gate and OK does not
+beat NN for gold.

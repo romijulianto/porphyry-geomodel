@@ -5,6 +5,68 @@ Keep a Changelog. All data are synthetic and the location is fictional.
 
 ## [Unreleased]
 
+### Phase 2: review remediation (spec 003, AC25-AC56)
+
+Three workstreams, integrated on `main` with ADR-0017. Every number in the documents comes from the
+default run after the integration. All data remain synthetic and the resource statement remains
+illustrative: not JORC 2012 or KCMI 2017 compliant, no Competent Person.
+
+#### Added
+
+- **Geostatistics and reporting (WS-A, AC25-AC33, ADR-0008 to ADR-0010).** Evidence-based top-cut
+  from the log-probability plot and a decile check; composite-length rationale and sliver
+  exclusion; downhole nugget, never below the duplicate measurement error; standardised
+  variograms oriented by direction fans with written acceptance criteria and a geological
+  orientation fallback; unfolding of the thin weathering sheets; kriging neighbourhood analysis
+  that chooses the parent cell (20 x 20 x 10 m on the default data) with 10 m sub-blocks; contact
+  analysis that chooses a hard or soft POR/HALO boundary; validation at parent-block support and
+  leave-one-hole-out cross-validation; class smoothing; an illustrative maximum-flow pit shell
+  behind a `ClosureSolver` port (scipy only) and an NSR cut-off statement per metallurgical
+  domain (`resource_statement.csv`). TD-001 is resolved for the RPEEE test only.
+- **GIS and Indonesian CRS (WS-B, AC34-AC44, ADR-0011 to ADR-0013).** SRGI2013 / UTM 50S
+  (EPSG:9490) as the project CRS, superseding the WGS 84 choice of ADR-0004; orthometric heights
+  above EGM2008 from a committed grid crop and the `STD-VDATUM` rule; a mine grid fitted to control
+  points by a 2D Helmert transformation; the azimuth chain from instrument to mine grid; legacy
+  datums with their PROJ operations; a WIUP-style permit with synthetic overlays and
+  `permit_overlap_tbl`; low-latitude magnetics with analytic-signal evidence; targeting
+  validation with layer ablation, a success-rate curve and blocked spatial cross-validation.
+  `schema.sql` registers EPSG:9490 in `spatial_ref_sys` when the PostGIS build lacks it.
+- **Data realism, curation and QA/QC (WS-C, AC45-AC53, ADR-0014 to ADR-0016).** The generator adds
+  contact-bound grade, a late low-grade phase (`PO2`), a breccia (`BRX`), one normal fault,
+  logging errors near contacts, alteration zoning, 204 m of relief, a thin patchy supergene
+  blanket, RC pre-collars and alteration, recovery and RQD, density, sequential Cu and
+  multi-element tables, with laboratory metadata. Curation is a query register with owners and a
+  frozen, versioned extract (`extract_manifest.json`). QA/QC acts: failed batches are quarantined,
+  re-assays requested, duplicates assessed by type. Contact picks ignore runs under
+  `pick_min_run_m`. Classification is capped at Inferred within 70 m of the holes without a
+  downhole survey. Block CSV files get a JSON sidecar.
+- **Integration (ADR-0017).** Tonnage uses the mean measured dry bulk density per estimation domain
+  from the curated density table, with the assumed density kept for a domain with fewer than 30
+  measurements; the report states which applies. A sparse thin domain borrows the variogram model
+  of the best-drilled thin domain in its own unfolded frame, with its sill rescaled, and
+  `variogram_models.csv` says whose test the model passed. A soft boundary that would share no
+  sample is reported as hard. The low-confidence class cap is applied after smoothing.
+
+#### Changed
+
+- The default dataset was regenerated: 120 holes, 28,905 assay samples (and 47 intervals not
+  sampled), 5,061 QC inserts. Curation
+  now keeps every hole (0 excluded) and logs 59 queries.
+- The site headlines the illustrative statement inside the pit shell (rounded to two significant
+  figures) instead of the unconstrained cut-off table.
+- No Surpac DTM is written any more: its layout could not be confirmed from an official source.
+  Surfaces go out as `.str` strings plus the repository's own `.tri` triangle table.
+- Configuration: `gis.crs.utm_e0` / `utm_n0` replaced by `control_points`; new `vertical`,
+  `azimuth`, `permit.vertices_dms`, `overlays`, `targeting.magnetic_evidence` and the targeting
+  validation keys; `modelling.curation.elevation_neighbours` replaced by `elevation_threshold_m`
+  and `extract_version`; new `modelling.model.pick_min_run_m`.
+
+#### Known limitations
+
+- The supergene blanket misses the 5 % mean gate on the default data (TD-017); the stock estimate
+  is still about 19 % above the truth because the modelled stock is too large (TD-007). Each
+  workstream's open items are in `docs/limitations.md` and `docs/tech-debt.md` (TD-011 to TD-017).
+
 ### Fixed
 
 - **The fictional prospect was in the sea, not inland.** The earlier claim (commit 4c4ba00) that the
@@ -18,21 +80,21 @@ Keep a Changelog. All data are synthetic and the location is fictional.
   GIS layers and the committed A3 figures were regenerated. The location remains fictional.
 - Certified reference material values were written with two decimals, so the Cu SD of CRM-L (0.006)
   and CRM-M (0.014) became 0.01 and the QA/QC control limits were wrong. `crm.csv` now keeps the exact
-  values, with a write-read round-trip test; the QA/QC findings (biased batch B0663, four
-  contaminated blanks) are unchanged.
+  values, with a write-read round-trip test; the QA/QC findings were unchanged by the fix.
 - `pgm standards check` now reports duplicate primary keys (`STD-PK`), as PostGIS would; the
   key list is tied to the PostGIS DDL by a test.
-- Wording that overclaimed was corrected: samples are diamond-core only; the deposit is simplified
-  but internally consistent; exchange files are intended for import into mining packages and were
-  never tested in them (the round-trip table is a self round trip); the Surpac `.dtm` description no
-  longer asserts how Surpac stores its files; the QField template is not field-tested; the magnetic
-  data are a synthetic residual field (RTP-equivalent), not a computed reduction to the pole.
+- Wording that overclaimed was corrected: the deposit is simplified but internally consistent;
+  exchange files are intended for import into mining packages and were never tested in them (the
+  round-trip table is a self round trip); nothing asserts how Surpac stores its own files (phase 2
+  then stopped writing a DTM); the QField template is not field-tested; the magnetic data are
+  synthetic, not a computed reduction to the pole (phase 2 replaced them with a forward-modelled
+  dipole field and analytic-signal evidence).
 - The prospectivity ROC AUC is labelled a consistency check, not a blind test, and is now also
   reported without the drilling-derived contact layer.
-- The illustrative resource is shown rounded (three significant figures, grades to two decimals) and
-  states that no pit shell or other RPEEE test constrains it.
-- The project GeoPackage and PostGIS now publish the curated drillhole database (118 holes, repaired
-  and de-duplicated) instead of the raw one minus the holes that failed integrity. The raw records
+- The illustrative resource is shown rounded and labelled; phase 2 replaced the unconstrained table
+  with a statement inside an illustrative pit shell.
+- The project GeoPackage and PostGIS now publish the curated drillhole database (repaired and
+  de-duplicated) instead of the raw one minus the holes that failed integrity. The raw records
   kept duplicate sample ids and similar defects that SQLite stored silently and PostGIS rejected, so
   the live PostGIS job failed. `pgm gis` and `pgm crs` need the output of `pgm curate` and say so
   when it is missing; the curated `assay.csv` now carries the value flags.
