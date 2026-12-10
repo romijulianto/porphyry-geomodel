@@ -167,7 +167,12 @@ class GradeConfig(_Model):
     range_minor: float = 80.0
     range_vertical: float = 180.0
     mode_no: int = Field(default=600, ge=50)
-    nugget_sd: float = 0.15
+    # Short-scale (sample-support) variability: a mean-preserving lognormal factor per 2 m sample.
+    # 0.35 gives a relative nugget of about 0.2-0.3 (stock) and 0.12-0.13 (halo) for 4 m Cu
+    # composites, inside the 10-35 % of the sill assumed realistic for porphyry copper (spec 004
+    # AC75; an assumption, not a value from a cited deposit). 0.15 gave 2-6 %: too smooth.
+    # It acts at sample support only: the true block grades carry no nugget (it averages out).
+    nugget_sd: float = 0.35
     lab_sd: float = 0.03
     cu_max: float = 5.0
     au_max: float = 10.0
@@ -288,7 +293,9 @@ class CoreConfig(_Model):
     density_oxide: float = 2.25
     density_supergene: float = 2.58
     density_sd: float = 0.05
-    porous_below: float = 2.45  # density below this is measured wax-coated
+    # weathering zones whose core is porous (vuggy, friable): waxed before the Archimedes weighing.
+    # The choice is made from the rock, not from the density it is meant to measure (AC76).
+    porous_zones: tuple[str, ...] = ("LCH", "OXD")
 
 
 class ChemistryConfig(_Model):

@@ -207,7 +207,6 @@ def test_core_tables_are_complete_and_consistent(clean: SyntheticDataset) -> Non
     assert (rec["rqd_pct"] <= rec["recovery_pct"] + 1e-9).all()
     dens = t["density"]
     assert set(dens["method"]) == {"ARCH", "ARCH-WAX"}
-    assert (dens.loc[dens["method"] == "ARCH-WAX", "density_t_m3"] < 2.45).all()  # porous: waxed
     assert dens["density_t_m3"].between(1.5, 3.2).all()
     seq = t["seqcu"]
     sequential = seq[["cu_t_pct", "cu_as_pct", "cu_cn_pct"]].astype(float)
@@ -218,6 +217,86 @@ def test_core_tables_are_complete_and_consistent(clean: SyntheticDataset) -> Non
     me = t["multielement"]
     assert len(me) == len(t["assay"][t["assay"]["sample_status"] == "ASSAYED"])
     assert {"mo_ppm", "s_pct"} <= set(me.columns)
+
+
+def _true_zone_at(ds: SyntheticDataset, table: pd.DataFrame) -> pd.Series:
+    """True weathering zone at the midpoint of every row of ``table`` (hole_id, from_m, to_m)."""
+    truth = ds.truth_tables["true_log"]
+    out = pd.Series("", index=table.index, dtype=object)
+    for hole_id, g in table.groupby("hole_id"):
+        t = truth[truth["hole_id"] == hole_id]
+        mid = 0.5 * (g["from_m"].to_numpy(float) + g["to_m"].to_numpy(float))
+        idx = np.minimum(np.searchsorted(t["to_m"].to_numpy(), mid, "right"), len(t) - 1)
+        out.loc[g.index] = t["weathering"].to_numpy()[idx]
+    return out
+
+
+def test_wax_coating_follows_the_weathering_state_not_the_measured_density(
+    clean: SyntheticDataset,
+) -> None:
+    """Spec 004 AC76: the technician waxes porous (leached, oxidised) core before weighing it.
+
+    The choice is made from the rock, before the measurement, so it cannot depend on the density
+    it is meant to measure (the generator used to wax every piece lighter than 2.45 t/m3).
+    """
+    dens = clean.tables["density"]
+    zone = _true_zone_at(clean, dens)
+    waxed = dens["method"] == "ARCH-WAX"
+    porous = zone.isin(["LCH", "OXD"])
+    assert (waxed == porous).mean() > 0.98  # a piece at a zone boundary may fall either side
+    # with a much wider density spread, light fresh core is still not waxed and heavy weathered
+    # core still is: the measured value plays no part in the choice
+    cfg = small_config()
+    wide = cfg.model_copy(update={"core": cfg.core.model_copy(update={"density_sd": 0.35})})
+    ds = SyntheticPorphyryGenerator(wide).generate(defects=False, truth=False)
+    d = ds.tables["density"]
+    z = _true_zone_at(ds, d)
+    fresh_light = (z == "HYP") & (d["density_t_m3"] < 2.45)
+    assert fresh_light.sum() > 10
+    assert (d.loc[fresh_light, "method"] == "ARCH").mean() > 0.98
+    weathered_heavy = z.isin(["LCH", "OXD"]) & (d["density_t_m3"] >= 2.45)
+    assert weathered_heavy.sum() > 3
+    assert (d.loc[weathered_heavy, "method"] == "ARCH-WAX").mean() > 0.9
+
+
+def _downhole_relative_nugget(z: pd.DataFrame, units: list[str]) -> float:
+    """Relative nugget of 4 m Cu composites along the holes (hypogene ``units``).
+
+    Pairs of consecutive 2 m samples make 4 m composites (the estimation support); the
+    semivariogram of the composites along each hole at 4, 8 and 12 m, divided by their variance, is
+    extrapolated to zero distance, as the variography fixes its nugget (ADR-0008).
+    """
+    s = z[(z["zone"] == "HYP") & z["unit"].isin(units)].sort_values(["hole_id", "from_m"])
+    pairs: dict[int, list[np.ndarray]] = {1: [], 2: [], 3: []}
+    comps = []
+    for _, g in s.groupby("hole_id"):
+        cu, f = g["cu_pct"].astype(float).to_numpy(), g["from_m"].to_numpy(float)
+        n = len(cu) // 2
+        whole = (f[1 : 2 * n : 2] - f[0 : 2 * n : 2]) == 2.0
+        c = (0.5 * (cu[0 : 2 * n : 2] + cu[1 : 2 * n : 2]))[whole]
+        comps.append(c)
+        for k in pairs:
+            if len(c) > k:
+                pairs[k].append(0.5 * (c[k:] - c[:-k]) ** 2)
+    var = float(np.concatenate(comps).var())
+    gamma = np.array([np.concatenate(pairs[k]).mean() for k in pairs]) / var
+    intercept = np.polyfit([4.0, 8.0, 12.0], gamma, 1)[1]
+    return float(np.clip(intercept, 0.0, gamma[0]))
+
+
+def test_copper_nugget_is_in_a_realistic_porphyry_range(clean: SyntheticDataset) -> None:
+    """Spec 004 AC75: short-scale Cu variability is a realistic share of the sill.
+
+    The generator used to give 2-6 % in the pipeline's variograms (4 % and 2 % by this measure on
+    this set): too smooth for porphyry copper. The target, 10-35 % of the sill for 4 m Cu
+    composites, is a stated assumption (``GradeConfig.nugget_sd``, ``docs/methodology.md``
+    Section 1), not a value read from a cited deposit.
+    """
+    z = _zoned_samples(clean)
+    stock = _downhole_relative_nugget(z, ["POR", "PO2", "BRX"])
+    halo = _downhole_relative_nugget(z, ["AND", "VCL"])
+    assert 0.10 <= stock <= 0.35
+    assert 0.10 <= halo <= 0.35
 
 
 def test_sequential_copper_exists_only_where_copper_is_oxidised(clean: SyntheticDataset) -> None:

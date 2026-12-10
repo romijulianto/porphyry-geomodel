@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LogNorm
 from numpy.typing import NDArray
 
 from porphyry_geomodel.application.estimation_models import (
@@ -25,6 +26,40 @@ BLUE, ORANGE, GREEN, VERMILION, GREY, BLACK = (
     "#0072B2", "#E69F00", "#009E73", "#D55E00", "#7f7f7f", "#000000",
 )  # fmt: skip
 ELEMENT_LABEL = {"cu": "Cu (%)", "au": "Au (g/t)"}
+ELEMENT_NAME = {"cu": "Cu", "au": "Au"}
+# block and composite coordinates are in the local mine grid (ADR-0012), not UTM easting/northing
+AXIS_LABEL = {"x": "X (mine grid, m)", "y": "Y (mine grid, m)", "z": "RL (m)"}
+GRADE_FLOOR = 0.005  # lowest grade on a log ramp: about the detection limit of Cu in %
+
+
+def axis_label(axis: str) -> str:
+    """Axis label of a plan, section or swath in mine-grid coordinates."""
+    return AXIS_LABEL[axis]
+
+
+def standardised_label(element: str) -> str:
+    """Y label of a standardised variogram: it is dimensionless (sill 1), so no grade unit."""
+    return f"standardised variogram of {ELEMENT_NAME.get(element, element)} (sill 1, no unit)"
+
+
+def declustering_label(element: str) -> str:
+    """Y label of the declustering curve: a ratio of two means, so no grade unit."""
+    return f"declustered / naive mean of {ELEMENT_NAME.get(element, element)} (ratio, no unit)"
+
+
+def grade_norm(values: Array, upper_pct: float = 99.0) -> LogNorm:
+    """Logarithmic colour ramp from the 1st to the ``upper_pct`` percentile of positive grades.
+
+    Grades are skewed over two orders of magnitude (distal halo about 0.02 %, stock about 0.4 %):
+    a linear ramp shows the halo as one flat colour and saturates the stock.
+    """
+    v = np.asarray(values, dtype=float)
+    v = v[np.isfinite(v) & (v > 0)]
+    if not v.size:
+        return LogNorm(vmin=GRADE_FLOOR, vmax=1.0)
+    lo = max(float(np.percentile(v, 1)), GRADE_FLOOR)
+    hi = max(float(np.percentile(v, upper_pct)), 10.0 * lo)
+    return LogNorm(vmin=lo, vmax=hi)
 
 
 def _save(fig: plt.Figure, path: Path, dpi: int = 130) -> None:
@@ -33,8 +68,17 @@ def _save(fig: plt.Figure, path: Path, dpi: int = 130) -> None:
     plt.close(fig)
 
 
-def _footer(fig: plt.Figure) -> None:
-    fig.text(0.5, -0.02, DISCLAIMER, ha="center", va="top", fontsize=7, color=GREY)
+def _footer(fig: plt.Figure, y: float = -0.02) -> None:
+    fig.text(0.5, y, DISCLAIMER, ha="center", va="top", fontsize=7, color=GREY)
+
+
+def _legend_under(fig: plt.Figure, handles: list, labels: list[str]) -> None:  # type: ignore[type-arg]
+    """One row of legend under the axes, then the footer under it: no curve is covered."""
+    fig.legend(
+        handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=len(labels),
+        fontsize=8, frameon=False,
+    )  # fmt: skip
+    _footer(fig, y=-0.08)
 
 
 def plot_declustering(eda: EdaResult, path: Path) -> None:
@@ -49,7 +93,7 @@ def plot_declustering(eda: EdaResult, path: Path) -> None:
             )
         ax.axhline(1.0, color=GREY, lw=0.8)
         ax.set_xlabel("cell size (m)")
-        ax.set_ylabel(f"declustered / naive mean of {ELEMENT_LABEL[e]}")
+        ax.set_ylabel(declustering_label(e))
         ax.grid(alpha=0.25)
     axes[0].legend(fontsize=7)
     fig.suptitle("Cell declustering: star = chosen size (minimum declustered mean)", fontsize=10)
@@ -87,7 +131,7 @@ def plot_swaths(
             bars.set_yticks([])
             ax.set_zorder(bars.get_zorder() + 1)
             ax.patch.set_visible(False)
-        ax.set_xlabel({"x": "easting", "y": "northing", "z": "RL"}[axis] + " (m)")
+        ax.set_xlabel(axis_label(axis))
         ax.grid(alpha=0.25)
     axes[0].set_ylabel(ELEMENT_LABEL[element])
     axes[0].legend(fontsize=7)
@@ -116,7 +160,8 @@ def plot_truth_scatter(
             ax.set_xlabel(f"true {ELEMENT_LABEL[e]}")
             ax.set_ylabel(f"{method.upper()} {ELEMENT_LABEL[e]}")
             ax.grid(alpha=0.25)
-            ax.set_title(f"{method.upper()} vs true, {e.upper()}", fontsize=9)
+            ax.set_title(f"{method.upper()} vs true, {e.capitalize()}", fontsize=9)
+    fig.tight_layout()  # keeps the top row's x labels clear of the bottom row's titles
     _footer(fig)
     _save(fig, path)
 
@@ -138,11 +183,7 @@ def plot_visual_check(
     z0 = float(np.median(cen[por, 2])) if por.any() else float(cen[:, 2].mean())
     iy = int(np.clip(np.floor((y0 - d.y0) / d.dy), 0, d.ny - 1))
     iz = int(np.clip(np.floor((z0 - d.z0) / d.dz), 0, d.nz - 1))
-    vmax = (
-        float(np.nanpercentile(est.estimates["ok"]["cu"], 99))
-        if np.isfinite(est.estimates["ok"]["cu"]).any()
-        else 1.0
-    )
+    norm = grade_norm(est.estimates["ok"]["cu"])
     xyz = np.vstack([s.xyz for s in eda.samples.values()])
     cu = np.concatenate([s.values["cu"] for s in eda.samples.values()])
     (xmin, xmax), (ymin, ymax), (zmin, zmax) = d.extent()
@@ -155,28 +196,26 @@ def plot_visual_check(
         origin="lower",
         extent=(xmin, xmax, zmin, zmax),
         cmap="viridis",
-        vmin=0,
-        vmax=vmax,
+        norm=norm,
         aspect="equal",
     )
     ax.scatter(
         xyz[slab, 0],
         xyz[slab, 2],
-        c=cu[slab],
-        s=7,
+        c=np.clip(cu[slab], norm.vmin, None),
+        s=12,
         cmap="viridis",
-        vmin=0,
-        vmax=vmax,
+        norm=norm,
         edgecolors="black",
-        linewidths=0.6,
+        linewidths=0.25,
     )
-    ax.set_xlabel("easting (m)")
-    ax.set_ylabel("RL (m)")
+    ax.set_xlabel(axis_label("x"))
+    ax.set_ylabel(axis_label("z"))
     ax.set_title(
-        f"Section N {yc:.0f} (composites within 25 m) over OK Cu blocks\n(circles = composites; white = air, dyke or not estimated)",
+        f"Section Y {yc:.0f} (composites within 25 m) over OK Cu blocks\n(circles = composites; white = air, dyke or not estimated)",
         fontsize=9,
     )
-    fig.colorbar(im, ax=ax, label="Cu (%)", shrink=0.8)
+    fig.colorbar(im, ax=ax, label="Cu (%, log scale)", shrink=0.8)
     _footer(fig)
     _save(fig, path_section)
     slab = np.abs(xyz[:, 2] - zc) <= 15.0
@@ -186,28 +225,26 @@ def plot_visual_check(
         origin="lower",
         extent=(xmin, xmax, ymin, ymax),
         cmap="viridis",
-        vmin=0,
-        vmax=vmax,
+        norm=norm,
         aspect="equal",
     )
     ax.scatter(
         xyz[slab, 0],
         xyz[slab, 1],
-        c=cu[slab],
-        s=7,
+        c=np.clip(cu[slab], norm.vmin, None),
+        s=12,
         cmap="viridis",
-        vmin=0,
-        vmax=vmax,
+        norm=norm,
         edgecolors="black",
-        linewidths=0.6,
+        linewidths=0.25,
     )
-    ax.set_xlabel("easting (m)")
-    ax.set_ylabel("northing (m)")
+    ax.set_xlabel(axis_label("x"))
+    ax.set_ylabel(axis_label("y"))
     ax.set_title(
         f"Plan RL {zc:.0f} (composites within 15 m) over OK Cu blocks\n(circles = composites; white = air, dyke or not estimated)",
         fontsize=9,
     )
-    fig.colorbar(im, ax=ax, label="Cu (%)", shrink=0.8)
+    fig.colorbar(im, ax=ax, label="Cu (%, log scale)", shrink=0.8)
     _footer(fig)
     _save(fig, path_plan)
 
@@ -229,14 +266,50 @@ def plot_grade_tonnage(result: ResourceResult, path: Path) -> None:
     ax2.plot(
         result.curve_cutoffs, result.curve_au, color=ORANGE, marker="s", ms=3, label="Au (g/t)"
     )
-    ax2.set_ylabel("mean grade above cut-off")
+    ax2.set_ylabel("mean grade above cut-off (Cu %; Au g/t)")
     for c in result.params.cutoffs_cu_pct:
         ax.axvline(c, color=GREY, lw=0.6, ls=":")
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
-    ax.legend(h1 + h2, l1 + l2, fontsize=8, loc="upper center")
     ax.set_title("Grade-tonnage curve, Indicated + Inferred (illustrative)", fontsize=10)
-    _footer(fig)
+    fig.tight_layout()
+    _legend_under(fig, h1 + h2, l1 + l2)
+    _save(fig, path)
+
+
+def plot_nsr_grade_tonnage(result: ResourceResult, path: Path) -> None:
+    """Tonnes, Cu, Au and CuEq above each NSR cut-off: the basis of the statement (AC76)."""
+    curve = result.nsr_curve
+    if curve is None:
+        return
+    fig, ax = plt.subplots(figsize=(7.5, 4.4))
+    width = 0.8 * float(np.min(np.diff(curve.cutoffs))) if len(curve.cutoffs) > 1 else 1.0
+    ax.bar(curve.cutoffs, curve.tonnes / 1e6, width=width, color="#c9d6e2", label="tonnes (Mt)")
+    ax.set_xlabel("NSR cut-off (US$/t)")
+    ax.set_ylabel("tonnes above cut-off (Mt)")
+    ax2 = ax.twinx()
+    ax2.plot(curve.cutoffs, curve.cu, color=BLUE, marker="o", ms=3, label="Cu (%)")
+    ax2.plot(curve.cutoffs, curve.au, color=ORANGE, marker="s", ms=3, label="Au (g/t)")
+    ax2.plot(curve.cutoffs, curve.cueq, color=VERMILION, marker="^", ms=3, label="CuEq (%)")
+    ax2.set_ylabel("mean grade above cut-off (Cu, CuEq %; Au g/t)")
+    ax.axvline(curve.statement_cutoff, color="black", lw=0.9, ls="--")
+    ax.annotate(
+        f"statement cut-off US${curve.statement_cutoff:g}/t",
+        xy=(curve.statement_cutoff, 0.97),
+        xycoords=("data", "axes fraction"),
+        xytext=(4, 0),
+        textcoords="offset points",
+        fontsize=8,
+        va="top",
+    )
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.set_title(
+        "Grade-tonnage on the statement basis: classified blocks in the pit shell, by NSR",
+        fontsize=10,
+    )
+    fig.tight_layout()
+    _legend_under(fig, h1 + h2, l1 + l2)
     _save(fig, path)
 
 

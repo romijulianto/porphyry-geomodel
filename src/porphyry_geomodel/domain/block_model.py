@@ -51,6 +51,17 @@ class BlockModelDefinition:
         gz, gy, gx = np.meshgrid(zs, ys, xs, indexing="ij")
         return np.column_stack([gx.ravel(), gy.ravel(), gz.ravel()])
 
+    def indices_of(self, points: NDArray[np.float64]) -> NDArray[np.int64]:
+        """Linear index of the block containing each point, ``-1`` outside the grid."""
+        p = np.asarray(points, dtype=float).reshape(-1, 3)
+        ix = np.floor((p[:, 0] - self.x0) / self.dx).astype(np.int64)
+        iy = np.floor((p[:, 1] - self.y0) / self.dy).astype(np.int64)
+        iz = np.floor((p[:, 2] - self.z0) / self.dz).astype(np.int64)
+        inside = (
+            (ix >= 0) & (ix < self.nx) & (iy >= 0) & (iy < self.ny) & (iz >= 0) & (iz < self.nz)
+        )
+        return np.where(inside, ix + self.nx * (iy + self.ny * iz), -1)
+
     def index_of(self, x: float, y: float, z: float) -> int | None:
         """Linear index of the block containing a point, or ``None`` if outside."""
         ix = int(np.floor((x - self.x0) / self.dx))

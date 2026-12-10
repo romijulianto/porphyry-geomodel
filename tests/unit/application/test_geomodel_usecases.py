@@ -263,3 +263,49 @@ def test_import_surface_reads_derives_and_stores() -> None:
     assert footprint.area_m2 == 6.0
     assert path == Path("fp.geojson")
     assert store.saved == [footprint]
+
+
+# --- spec 004 AC73: where the model's fault comes from ----------------------------------------
+
+
+def test_a_given_plane_reaches_both_models_and_the_report() -> None:
+    from porphyry_geomodel.application.build_geological_model import FaultPlan
+    from porphyry_geomodel.domain.structural import FaultSurface
+
+    plane = FaultSurface.from_dip((100.0, 100.0, 1300.0), 70.0, 45.0, 30.0)
+    modeller = FakeModeller(0)
+    result = BuildGeologicalModel(
+        FakeRepository(clean_database(10)), modeller, CompositeSettings(), holdout_every=5,
+        fault=FaultPlan(method="plane", plane=plane),
+    ).execute()  # fmt: skip
+    assert [b.fault for b in modeller.built] == [plane, plane]
+    assert result.fault is not None
+    assert result.fault.source == "given plane"
+    assert result.validation.fault["source"] == "given plane"
+
+
+def test_without_broken_core_the_derived_fault_is_rejected_and_not_modelled() -> None:
+    from porphyry_geomodel.application.build_geological_model import FaultPlan
+
+    modeller = FakeModeller(0)
+    result = BuildGeologicalModel(
+        FakeRepository(clean_database(10)), modeller, CompositeSettings(), holdout_every=0,
+        fault=FaultPlan(method="derived"),
+    ).execute()  # fmt: skip
+    assert modeller.built[0].fault is None
+    assert result.fault is not None
+    assert result.fault.interpretation is not None
+    assert not result.fault.interpretation.accepted
+    assert result.fault.source == "none (interpretation rejected, no fallback)"
+    assert "holes" in result.validation.fault["reason"]
+
+
+def test_method_none_models_no_fault() -> None:
+    from porphyry_geomodel.application.build_geological_model import FaultPlan
+
+    modeller = FakeModeller(0)
+    BuildGeologicalModel(
+        FakeRepository(clean_database(6)), modeller, CompositeSettings(), holdout_every=0,
+        fault=FaultPlan(method="none"),
+    ).execute()  # fmt: skip
+    assert modeller.built[0].fault is None

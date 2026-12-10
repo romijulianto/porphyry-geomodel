@@ -95,6 +95,9 @@ def test_site_is_built_from_the_pipeline_outputs(tmp_path: Path) -> None:
     assert "pit optimisation is deferred" not in index
     assert "SRGI2013" in index
     report = (out / "report.html").read_text(encoding="utf-8")
+    # one run per page (spec 004 AC76): a site not built from the quoted run says so
+    assert "configs/default.yaml" in report
+    assert "numbers differ" in report
     assert "Curation query register" in report
     assert "Curation log summary" not in report
     layers = (out / "assets" / "layers.js").read_text(encoding="utf-8")

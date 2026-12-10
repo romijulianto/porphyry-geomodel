@@ -40,7 +40,8 @@ def model(config: ConfigOption = DEFAULT_CONFIG) -> None:
     """Build the GemPy geological model from the curated logs and validate it (AC7)."""
     s = Settings.from_yaml(config)
     started = time.perf_counter()
-    result = gc.build_geological_model(s).execute()
+    use_case = gc.build_geological_model(s)
+    result = use_case.execute()
     v = result.validation
     typer.echo(
         f"model: {v.n_holes} holes, contacts {v.n_contacts}, lithology agreement at "
@@ -59,9 +60,35 @@ def model(config: ConfigOption = DEFAULT_CONFIG) -> None:
             f"weathering {100 * v.weathering_vs_truth.fraction:.2f} %; "
             f"logs differ from truth: {v.log_vs_truth}"
         )
+    if result.fault is not None:
+        f = result.fault.summary()
+        detail = (
+            f": dip {f['dip_deg']:.1f} toward N{f['dip_azimuth_deg']:.0f}, throw {f['throw_m']:.1f} m"
+            if "dip_deg" in f
+            else ""
+        )
+        typer.echo(f"  fault {result.fault.source}{detail}")
+    m = s.modelling.model
+    f1 = v.audit.get("POR_f1") if v.audit else None
     if v.audit:
-        typer.echo(f"  accuracy vs true geometry {100 * v.audit['lithology_accuracy']:.1f} %")
-    if v.lithology.fraction < s.modelling.model.min_agreement:
+        typer.echo(
+            f"  accuracy vs true geometry {100 * v.audit['lithology_accuracy']:.1f} %; stock F1 "
+            f"{v.audit.get('POR_f1', float('nan')):.3f}, IoU {v.audit.get('POR_iou', float('nan')):.3f}"
+        )
+    if m.fault is not None and m.fault.sensitivity and v.audit:
+        rows = use_case.fault_sensitivity(result, m.fault.perturbation)
+        gc.fault_sensitivity_writer(s).write(rows)
+        for row in rows:
+            typer.echo(
+                f"  fault variant {row.variant}: near-fault accuracy "
+                f"{100 * row.audit.get('lithology_accuracy_near_fault', float('nan')):.1f} %, "
+                f"vs logs {100 * row.lithology_vs_logs:.2f} %"
+            )
+    failed = v.lithology.fraction < m.min_agreement
+    if f1 is not None and f1 < m.min_stock_f1:
+        typer.echo(f"  stock F1 {f1:.3f} is below the gate {m.min_stock_f1:.2f}")
+        failed = True
+    if failed:
         raise typer.Exit(code=1)
 
 

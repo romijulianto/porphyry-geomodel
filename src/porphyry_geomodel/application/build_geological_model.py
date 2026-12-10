@@ -1,6 +1,6 @@
 """Use case: build the 3D geological model from the curated drillholes and validate it (AC7)."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -15,12 +15,22 @@ from porphyry_geomodel.application.geomodel_ports import (
 from porphyry_geomodel.application.ports import DrillholeRepository
 from porphyry_geomodel.application.settings import CompositeSettings
 from porphyry_geomodel.domain.compositing import composite_hole
+from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.desurvey import DesurveyedTrace
 from porphyry_geomodel.domain.drillhole import Drillhole
+from porphyry_geomodel.domain.fault_interpretation import (
+    BrokenRun,
+    FaultCriteria,
+    FaultInterpretation,
+    broken_runs,
+    fault_variants,
+    interpret_fault,
+)
 from porphyry_geomodel.domain.structural import (
     AIR,
     LITHOLOGY_CODES,
     WEATHERING_CODES,
+    FaultSurface,
     StructuralInputs,
     StructuralParams,
     build_structural_inputs,
@@ -58,6 +68,73 @@ class ModelValidation:
     weathering_vs_truth: Agreement | None = None
     holdout_vs_truth: Agreement | None = None
     log_vs_truth: dict[str, float] = field(default_factory=dict)
+    fault: dict[str, object] = field(default_factory=dict)  # where the model's fault came from
+
+
+@dataclass(frozen=True)
+class FaultPlan:
+    """How the model gets its fault (spec 004 AC73). The generator's plane is never an input.
+
+    ``method``:
+
+    - ``derived``: interpreted from the data (broken core in fresh rock and the offset host
+      contact, :mod:`porphyry_geomodel.domain.fault_interpretation`); when the interpretation is
+      rejected, ``fallback`` is used if one is stated, otherwise no fault;
+    - ``plane``: ``plane``, a plane stated by the geologist (``note`` says how it was made, for
+      example deliberately perturbed);
+    - ``none``: no fault.
+    """
+
+    method: str = "derived"
+    criteria: FaultCriteria = field(default_factory=FaultCriteria)
+    plane: FaultSurface | None = None
+    fallback: FaultSurface | None = None
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class FaultReport:
+    """The fault the model used, where it came from and the interpretation behind it."""
+
+    method: str
+    source: str
+    surface: FaultSurface | None
+    interpretation: FaultInterpretation | None = None
+    note: str = ""
+
+    def summary(self) -> dict[str, object]:
+        """Flat record for the model report."""
+        out: dict[str, object] = {"method": self.method, "source": self.source}
+        if self.note:
+            out["note"] = self.note
+        if self.surface is not None:
+            n = np.array(self.surface.normal)
+            out.update(
+                point=list(self.surface.point),
+                dip_deg=float(np.degrees(np.arccos(np.clip(n[2], -1.0, 1.0)))),
+                dip_azimuth_deg=float(np.degrees(np.arctan2(n[0], n[1])) % 360.0),
+                throw_m=self.surface.throw_m,
+            )
+        i = self.interpretation
+        if i is not None:
+            out.update(
+                reason=i.reason, accepted=i.accepted, broken_runs=i.n_runs,
+                broken_runs_used=i.n_runs_used, holes=i.n_holes, plane_rms_m=i.rms_m,
+                throw_se_m=i.throw_se_m, host_picks_hanging=i.n_picks_hanging,
+                host_picks_foot=i.n_picks_foot,
+            )  # fmt: skip
+        return out
+
+
+@dataclass(frozen=True)
+class FaultSensitivityRow:
+    """Agreement of the model built with one fault variant (spec 004 AC73)."""
+
+    variant: str
+    surface: FaultSurface | None
+    lithology_vs_logs: float
+    lithology_vs_truth: float
+    audit: dict[str, float]
 
 
 @dataclass(frozen=True)
@@ -68,6 +145,31 @@ class GeologicalModelResult:
     inputs: StructuralInputs
     validation: ModelValidation
     holes: tuple[Drillhole, ...]
+    fault: FaultReport | None = None
+
+
+def interpret_fault_from_logs(
+    db: DrillholeDatabase,
+    holes: list[Drillhole],
+    traces: dict[str, DesurveyedTrace],
+    criteria: FaultCriteria,
+    min_run_m: float,
+) -> FaultInterpretation:
+    """The fault read from the core runs and the host contact picks of ``holes`` only."""
+    ids = {h.collar.hole_id for h in holes} & set(traces)
+    selected = (r for r in db.core_runs if r.hole_id in ids)
+    runs = []
+    for h, f, t in broken_runs(selected, db.lithologies, criteria):
+        x, y, z = (float(v) for v in traces[h].positions_at([0.5 * (f + t)])[0])
+        runs.append(BrokenRun(h, f, t, (x, y, z)))
+    picks = [
+        c.xyz
+        for h in holes
+        if h.collar.hole_id in ids
+        for c in pick_contacts(h, traces[h.collar.hole_id], "lithology", min_run_m)
+        if {c.above, c.below} == {"VCL", "AND"}
+    ]
+    return interpret_fault(runs, np.array(picks, dtype=float).reshape(-1, 3), criteria)
 
 
 def holdout_split(hole_ids: list[str], every: int) -> tuple[list[str], list[str]]:
@@ -168,8 +270,13 @@ class BuildGeologicalModel:
         auditor: ModelAuditor | None = None,
         holdout_every: int = 5,
         truth: TrueGeologySource | None = None,
+        fault: FaultPlan | None = None,
     ) -> None:
-        """Wire the curated repository, the modeller and the optional store and auditor."""
+        """Wire the curated repository, the modeller and the optional store and auditor.
+
+        ``fault`` decides the model's fault (spec 004 AC73); without it the fault of
+        ``structural`` is used as it is.
+        """
         self._repository = repository
         self._modeller = modeller
         self._composite = composite
@@ -178,18 +285,54 @@ class BuildGeologicalModel:
         self._auditor = auditor
         self._holdout_every = holdout_every
         self._truth = truth
+        self._fault = fault
+
+    def _resolve_fault(
+        self, db: DrillholeDatabase, holes: list[Drillhole], traces: dict[str, DesurveyedTrace]
+    ) -> FaultReport | None:
+        """The fault the model uses, from the plan (``None``: keep the structural parameters')."""
+        plan = self._fault
+        if plan is None:
+            return None
+        if plan.method == "none":
+            return FaultReport("none", "none (by configuration)", None, note=plan.note)
+        if plan.method == "plane":
+            return FaultReport("plane", "given plane", plan.plane, note=plan.note)
+        if plan.method != "derived":
+            raise ValueError(f"unknown fault method {plan.method!r}")
+        found = interpret_fault_from_logs(
+            db, holes, traces, plan.criteria, self._structural.min_run_m
+        )
+        if found.accepted:
+            return FaultReport("derived", "interpreted from the data", found.surface, found)
+        if plan.fallback is not None:
+            return FaultReport(
+                "derived", "fallback plane (interpretation rejected)", plan.fallback, found,
+                plan.note,
+            )  # fmt: skip
+        return FaultReport("derived", "none (interpretation rejected, no fallback)", None, found)
+
+    def _params(self, report: FaultReport | None) -> StructuralParams:
+        if report is None:
+            return self._structural
+        return replace(self._structural, fault=report.surface)
 
     def execute(self, validate: bool = True) -> GeologicalModelResult:
         """Fit the model on all holes; validate at composites and on held-out holes."""
         db = self._repository.load()
         holes, _ = db.build_drillholes()
         traces = DesurveyHoles(self._repository).execute(db).traces
-        inputs = build_inputs(holes, traces, self._structural)
+        fault = self._resolve_fault(db, holes, traces)
+        params = self._params(fault)
+        inputs = build_inputs(holes, traces, params)
         model = self._modeller.build(inputs)
+        fault_summary = fault.summary() if fault is not None else {}
         if not validate:
             empty = Agreement(0, float("nan"), {}, {})
-            val = ModelValidation(empty, empty, None, len(holes), 0, inputs.n_contacts)
-            return GeologicalModelResult(model, inputs, val, tuple(holes))
+            val = ModelValidation(
+                empty, empty, None, len(holes), 0, inputs.n_contacts, fault=fault_summary
+            )
+            return GeologicalModelResult(model, inputs, val, tuple(holes), fault)
         located = _located_composites(holes, traces, self._composite)
         xyz = np.array([x[1] for x in located])
         lith = _agreement(model.lithology_at(xyz), [x[2] for x in located], LITHOLOGY_CODES)
@@ -204,7 +347,9 @@ class BuildGeologicalModel:
             )
             fit = [h for h in holes if h.collar.hole_id in set(fit_ids)]
             held = [h for h in holes if h.collar.hole_id in set(held_ids)]
-            cv_model = self._modeller.build(build_inputs(fit, traces, self._structural))
+            # the held-out holes inform neither the contacts nor the fault of the cross-check
+            cv_params = self._params(self._resolve_fault(db, fit, traces))
+            cv_model = self._modeller.build(build_inputs(fit, traces, cv_params))
             cv_located = _located_composites(held, traces, self._composite)
             if cv_located:
                 cv_xyz = np.array([x[1] for x in cv_located])
@@ -225,10 +370,46 @@ class BuildGeologicalModel:
             vs_truth[1],
             holdout_truth,
             vs_truth[2],
+            fault_summary,
         )
         if self._store:
             self._store.save(validation, inputs)
-        return GeologicalModelResult(model, inputs, validation, tuple(holes))
+        return GeologicalModelResult(model, inputs, validation, tuple(holes), fault)
+
+    def fault_sensitivity(
+        self, result: GeologicalModelResult, shifts: tuple[float, float, float]
+    ) -> list[FaultSensitivityRow]:
+        """Rebuild the model with the fault shifted one parameter at a time, and with none.
+
+        ``shifts`` are the dip (degrees), position along the normal (m) and throw (m). Every
+        variant is scored like the model itself: agreement with the logs at the composites,
+        with the true geology there, and the truth audit (which also scores the volume near the
+        true fault). Without a fault in ``result`` only the run without a fault is scored.
+        """
+        db = self._repository.load()
+        holes = list(result.holes)
+        traces = DesurveyHoles(self._repository).execute(db).traces
+        located = _located_composites(holes, traces, self._composite)
+        xyz = np.array([x[1] for x in located])
+        surface = result.inputs.fault
+        variants = fault_variants(surface, shifts) if surface is not None else {"no fault": None}
+        rows = []
+        for name, variant in variants.items():
+            inputs = build_inputs(holes, traces, replace(self._structural, fault=variant))
+            model = self._modeller.build(inputs)
+            logs = _agreement(model.lithology_at(xyz), [x[2] for x in located], LITHOLOGY_CODES)
+            truth = self._against_truth(model, located)[0]
+            audit = self._auditor.audit(model, inputs) if self._auditor else {}
+            rows.append(
+                FaultSensitivityRow(
+                    name,
+                    variant,
+                    logs.fraction,
+                    truth.fraction if truth is not None else float("nan"),
+                    audit,
+                )
+            )
+        return rows
 
     def _against_truth(
         self, model: GeologicalModel, located: Located

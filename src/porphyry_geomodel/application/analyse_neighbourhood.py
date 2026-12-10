@@ -9,8 +9,13 @@ Sequential sweeps (ADR-0009), each pooled over the main domains:
    ``slope_tolerance`` of the best mean slope.
 3. Smallest neighbourhood (``min_samples``) on test positions anywhere in the domain: the
    largest that still estimates ``min_coverage`` of the blocks the most permissive one does.
+   Only candidates above ``max_per_hole`` are tried, so two holes inform every block.
 4. Discretisation of the parent block: the fewest points whose block variance is within
    ``variance_tolerance`` of the finest candidate, for every domain model.
+
+The parent sweep is repeated on typical positions (median distance to the data) and reported
+beside the decision, which stays on the well-informed positions: there the parent size is
+limited by the data spacing, not by the extrapolation (spec 004 AC74).
 """
 
 from dataclasses import replace
@@ -31,7 +36,7 @@ from porphyry_geomodel.application.estimation_models import (
 )
 from porphyry_geomodel.application.estimation_ports import KnaWriter, NeighbourhoodProbe
 from porphyry_geomodel.domain.blocks import BlockModel
-from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, block_domain_index
+from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, model_domain_index
 from porphyry_geomodel.domain.kriging import block_variance, discretisation_offsets
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
 
@@ -61,11 +66,13 @@ class AnalyseNeighbourhood:
         """Run the four sweeps and return every candidate with the plan chosen."""
         p, rule = self._p, self._rule
         d = blocks.definition
-        domain_index = block_domain_index(blocks.lithology, blocks.weathering)
+        domain_index = model_domain_index(blocks)
         domains = [n for n in p.domains if n in eda.samples and (n, p.element) in fits]
         rng = np.random.default_rng(p.seed)
         informed: dict[str, NDArray[np.int64]] = {}
         anywhere: dict[str, NDArray[np.int64]] = {}
+        typical: dict[str, NDArray[np.int64]] = {}
+        typical_m: list[float] = []
         centroids = d.centroids()
         for name in domains:
             subs = np.flatnonzero(domain_index == ALL_DOMAINS.index(name))
@@ -76,7 +83,38 @@ class AnalyseNeighbourhood:
             near = pool[dist <= p.informed_m]
             informed[name] = rng.choice(near, min(near.size, p.n_test), replace=False)
             anywhere[name] = pool[: p.n_test]
+            median = float(np.median(dist))
+            order = np.argsort(np.abs(dist - median), kind="stable")[: p.n_test]
+            typical[name] = pool[order]
+            typical_m += [median, float(dist[order].min()), float(dist[order].max())]
         reasons: list[str] = []
+        minima = tuple(m for m in p.min_samples if m > rule.max_per_hole)
+        skipped = [m for m in p.min_samples if m <= rule.max_per_hole]
+        if skipped:
+            reasons.append(
+                f"min samples {', '.join(map(str, skipped))} skipped: not above max_per_hole "
+                f"{rule.max_per_hole}, so one hole could inform a block alone"
+            )
+        if not minima:
+            minima = (rule.min_samples,)
+        n_inf = sum(len(v) for v in informed.values())
+        n_any = sum(len(v) for v in anywhere.values())
+        n_typ = sum(len(v) for v in typical.values())
+        medians = typical_m[0::3]
+        labels = (
+            (
+                "parent size",
+                f"{n_inf} well-informed positions (sub-blocks within {p.informed_m:g} m "
+                "of a composite)",
+            ),
+            (
+                "parent size (typical)",
+                f"{n_typ} typical positions (median distance to the nearest composite, "
+                f"{_span(medians)} m by domain)",
+            ),
+            ("max samples", f"{n_inf} well-informed positions (within {p.informed_m:g} m)"),
+            ("min samples", f"{n_any} positions anywhere in the domain"),
+        )
         grids: dict[Size, ParentGrid] = {}
         for size in p.parent_sizes:
             try:
@@ -141,6 +179,24 @@ class AnalyseNeighbourhood:
             f"{p.efficiency_tolerance} of the best {best:.3f} (slope {size_row.slope_mean:.3f}); "
             "the smallest such candidate"
         )
+        # 1b. the same sweep at typical positions, reported beside the decision
+        stage1b = [
+            run("parent size (typical)", s, rule.max_samples, rule.min_samples, typical)
+            for s in grids
+        ]
+        if stage1b:
+            pick = [r for r in stage1b if r.slope_mean >= p.min_slope] or stage1b
+            top = max(r.efficiency_mean for r in pick)
+            alt = min(
+                (r for r in pick if r.efficiency_mean >= top - p.efficiency_tolerance),
+                key=lambda r: float(np.prod(r.parent_size)),
+            )
+            here = next(r for r in stage1b if r.parent_size == size)
+            reasons.append(
+                f"at typical positions (median distance {_span(medians)} m) the parent "
+                f"{_fmt(size)} m has efficiency {here.efficiency_mean:.3f} and slope "
+                f"{here.slope_mean:.3f}; the same rule there would choose {_fmt(alt.parent_size)} m"
+            )
         # 2. largest neighbourhood
         stage2 = [run("max samples", size, m, rule.min_samples, informed) for m in p.max_samples]
         best = max(r.slope_mean for r in stage2)
@@ -153,7 +209,7 @@ class AnalyseNeighbourhood:
             f"{p.slope_tolerance} of the best {best:.3f}; the fewest samples that do"
         )
         # 3. smallest neighbourhood
-        stage3 = [run("min samples", size, max_row.max_samples, m, anywhere) for m in p.min_samples]
+        stage3 = [run("min samples", size, max_row.max_samples, m, anywhere) for m in minima]
         most = max(r.n_estimated for r in stage3)
         covering = [r for r in stage3 if r.n_estimated >= p.min_coverage * most]
         min_row = max(covering, key=lambda r: r.min_samples)
@@ -177,7 +233,7 @@ class AnalyseNeighbourhood:
         plan = NeighbourhoodPlan(
             size, disc_row.discretisation, min_row.min_samples, max_row.max_samples
         )
-        result = KnaResult(tuple(rows), plan, tuple(reasons), p)
+        result = KnaResult(tuple(rows), plan, tuple(reasons), p, labels)
         if self._writer is not None:
             self._writer.write(result)
         return result
@@ -238,6 +294,14 @@ def _nearest(points: Array, samples: Array, chunk: int = 1000) -> Array:
         d2 = (block**2).sum(axis=1)[:, None] + s2[None, :] - 2.0 * block @ samples.T
         out[start : start + chunk] = np.sqrt(np.maximum(d2.min(axis=1), 0.0))
     return out
+
+
+def _span(values: list[float]) -> str:
+    """``a`` or ``a-b`` (rounded metres) for a list of distances."""
+    if not values:
+        return "n/a"
+    lo, hi = round(min(values)), round(max(values))
+    return f"{lo}" if lo == hi else f"{lo}-{hi}"
 
 
 def _fmt(size: tuple[float, ...]) -> str:

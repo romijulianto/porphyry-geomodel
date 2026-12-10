@@ -5,7 +5,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from porphyry_geomodel.application.build_geological_model import interpret_fault_from_logs
+from porphyry_geomodel.application.desurvey_holes import DesurveyHoles
 from porphyry_geomodel.domain.structural import AIR, LITHOLOGY_CODES
+from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticDataset
 from porphyry_geomodel.interfaces import geomodel_container as gc
 from porphyry_geomodel.interfaces.settings import Settings
@@ -37,7 +40,41 @@ def test_ac7_lithology_agreement_at_composites(settings: Settings) -> None:
     assert v.audit["lithology_accuracy"] > 0.6  # against the generator's true geometry
     report = (gc.model_dir(settings) / "model_report.md").read_text(encoding="utf-8")
     assert "Lithology" in report
+    assert "Fault" in report  # its source and, when interpreted, the plane and its quality
     assert (gc.model_dir(settings) / "structural_inputs").is_dir()
+
+
+def test_the_model_fault_comes_from_the_stated_method_not_the_generator(
+    settings: Settings,
+) -> None:
+    """Spec 004 AC73: the fault is read from the curated logs; the generator's plane is no input."""
+    gc.build_curator(settings).execute()
+    result = gc.build_geological_model(settings).execute(validate=False)
+    stated = settings.modelling.model.fault
+    assert stated is not None
+    assert stated.method == "derived"
+    assert result.fault is not None
+    assert result.fault.method == "derived"
+    # the same interpretation, repeated from the curated database alone, gives the same plane
+    repo = gc.curated_repository(settings)
+    db = repo.load()
+    holes, _ = db.build_drillholes()
+    traces = DesurveyHoles(repo).execute(db).traces
+    again = interpret_fault_from_logs(
+        db, holes, traces, stated.plan().criteria, settings.modelling.model.pick_min_run_m
+    )
+    found = result.fault.interpretation
+    assert found is not None
+    assert (found.accepted, found.reason, found.surface) == (
+        again.accepted,
+        again.reason,
+        again.surface,
+    )
+    expected = again.surface if again.accepted else None
+    assert result.inputs.fault == expected
+    truth = SyntheticConfig().fault
+    if result.inputs.fault is not None:  # an estimate, never the generator's exact plane
+        assert result.inputs.fault.throw_m != pytest.approx(truth.throw_m, abs=1e-6)
 
 
 def test_block_model_is_coded_and_written(settings: Settings, built) -> None:  # type: ignore[no-untyped-def]

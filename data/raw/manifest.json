@@ -23,23 +23,7 @@
     "bdl_string": [
       {
         "element": "au",
-        "sample_id": "S012698"
-      },
-      {
-        "element": "au",
-        "sample_id": "S018407"
-      },
-      {
-        "element": "au",
-        "sample_id": "S008266"
-      },
-      {
-        "element": "au",
-        "sample_id": "S010170"
-      },
-      {
-        "element": "au",
-        "sample_id": "S005752"
+        "sample_id": "S018417"
       },
       {
         "element": "au",
@@ -47,27 +31,43 @@
       },
       {
         "element": "au",
-        "sample_id": "S010181"
+        "sample_id": "S010176"
       },
       {
         "element": "au",
-        "sample_id": "S004283"
+        "sample_id": "S023302"
       },
       {
         "element": "au",
-        "sample_id": "S003177"
+        "sample_id": "S032348"
       },
       {
         "element": "au",
-        "sample_id": "S005107"
+        "sample_id": "S005750"
       },
       {
         "element": "au",
-        "sample_id": "S005103"
+        "sample_id": "S032523"
       },
       {
         "element": "au",
-        "sample_id": "S005097"
+        "sample_id": "S004854"
+      },
+      {
+        "element": "au",
+        "sample_id": "S005110"
+      },
+      {
+        "element": "au",
+        "sample_id": "S028201"
+      },
+      {
+        "element": "au",
+        "sample_id": "S026079"
+      },
+      {
+        "element": "au",
+        "sample_id": "S004284"
       }
     ],
     "biased_crm_batch": [
@@ -77,16 +77,16 @@
     ],
     "blank_contamination": [
       {
+        "sample_id": "S006258"
+      },
+      {
         "sample_id": "S007672"
       },
       {
-        "sample_id": "S006260"
+        "sample_id": "S008968"
       },
       {
-        "sample_id": "S007039"
-      },
-      {
-        "sample_id": "S003551"
+        "sample_id": "S013863"
       }
     ],
     "collar_elevation_outlier": [
@@ -96,14 +96,14 @@
     ],
     "crm_mislabel": [
       {
-        "labelled_as": "CRM-L",
-        "sample_id": "S010675",
-        "true_crm": "CRM-H"
+        "labelled_as": "CRM-H",
+        "sample_id": "S029774",
+        "true_crm": "CRM-M"
       },
       {
-        "labelled_as": "CRM-H",
-        "sample_id": "S018865",
-        "true_crm": "CRM-M"
+        "labelled_as": "CRM-M",
+        "sample_id": "S012327",
+        "true_crm": "CRM-L"
       }
     ],
     "duplicate_collar": [
@@ -116,16 +116,16 @@
     ],
     "duplicate_sample_id": [
       {
-        "sample_id": "S016358"
+        "sample_id": "S003408"
       },
       {
-        "sample_id": "S014396"
+        "sample_id": "S033893"
       },
       {
-        "sample_id": "S020049"
+        "sample_id": "S032789"
       },
       {
-        "sample_id": "S014300"
+        "sample_id": "S032237"
       }
     ],
     "from_ge_to": [
@@ -139,7 +139,7 @@
       },
       {
         "hole_id": "BH109",
-        "sample_id": "S031313"
+        "sample_id": "S031312"
       },
       {
         "hole_id": "BH116",
@@ -157,25 +157,25 @@
       },
       {
         "hole_id": "BH100",
-        "sample_id": "S029219"
+        "sample_id": "S029218"
       }
     ],
     "interval_gap": [
       {
         "hole_id": "BH023",
-        "sample_id": "S007760"
+        "sample_id": "S007761"
       },
       {
         "hole_id": "BH060",
-        "sample_id": "S018647"
+        "sample_id": "S018649"
       },
       {
         "hole_id": "BH030",
-        "sample_id": "S009924"
+        "sample_id": "S009925"
       },
       {
         "hole_id": "BH012",
-        "sample_id": "S003889"
+        "sample_id": "S003888"
       },
       {
         "hole_id": "BH119",
@@ -197,7 +197,7 @@
     "overlapping_interval": [
       {
         "hole_id": "BH066",
-        "sample_id": "S020297"
+        "sample_id": "S020299"
       },
       {
         "hole_id": "BH034",
@@ -209,11 +209,11 @@
       },
       {
         "hole_id": "BH117",
-        "sample_id": "S033064"
+        "sample_id": "S033065"
       },
       {
         "hole_id": "BH032",
-        "sample_id": "S010499"
+        "sample_id": "S010497"
       },
       {
         "hole_id": "BH039",
@@ -223,27 +223,27 @@
     "sentinel_value": [
       {
         "element": "cu_pct",
-        "sample_id": "S018044"
+        "sample_id": "S015305"
       },
       {
         "element": "au_ppm",
-        "sample_id": "S012007"
+        "sample_id": "S016409"
       },
       {
         "element": "cu_pct",
-        "sample_id": "S003127"
+        "sample_id": "S009566"
       },
       {
         "element": "au_ppm",
-        "sample_id": "S020473"
+        "sample_id": "S024206"
       },
       {
         "element": "cu_pct",
-        "sample_id": "S029599"
+        "sample_id": "S009937"
       },
       {
         "element": "au_ppm",
-        "sample_id": "S008350"
+        "sample_id": "S012726"
       }
     ]
   },

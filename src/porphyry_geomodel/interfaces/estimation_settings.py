@@ -7,12 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from porphyry_geomodel.application.estimation_models import (
     ContactParams,
     EdaParams,
+    HaloParams,
     KnaParams,
+    OrientationParams,
     ResourceParams,
     SearchRule,
     ValidationParams,
     VariographyParams,
 )
+from porphyry_geomodel.domain.metallurgy import SpeciesRecovery
 from porphyry_geomodel.domain.pit import MetallurgicalRecovery, PitEconomics
 from porphyry_geomodel.domain.resource import ClassificationRules, DensityTable, MetalPrices
 from porphyry_geomodel.domain.top_cut import TopCutRules
@@ -88,7 +91,7 @@ class SearchSettings(_Model):
     factor: float = 1.0
     min_radius_m: float = 100.0
     max_radius_m: float = 300.0
-    min_samples: int = 4
+    min_samples: int = 5  # above max_per_hole: two holes inform every block (spec 004 AC74)
     max_samples: int = 24
     max_per_hole: int = 4
     candidates: int = 64
@@ -124,6 +127,35 @@ class PitSettings(_Model):
     )
 
 
+class SequentialCuSettings(_Model):
+    """Metallurgical class and recovery per block from sequential copper (spec 004 AC72).
+
+    Recoveries are illustrative round numbers, not test work: flotation of the residual
+    (primary sulphide) and cyanide-soluble (secondary sulphide) copper; acid-soluble copper does
+    not float, and a block with ``soluble_limit`` or more of it has no route. A hypogene domain
+    with fewer than ``min_domain_samples`` samples is assumed primary sulphide.
+    """
+
+    enabled: bool = True
+    radius_m: float = 100.0
+    max_samples: int = 8
+    min_samples: int = 2
+    min_domain_samples: int = 20
+    primary_cu: float = 0.88
+    secondary_cu: float = 0.80
+    soluble_cu: float = 0.0
+    primary_au: float = 0.70
+    secondary_au: float = 0.60
+    soluble_limit: float = 0.5
+
+    def recovery(self) -> SpeciesRecovery:
+        """The domain recovery table."""
+        return SpeciesRecovery(
+            self.primary_cu, self.secondary_cu, self.soluble_cu, self.primary_au,
+            self.secondary_au, self.soluble_limit,
+        )  # fmt: skip
+
+
 class ResourceSettings(_Model):
     """Densities, classification rules, prices and cut-offs."""
 
@@ -152,6 +184,13 @@ class ResourceSettings(_Model):
     smooth_classes: bool = True
     smoothing_passes: int = 2
     pit: PitSettings = Field(default_factory=PitSettings)
+    # AC69: no grade farther below the deepest composite of a block's domain (within the
+    # search reach horizontally) than this; half the 90 m nominal drill spacing. null: no limit
+    max_below_data_m: float | None = 45.0
+    depth_band_m: float = 100.0
+    sequential_cu: SequentialCuSettings = Field(default_factory=SequentialCuSettings)
+    nsr_curve_max_usd_t: float = 40.0
+    nsr_curve_step_usd_t: float = 2.0
 
 
 class KnaSettings(_Model):
@@ -172,10 +211,37 @@ class KnaSettings(_Model):
     variance_tolerance: float = 0.01
 
 
+class HaloSettings(_Model):
+    """Proximal-halo sub-domain (``HaloParams``, spec 004 AC70)."""
+
+    enabled: bool = True
+    fraction: float = 0.25  # of the drop from the first bin to the distal mean
+    bin_m: float = 10.0
+    max_m: float = 300.0
+    min_count: int = 20
+    distance_m: float | None = None  # states the distance instead of reading it from the profile
+
+
+class OrientationSettings(_Model):
+    """Fan against geological orientation (``OrientationParams``, spec 004 AC71)."""
+
+    enabled: bool = True
+    domains: tuple[str, ...] = OrientationParams().domains
+    rmse_tolerance: float = 0.01
+    weak_contrast: float = 0.10
+    flat_tolerance: float = 0.01
+    flat_span_deg: float = 30.0
+
+
 class ContactSettings(_Model):
-    """Contact analysis between two domains (``ContactParams``)."""
+    """Contact analysis between two domains (``ContactParams``).
+
+    With the proximal halo split off, ``pair`` is analysed against the proximal halo and
+    ``halo_pair`` (proximal / distal) is analysed as well.
+    """
 
     pair: tuple[str, str] = ("POR_HYP", "HALO_HYP")
+    halo_pair: tuple[str, str] = ("HALO_PROX", "HALO_HYP")
     bin_m: float = 8.0
     max_m: float = 80.0
     jump_ratio: float = 0.5
@@ -191,6 +257,8 @@ class EstimationSettings(_Model):
     search: SearchSettings = Field(default_factory=SearchSettings)
     kna: KnaSettings = Field(default_factory=KnaSettings)
     contact: ContactSettings = Field(default_factory=ContactSettings)
+    halo: HaloSettings = Field(default_factory=HaloSettings)
+    orientation: OrientationSettings = Field(default_factory=OrientationSettings)
     validation: ValidationSettings = Field(default_factory=ValidationSettings)
     resource: ResourceSettings = Field(default_factory=ResourceSettings)
     docs_dir: str | None = None  # curated figures are copied here (for example docs/figures)
@@ -224,7 +292,24 @@ class EstimationSettings(_Model):
 
     def contact_params(self) -> ContactParams:
         """Contact analysis parameters."""
-        return ContactParams(**self.contact.model_dump())
+        return ContactParams(**self.contact.model_dump(exclude={"halo_pair"}))
+
+    def halo_params(self) -> HaloParams:
+        """Proximal-halo parameters."""
+        return HaloParams(**self.halo.model_dump())
+
+    def orientation_params(self) -> OrientationParams:
+        """Orientation test parameters (the geological azimuth is the variography's)."""
+        o = self.orientation
+        return OrientationParams(
+            enabled=o.enabled,
+            domains=o.domains,
+            geological=(self.variography.azimuth_deg, 0.0, 0.0),
+            rmse_tolerance=o.rmse_tolerance,
+            weak_contrast=o.weak_contrast,
+            flat_tolerance=o.flat_tolerance,
+            flat_span_deg=o.flat_span_deg,
+        )
 
     def validation_params(self) -> ValidationParams:
         """Validation parameters."""
@@ -260,4 +345,8 @@ class EstimationSettings(_Model):
                 recoveries={k: MetallurgicalRecovery(*v) for k, v in r.pit.recoveries.items()},
             ),
             pit_cell_m=r.pit.cell_m,
+            max_below_data_m=r.max_below_data_m,
+            depth_band_m=r.depth_band_m,
+            nsr_curve_max_usd_t=r.nsr_curve_max_usd_t,
+            nsr_curve_step_usd_t=r.nsr_curve_step_usd_t,
         )

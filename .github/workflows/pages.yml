@@ -21,7 +21,7 @@ jobs:
   build:
     name: build the pipeline and the static site
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90  # the default run takes about 18.5 minutes on a laptop (docs/publish.md)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -31,12 +31,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgl1 libxrender1
       - name: Install Python and dependencies
         run: uv sync
-      # configs/pages.yaml: same deposit and seed as the default, 20 m blocks, to stay well under
-      # 20 minutes on a hosted runner (see docs/publish.md).
+      # the default configuration: the site and the report come from the same run as the README
+      # and the methodology (spec 004 AC76; run time and size in docs/publish.md)
       - name: Run the pipeline
-        run: xvfb-run -a uv run pgm all --config configs/pages.yaml
+        run: xvfb-run -a uv run pgm all --config configs/default.yaml
       - name: Build the static site
-        run: xvfb-run -a uv run pgm site --config configs/pages.yaml --out site
+        run: xvfb-run -a uv run pgm site --config configs/default.yaml --out site
       # The notebooks are stored without outputs (TD-004): execute them here and publish the pages.
       # nbclient and ipykernel come with the dev group that `uv sync` installs; no new dependency.
       # A failure is reported but does not stop the site from being published.

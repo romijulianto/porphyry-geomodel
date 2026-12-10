@@ -62,14 +62,32 @@ live PostGIS tests run.
 - Optionally tag the release: `git tag -a v0.1.0 -m "0.1.0" && git push origin v0.1.0` and
   `gh release create v0.1.0 --title "0.1.0" --notes-file CHANGELOG.md`.
 
-## Why the Pages build uses `configs/pages.yaml`
+## Why the Pages build runs the default configuration
 
-The default configuration (10 m sub-blocks under a 20 x 20 x 10 m parent cell chosen by the
-kriging neighbourhood analysis, and a 10 m truth grid) takes about 10 minutes on a developer
-laptop: kriging about 4 minutes, then the synthetic data and truth grid, the block model, the
-interchange exports and the geological model at about 1 minute each. A hosted runner is slower,
-so the Pages workflow uses `configs/pages.yaml`: the same 120-hole deposit and seed, with 20 m
-blocks (one block per parent cell) and a 20 m truth grid. It takes about 7.5 minutes on the same
-laptop, and the workflow allows 45 minutes. The numbers on the hosted home page and in its
-appendices therefore differ from the default run quoted in the README and the methodology (for
-example the illustrative statement: 83 Mt against 78 Mt); the report page says so.
+The site and its report are built from the same run as the numbers in the README and the
+methodology: `pages.yml` runs `pgm all --config configs/default.yaml`, then `pgm site` (spec 004
+AC76). Every page names that configuration in its footer, and the report says that the method
+text and the appendices come from one run. A report never mixes two runs: a site built from any
+other configuration says that its numbers differ from the method text.
+
+Until spec 004 the Pages build used a coarser `configs/pages.yaml` (20 m blocks, a 20 m truth grid)
+to keep the hosted build short, so the hosted statement and appendices differed from the README
+(83 Mt against 78 Mt at the time). That configuration is removed.
+
+Measured on a developer laptop (2026-12-11, shared with other jobs), step by step:
+
+| Step | Time |
+|---|---:|
+| `synth` (data and the 10 m truth grid) | 67 s |
+| `model` (GemPy model, held-out refit and eight fault-sensitivity rebuilds) | 422 s |
+| `blockmodel` | 78 s |
+| `estimate` (variography, orientation test, neighbourhood analysis, kriging, validation) | 340 s |
+| `interop` | 60 s |
+| every other step, `site` included | 142 s |
+| **Total** | **about 18.5 minutes** |
+
+The site is 37 files and 5.5 MB, well under the GitHub Pages limits. A hosted runner can be
+slower than the laptop, so the build job allows 90 minutes (it allowed 45 for the coarser build
+of about 7.5 minutes). If the build ever approaches that limit, the fault-sensitivity rebuilds
+(`modelling.model.fault.sensitivity`) are the first candidate to move out of the Pages run, and
+the report must then say so.

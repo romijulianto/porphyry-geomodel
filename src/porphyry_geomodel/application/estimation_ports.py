@@ -13,8 +13,10 @@ from porphyry_geomodel.application.estimation_models import (
     EstimationRequest,
     EstimationResult,
     FittedVariogram,
+    HaloResult,
     KnaResult,
     NeighbourhoodMetrics,
+    OrientationResult,
     ResourceResult,
     ValidationResult,
     VariogramRequest,
@@ -60,6 +62,32 @@ class ContactWriter(Protocol):
 
     def write(self, result: ContactResult) -> None:
         """Write the profile table, the figure and the decision."""
+        ...
+
+
+class DistanceTransform(Protocol):
+    """Euclidean distance from every cell of a regular grid to the nearest masked cell."""
+
+    def distance(
+        self, mask: NDArray[np.bool_], spacing: tuple[float, float, float]
+    ) -> NDArray[np.float64]:
+        """Distances (same shape as ``mask``, 0 inside it); ``spacing`` per axis of ``mask``."""
+        ...
+
+
+class OrientationWriter(Protocol):
+    """Persists the orientation test."""
+
+    def write(self, result: OrientationResult) -> None:
+        """Write the comparison table and the choices."""
+        ...
+
+
+class HaloWriter(Protocol):
+    """Persists the proximal-halo analysis."""
+
+    def write(self, result: HaloResult) -> None:
+        """Write the profile, the trends and the decision."""
         ...
 
 

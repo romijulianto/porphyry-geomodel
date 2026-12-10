@@ -6,7 +6,7 @@ from pathlib import Path
 
 from porphyry_geomodel.application.assemble_bundle import AssembleBundle
 from porphyry_geomodel.application.build_block_model import BuildBlockModel
-from porphyry_geomodel.application.build_geological_model import BuildGeologicalModel
+from porphyry_geomodel.application.build_geological_model import BuildGeologicalModel, FaultPlan
 from porphyry_geomodel.application.curate_database import CurateDatabase
 from porphyry_geomodel.application.export_interop import ExportInterop, ImportSurface
 from porphyry_geomodel.application.geomodel_ports import InteropExporter
@@ -31,6 +31,7 @@ from porphyry_geomodel.infrastructure.interop.tsurf import TSurfExporter
 from porphyry_geomodel.infrastructure.modelling.gempy_modeller import GempyModeller
 from porphyry_geomodel.infrastructure.modelling.stores import (
     FileBlockModelStore,
+    FileFaultSensitivityWriter,
     FileModelArtifacts,
     FileModelReportStore,
 )
@@ -98,13 +99,18 @@ def build_geological_model(settings: Settings, audit: bool = True) -> BuildGeolo
             min_run_m=m.pick_min_run_m,
             padding_m=m.padding_m,
             z_padding_m=m.z_padding_m,
-            fault=None if m.fault is None else m.fault.surface(),
         ),
-        FileModelReportStore(model_dir(settings), m.min_agreement),
+        FileModelReportStore(model_dir(settings), m.min_agreement, m.min_stock_f1),
         SyntheticTruthAuditor(settings.synth, m.audit_points) if audit else None,
         m.holdout_every,
         CsvTrueGeologyLog(settings.paths.truth_dir / "true_log.csv"),
+        FaultPlan(method="none") if m.fault is None else m.fault.plan(),
     )
+
+
+def fault_sensitivity_writer(settings: Settings) -> FileFaultSensitivityWriter:
+    """Where the fault position sensitivity goes (``outputs/model``)."""
+    return FileFaultSensitivityWriter(model_dir(settings))
 
 
 def build_block_model(settings: Settings) -> BuildBlockModel:

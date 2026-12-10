@@ -20,6 +20,7 @@ GRAMS_PER_OZ = 31.1034768
 #: estimation domain -> metallurgical domain
 MET_DOMAIN = {
     "POR_HYP": "hypogene",
+    "HALO_PROX": "hypogene",
     "HALO_HYP": "hypogene",
     "SUPERGENE": "supergene",
     "OXIDE": "oxide",
@@ -91,6 +92,38 @@ def cu_equivalent_by_domain(
         factor = (econ.au_usd_per_oz / GRAMS_PER_OZ * rec.au) / (econ.cu_usd_per_t / 100.0 * rec.cu)
         out[sel] = cu_pct[sel] + au_gpt[sel] * factor
     return out
+
+
+def recoveries_by_domain(met_domain: NDArray[np.str_], econ: PitEconomics) -> tuple[Array, Array]:
+    """Copper and gold recovery of each block from its metallurgical domain (``0`` if none)."""
+    rec_cu = np.zeros(len(met_domain))
+    rec_au = np.zeros(len(met_domain))
+    for name, rec in econ.recoveries.items():
+        sel = met_domain == name
+        rec_cu[sel], rec_au[sel] = rec.cu, rec.au
+    return rec_cu, rec_au
+
+
+def nsr_from_recovery(
+    cu_pct: Array, au_gpt: Array, rec_cu: Array, rec_au: Array, econ: PitEconomics
+) -> Array:
+    """Net smelter return per tonne (USD/t) with a recovery per block."""
+    value: Array = (
+        np.nan_to_num(cu_pct) / 100.0 * rec_cu * econ.cu_usd_per_t
+        + np.nan_to_num(au_gpt) * rec_au * econ.au_usd_per_oz / GRAMS_PER_OZ
+    )
+    return econ.payable * value
+
+
+def cu_equivalent_from_recovery(
+    cu_pct: Array, au_gpt: Array, rec_cu: Array, rec_au: Array, econ: PitEconomics
+) -> Array:
+    """CuEq % with a recovery per block (``nan`` where copper is not recovered)."""
+    gold = econ.au_usd_per_oz / GRAMS_PER_OZ * rec_au
+    copper = econ.cu_usd_per_t / 100.0 * rec_cu
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = cu_pct + au_gpt * gold / copper
+    return np.where(rec_cu > 0, out, np.nan)
 
 
 def block_value(tonnes: Array, nsr: Array, econ: PitEconomics) -> Array:

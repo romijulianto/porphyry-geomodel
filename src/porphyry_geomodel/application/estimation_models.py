@@ -1,13 +1,17 @@
 """Parameter objects and result objects of the estimation use cases."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from numpy.typing import NDArray
 
+from porphyry_geomodel.domain.block_model import BlockModelDefinition
+from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.contact import BoundaryChoice, ContactProfile
 from porphyry_geomodel.domain.declustering import DeclusterResult
 from porphyry_geomodel.domain.estimate_validation import ErrorMetrics, SwathProfile
+from porphyry_geomodel.domain.halo import DistanceProfile, HaloDistance, Trend
+from porphyry_geomodel.domain.metallurgy import SpeciesRecovery
 from porphyry_geomodel.domain.pit import PitEconomics
 from porphyry_geomodel.domain.resource import (
     ClassificationRules,
@@ -91,6 +95,8 @@ class VariographyParams:
     samples_per_composite: float = 2.0
     thin_domain_m: float = 60.0
     unfold_thin: bool = True
+    #: shells around the stock: thin in the holes but never a flat sheet, so never unfolded
+    shells: tuple[str, ...] = ("HALO_PROX",)
     max_points: int = 6000
     min_pairs: int = 30
     min_composites: int = 150
@@ -125,18 +131,30 @@ class SearchParams:
 
 @dataclass(frozen=True)
 class SearchRule:
-    """How the search radii follow the variogram ranges."""
+    """How the search radii follow the variogram ranges.
+
+    ``min_samples`` must exceed ``max_per_hole``, so that at least two holes inform every
+    estimate (spec 004 AC74): one hole alone gives a block the grade of a single intersection.
+    """
 
     factor: float = 1.0
     min_radius_m: float = 100.0
     max_radius_m: float = 300.0
-    min_samples: int = 4
+    min_samples: int = 5
     max_samples: int = 24
     max_per_hole: int = 4
     candidates: int = 64
     max_distance_m: float = 150.0
     discretisation: tuple[int, int, int] = (2, 2, 2)
     idw_power: float = 2.0
+
+    def __post_init__(self) -> None:
+        """Reject a neighbourhood that one hole can fill on its own."""
+        if self.min_samples <= self.max_per_hole:
+            raise ValueError(
+                f"min_samples ({self.min_samples}) must exceed max_per_hole "
+                f"({self.max_per_hole}) so that at least two holes inform a block"
+            )
 
     def params(self, model: VariogramModel) -> SearchParams:
         """Search parameters of a fitted model."""
@@ -163,7 +181,10 @@ class KnaParams:
 
     Block size and largest neighbourhood are judged on ``n_test`` well-informed test positions
     per domain (sub-blocks within ``informed_m`` of a composite); the smallest neighbourhood on
-    test positions anywhere in the domain (coverage).
+    test positions anywhere in the domain (coverage). The parent sweep is repeated, for the
+    record, on typical positions: the ``n_test`` sub-blocks whose distance to the nearest
+    composite is closest to the median of the domain (spec 004 AC74). Minimum candidates not
+    above the search's ``max_per_hole`` are skipped.
     """
 
     parent_sizes: tuple[tuple[float, float, float], ...] = (
@@ -175,7 +196,7 @@ class KnaParams:
         (60.0, 60.0, 10.0),
     )
     max_samples: tuple[int, ...] = (8, 12, 16, 24, 32)
-    min_samples: tuple[int, ...] = (2, 4, 6, 8, 10)
+    min_samples: tuple[int, ...] = (5, 6, 8, 10, 12)
     discretisations: tuple[tuple[int, int, int], ...] = (
         (2, 2, 1),
         (3, 3, 1),
@@ -184,7 +205,7 @@ class KnaParams:
         (6, 6, 3),
         (8, 8, 4),
     )
-    domains: tuple[str, ...] = ("POR_HYP", "HALO_HYP")
+    domains: tuple[str, ...] = ("POR_HYP", "HALO_PROX", "HALO_HYP")
     element: str = "cu"
     n_test: int = 500
     informed_m: float = 30.0
@@ -234,6 +255,8 @@ class KnaResult:
     plan: NeighbourhoodPlan
     reasons: tuple[str, ...]
     params: KnaParams
+    #: stage -> which test positions it used (labels of the KNA figure)
+    test_positions: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -269,12 +292,97 @@ class ContactResult:
 
 
 @dataclass(frozen=True)
+class HaloParams:
+    """Proximal-halo sub-domain (spec 004 AC70, ``domain.halo``).
+
+    The distance is chosen from the profile of halo Cu against the 3D distance to the modelled
+    stock (bins of ``bin_m`` to ``max_m``; ``fraction`` of the drop to the distal mean), unless
+    ``distance_m`` states it.
+    """
+
+    enabled: bool = True
+    fraction: float = 0.25
+    bin_m: float = 10.0
+    max_m: float = 300.0
+    min_count: int = 20
+    distance_m: float | None = None
+    element: str = "cu"
+
+
+@dataclass(frozen=True)
+class HaloResult:
+    """The proximal-halo distance, the evidence and the split of blocks and composites."""
+
+    params: HaloParams
+    distance_m: float  # 0: the halo is not split
+    reason: str
+    choice: HaloDistance | None
+    profile: DistanceProfile
+    definition: BlockModelDefinition
+    block_distance: Array  # 3D distance of each block to the nearest stock block (m)
+    proximal: NDArray[np.bool_]  # blocks within ``distance_m`` of the stock
+    trends: tuple[tuple[str, Trend], ...]
+    split_profiles: tuple[tuple[str, DistanceProfile], ...] = ()
+
+    def distance_at(self, xyz: Array) -> Array:
+        """Distance to the stock of the block holding each point (``nan`` outside the grid)."""
+        idx = self.definition.indices_of(xyz)
+        return np.where(idx >= 0, self.block_distance[np.maximum(idx, 0)], np.nan)
+
+    def proximal_at(self, xyz: Array) -> NDArray[np.bool_]:
+        """Whether each point lies in the proximal halo (by the block that holds it)."""
+        if self.distance_m <= 0:
+            return np.zeros(len(xyz), dtype=bool)
+        d = self.distance_at(xyz)
+        return np.isfinite(d) & (d <= self.distance_m)
+
+    def apply(self, blocks: BlockModel) -> BlockModel:
+        """The block model with ``stock_dist_m`` and the ``halo_prox`` flag."""
+        extra = {
+            **blocks.extra,
+            "stock_dist_m": self.block_distance,
+            "halo_prox": self.proximal.astype(float),
+        }
+        return replace(blocks, extra=extra)
+
+
+@dataclass(frozen=True)
 class ValidationParams:
     """Acceptance thresholds and swath slicing."""
 
     mean_tolerance: float = 0.05
     swath_width_m: float = 40.0
     min_swath_count: int = 5
+
+
+@dataclass(frozen=True)
+class SequentialCuSamples:
+    """Sequential copper samples, located at their midpoints and coded by estimation domain."""
+
+    xyz: Array
+    domain: tuple[str, ...]
+    f_as: Array  # CuAS / CuT
+    f_cn: Array  # CuCN / CuT
+
+
+@dataclass(frozen=True)
+class SequentialCuPlan:
+    """How sequential copper sets the metallurgical class and recovery of each block (AC72).
+
+    In a domain with samples, the CuAS/CuT and CuCN/CuT ratios of a block are the inverse-
+    distance average of up to ``max_samples`` samples of that domain within ``radius_m``; with
+    fewer than ``min_samples`` there, the domain mean. Sequential copper is assayed on oxide and
+    supergene material; a hypogene domain is assumed primary sulphide unless it holds at least
+    ``min_domain_samples`` samples: a few samples logged hypogene at the base of the blanket
+    cannot speak for the whole domain. All recoveries are illustrative.
+    """
+
+    samples: SequentialCuSamples
+    recovery: SpeciesRecovery = field(default_factory=SpeciesRecovery)
+    radius_m: float = 100.0
+    max_samples: int = 8
+    min_samples: int = 2
+    min_domain_samples: int = 20
 
 
 @dataclass(frozen=True)
@@ -291,6 +399,14 @@ class ResourceParams:
     smoothing_passes: int = 2
     pit: PitEconomics = field(default_factory=PitEconomics)
     pit_cell_m: tuple[float, float, float] = (30.0, 30.0, 10.0)
+    #: no block is estimated farther than this below the deepest composite of its domain within
+    #: the search reach (``max_distance_m``) horizontally; ``None`` disables the limit (AC69).
+    #: Default: half the 90 m nominal drill spacing.
+    max_below_data_m: float | None = 45.0
+    depth_band_m: float = 100.0  # elevation bands of the class-by-depth table
+    sequential: SequentialCuPlan | None = None  # None: recoveries by weathering zone only
+    nsr_curve_max_usd_t: float = 40.0
+    nsr_curve_step_usd_t: float = 2.0
 
 
 @dataclass(frozen=True)
@@ -401,6 +517,66 @@ class Fan:
 
 
 @dataclass(frozen=True)
+class OrientationParams:
+    """Fan against geological orientation, by leave-one-hole-out cross-validation (AC71).
+
+    The fan orientation is kept only if its cross-validation RMSE is at least
+    ``rmse_tolerance`` (relative) below that of the geological orientation; a tie goes to the
+    geology, the prior. A fan whose score varies by less than ``weak_contrast`` of its largest
+    value has no clear minimum. A fan whose angles within ``flat_tolerance`` (relative) of the
+    lowest score span ``flat_span_deg`` or more has a flat bottom: its angle (for the vertical
+    fan, the plunge) is undetermined over that span.
+    """
+
+    enabled: bool = True
+    domains: tuple[str, ...] = ("POR_HYP", "HALO_PROX", "HALO_HYP", "SUPERGENE")
+    element: str = "cu"
+    geological: tuple[float, float, float] = (315.0, 0.0, 0.0)
+    rmse_tolerance: float = 0.01
+    weak_contrast: float = 0.10
+    flat_tolerance: float = 0.01
+    flat_span_deg: float = 30.0
+
+
+@dataclass(frozen=True)
+class OrientationCandidate:
+    """Leave-one-hole-out cross-validation of one orientation."""
+
+    label: str  # "fan" or "geological"
+    orientation: tuple[float, float, float]
+    n: int
+    mean_error: float
+    rmse: float
+    slope: float
+    ranges: tuple[float, float, float]
+    passed: bool  # the variogram fit passed its acceptance criteria
+
+
+@dataclass(frozen=True)
+class OrientationRow:
+    """The comparison for one domain and the choice."""
+
+    domain: str
+    element: str
+    fan: OrientationCandidate | None  # None: the fit already uses the geological orientation
+    geological: OrientationCandidate | None
+    chosen: str
+    reason: str
+    contrasts: tuple[tuple[str, float, float], ...] = ()  # (fan plane, angle, contrast)
+    weak: tuple[str, ...] = ()  # fan planes without a clear minimum
+    spans: tuple[tuple[str, float, float], ...] = ()  # (fan plane, lowest, highest near-min angle)
+    undetermined: tuple[str, ...] = ()  # fan planes with a flat bottom
+
+
+@dataclass(frozen=True)
+class OrientationResult:
+    """Every domain compared."""
+
+    rows: tuple[OrientationRow, ...]
+    params: OrientationParams
+
+
+@dataclass(frozen=True)
 class FittedVariogram:
     """A fitted model with its experimental evidence and the acceptance of the fit.
 
@@ -495,6 +671,10 @@ class EstimationResult:
     plan: NeighbourhoodPlan | None = None
     raw_class_code: Array | None = None  # before the smoothing of the classes
     boundary: BoundaryChoice | None = None
+    #: distance below the deepest composite of the block's domain in its footprint (AC69)
+    below_data_m: Array | None = None
+    below_data_limit_m: float | None = None
+    n_beyond_limit: int = 0  # sub-blocks left unestimated because they lie beyond the limit
 
     def estimated(self, element: str = "cu") -> NDArray[np.bool_]:
         """Blocks with an ordinary kriging estimate of the element."""
@@ -547,6 +727,10 @@ class TruthComparison:
     element: str
     metrics: dict[str, ErrorMetrics]  # method -> metrics
     support: str = "parent"
+    # "all", or a class ("Indicated", "Inferred"): is a class that grades higher better material
+    # or a worse estimate? (spec 004 AC69)
+    resource_class: str = "all"
+    truth_mean: float = float("nan")  # mean true grade of the compared cells
 
 
 @dataclass(frozen=True)
@@ -599,6 +783,60 @@ class PitSummary:
 
 
 @dataclass(frozen=True)
+class MetallurgyRow:
+    """Where the copper species of an estimation domain come from, and their tonnage means."""
+
+    domain: str
+    source: str
+    n_samples: int
+    n_blocks: int
+    n_interpolated: int
+    f_as: float
+    f_cn: float
+    cu_recovery: float
+    au_recovery: float
+
+
+@dataclass(frozen=True)
+class NsrCurve:
+    """Grade-tonnage curve on the statement basis: classified blocks inside the shell, by NSR."""
+
+    cutoffs: Array  # US$/t
+    tonnes: Array
+    cu: Array
+    au: Array
+    cueq: Array
+    nsr: Array
+    statement_cutoff: float
+
+
+@dataclass(frozen=True)
+class DepthBandRow:
+    """Reported tonnes and grade of one class in one elevation band (AC69)."""
+
+    band: str
+    resource_class: str
+    tonnes: float
+    cu_pct: float
+    au_gpt: float
+    nsr_usd_t: float
+    below_data_m: float  # tonnage-weighted mean distance below the data
+
+
+@dataclass(frozen=True)
+class ClassProfile:
+    """Where the reported tonnes of a class sit: the context of its grade (AC69)."""
+
+    resource_class: str
+    tonnes: float
+    cu_pct: float
+    stock_share: float  # fraction of the tonnes in the porphyry stock (POR_HYP)
+    mean_rl: float
+    below_data_m: float
+    hole_distance_m: float
+
+
+@dataclass(frozen=True)
 class ResourceResult:
     """AC10 tables."""
 
@@ -613,3 +851,8 @@ class ResourceResult:
     params: ResourceParams
     statement: tuple[StatementRow, ...] = ()
     pit: PitSummary | None = None
+    metallurgy: tuple[MetallurgyRow, ...] = ()
+    nsr_curve: NsrCurve | None = None
+    depth_bands: tuple[DepthBandRow, ...] = ()
+    class_profiles: tuple[ClassProfile, ...] = ()
+    below_data_limit_m: float | None = None

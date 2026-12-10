@@ -47,6 +47,10 @@ modelling:
     z_padding_m: 60.0
     audit_points: 1500
     holdout_every: 4
+    # 16 holes cannot resolve the stock outline: the modelled stock scores F1 0.516 against the
+    # truth on this config (0.847 on the default 120 holes). The gate sits the same ~6 % below the
+    # measured value as the default one does, so it still fails on a regression (spec 004 AC74).
+    min_stock_f1: 0.48
   block:
     size: [40.0, 40.0, 20.0]
     surface_spacing_m: 50.0
