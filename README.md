@@ -1,4 +1,158 @@
 # porphyry-geomodel
 
-Open, reproducible 3D geological modelling and resource estimation workflow for a **synthetic,
-fictional** porphyry Cu-Au deposit ("Bukit Hijau"). Work in progress: see `specs/001-mvp-workflow.md`.
+**From raw drillhole data to a 3D geological model, a kriged resource estimate, GIS layers, a web map and a 3D viewer, in one reproducible, tested Python workflow.**
+
+[![CI](https://github.com/romijulianto/porphyry-geomodel/actions/workflows/ci.yml/badge.svg)](https://github.com/romijulianto/porphyry-geomodel/actions/workflows/ci.yml)
+[![Pages](https://github.com/romijulianto/porphyry-geomodel/actions/workflows/pages.yml/badge.svg)](https://romijulianto.github.io/porphyry-geomodel/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](pyproject.toml)
+
+> **Synthetic data, fictional location.** Every number, map and model here comes from a seeded
+> generator for a made-up porphyry copper-gold prospect ("Bukit Hijau"). Nothing is real, nothing
+> is a mineral resource statement.
+
+![3D geological model: topography, porphyry stock, dyke and drillholes coloured by copper grade](docs/figures/geology_model.png)
+
+**Live:** [site](https://romijulianto.github.io/porphyry-geomodel/) ·
+[interactive web map](https://romijulianto.github.io/porphyry-geomodel/map.html) ·
+[3D viewer](https://romijulianto.github.io/porphyry-geomodel/viewer.html) ·
+[technical report](https://romijulianto.github.io/porphyry-geomodel/report.html)
+
+## 60-second summary
+
+**Problem.** Exploration decisions rest on drillhole databases that arrive with errors: overlapping
+intervals, text in numeric columns, a biased reference-material batch, contaminated blanks, a collar
+with a wrong elevation. Geologists, GIS engineers and mine planners then have to move the same data
+through several packages (database, 3D modelling, geostatistics, GIS, mine planning) without losing
+integrity, units or coordinates.
+
+**What the workflow does.** It generates a realistic synthetic deposit **with a known truth**, then
+treats it like a real project: validate and QA/QC the database, curate it with an audit log,
+desurvey and composite, build an implicit 3D geological model, estimate grades by ordinary kriging,
+validate the estimate against the truth, classify and report an illustrative resource, exchange the
+model with other mining software through open and documented formats, publish standards-checked GIS
+layers, rank drill targets, and deliver a web map, a 3D viewer and a technical report.
+Because the truth is known, every step has a measurable result instead of an opinion.
+
+**Results** (default configuration: 120 holes, 28,952 core and RC samples plus 4,344 QC inserts; the hosted site is built from a coarser configuration, `configs/pages.yaml`, so its numbers differ slightly, see [`docs/publish.md`](docs/publish.md)):
+
+| Step | Result |
+|---|---|
+| Validation and curation | 46 issues found by the validator (27 errors, 0 left after 44 logged repairs and 2 holes excluded) |
+| QA/QC | The biased reference-material batch and the contaminated blanks are flagged |
+| Geological model | 99.2 % agreement with the logs; 98.0 % lithology and 99.6 % weathering accuracy against the true geometry |
+| Estimation | Ordinary kriging beats nearest neighbour on every domain: Cu RMSE 0.045 against 0.053 % (about 15 % lower), correlation with the true grade 0.91 |
+| Mean check | Kriged mean within 1.6 % of the nearest-neighbour declustered mean in every main domain and element (ADR-0007) |
+| Illustrative resource at 0.3 % Cu cut-off | 63.3 Mt at 0.46 % Cu and 0.37 g/t Au (289 kt Cu, 750 koz Au); **illustrative only, not JORC 2012 or KCMI 2017** |
+| Targeting | Fuzzy prospectivity re-finds the true footprint: ROC AUC 0.99 |
+| Interoperability | 9 export formats with round-trip checks (CSV, OMF, DXF, GOCAD TSurf, Surpac, block CSV) |
+| GIS | Project GeoPackage with 22 layers checked, 0 data-standard violations, CRS round trip below 0.00001 mm |
+
+The one honest weakness is stated up front: the implicit model over-extends the porphyry stock
+(precision 0.77), which biases the estimate in that domain about 16 % high. See
+[`docs/limitations.md`](docs/limitations.md).
+
+## Skills demonstrated
+
+Generic requirements of a senior GIS engineer in mineral exploration, and where each one is shown.
+
+| Requirement | Where it is shown |
+|---|---|
+| Geoscience database design, PostGIS and SQL | [`sql/postgis/schema.sql`](sql/postgis/schema.sql) (constraints, foreign keys, exclusion constraint against overlapping intervals), `infrastructure/postgis.py`, live PostGIS job in [CI](.github/workflows/ci.yml); [`docs/data-dictionary.md`](docs/data-dictionary.md) |
+| QA/QC and data integrity | Validation rules and curation log (`application/validation/`, `domain/validation.py`, `domain/curation.py`), CRM, blank and duplicate review (`domain/qaqc.py`), training notebook 1 |
+| CRS, datums, transformations | `domain/crs.py`, `infrastructure/crs_chain.py`: mine grid to WGS 84 / UTM 50S, a legacy-datum demonstration with the chosen operation and its accuracy recorded, geodesic against planar areas ([`docs/data-standards.md`](docs/data-standards.md)) |
+| Spatial analysis and exploration targeting | Fuzzy-logic overlay and ROC validation (`domain/fuzzy.py`, `domain/targeting.py`, [`docs/targeting.md`](docs/targeting.md)), geochemistry and magnetics gridding |
+| 3D modelling interoperability (Leapfrog, Micromine, Datamine, Surpac) | OMF, DXF, GOCAD TSurf, Surpac string files, drillhole and block CSV with round-trip tests and a UC-5 import-back ([`docs/interoperability.md`](docs/interoperability.md)) |
+| Resource modelling support | Domaining, declustering, variography, ordinary kriging, swath plots, validation against the truth, classification and grade-tonnage ([`docs/methodology.md`](docs/methodology.md)) |
+| Maps and regulatory layouts | A3 permit map with vertex table and geodesic area, drill plan, prospectivity map (`infrastructure/maps/`) |
+| Data standards | Naming, code lists, CRS and metadata rules as code, checked by `pgm standards check` ([`docs/data-standards.md`](docs/data-standards.md)) |
+| Field data collection with QField | Mapping template, constraints, sample dataset and validating import ([`docs/field-data.md`](docs/field-data.md)) |
+| Python automation | One `pgm` CLI for 20+ steps, typed config, deterministic seeds, 85 %+ coverage gate on domain and application |
+| WebGIS | MapLibre web map and three.js 3D viewer built by `pgm site` ([`site/`](https://romijulianto.github.io/porphyry-geomodel/)) |
+| Training | Two notebooks with exercises and solutions and a workshop agenda ([`docs/training.md`](docs/training.md)) |
+| Engineering practice | Clean architecture enforced by import-linter, ADRs, spec-driven and test-first work, CI/CD, [`docs/tech-debt.md`](docs/tech-debt.md) |
+
+## For geologists
+
+- **Method in one paragraph.** Assays are desurveyed by minimum curvature, composited to 4 m with
+  length weighting, capped per domain at the 99.5th percentile (below-detection values at half the
+  limit). A GemPy implicit model of topography, porphyry stock, dyke and weathering surfaces is
+  validated against the logs and a hold-out set. Estimation domains combine lithology and
+  weathering; variograms are fitted per domain; grades are estimated by local ordinary kriging in
+  10 m blocks, with nearest-neighbour and inverse-distance checks.
+- **Audit it.** [`docs/methodology.md`](docs/methodology.md) gives every step, parameter, number and
+  the reason for each choice; [`docs/adr/`](docs/adr/) records the decisions, including why the
+  global mean check compares kriging with the nearest-neighbour declustered mean (ADR-0007).
+- **Validation.** Kriging against the true field: Cu bias +0.004 %, correlation 0.91; swath plots
+  and a visual check section accompany every domain.
+- **Limitations.** Synthetic data; trend-dominated variograms in the halo and weathering domains;
+  hard domain boundaries assumed; no change-of-support correction; illustrative classification
+  without density, metallurgy or economics; stock over-extension bias. Full list:
+  [`docs/limitations.md`](docs/limitations.md).
+
+## For engineers
+
+```mermaid
+flowchart TB
+  I[interfaces: Typer CLI, settings] --> A
+  INF[infrastructure: GemPy, gstools, PyVista, GeoPackage, PostGIS, pyproj, matplotlib] --> A
+  A[application: one use case per step, ports as Protocols] --> D
+  D[domain: entities and pure functions, stdlib and numpy only]
+```
+
+- **Clean architecture.** Dependencies point inward; `import-linter` fails the build if the domain
+  imports an engine or the application imports an adapter. Use cases depend on ports
+  (`typing.Protocol`), so GemPy, the kriging engine, GeoPackage or PostGIS can be swapped or faked.
+  Validation rules are strategy classes (open/closed); one desurvey and one compositing routine are
+  shared everywhere (DRY). Details: [`docs/architecture.md`](docs/architecture.md).
+- **Run it** (Python 3.12 and [uv](https://docs.astral.sh/uv/)):
+
+  ```bash
+  uv sync
+  uv run pgm all --config configs/ci-small.yaml    # about 1 minute, 16 holes
+  uv run pgm all --config configs/default.yaml     # full deposit, about 9 minutes
+  uv run pgm site                                  # builds site/ (open site/index.html)
+  uv run pgm --help                                # one command per step
+  ```
+
+  On Linux, headless 3D rendering needs a virtual display (`xvfb-run -a uv run pgm all ...`).
+  Outputs go to `outputs/` (git-ignored). Optional PostGIS adapter: `uv sync --extra postgis`
+  and `PGM_POSTGIS_URL` (the tests that use it run in CI).
+- **Test it.**
+
+  ```bash
+  uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports
+  uv run pytest --cov=porphyry_geomodel.domain --cov=porphyry_geomodel.application --cov-fail-under=85
+  ```
+
+- **Extend it.** Add a validation rule by implementing `ValidationRule`; add an export format as an
+  adapter behind the interchange port; add a configuration under `configs/`. Read
+  [`CONTRIBUTING.md`](CONTRIBUTING.md) and the open items in [`docs/tech-debt.md`](docs/tech-debt.md).
+
+## Data and licenses
+
+| Material | License and source |
+|---|---|
+| Code | MIT, see [`LICENSE`](LICENSE) |
+| Synthetic data (`data/raw/`, generated outputs) | CC BY 4.0, attribution Romi Julianto; fictional |
+| Regional porphyry deposits | USGS Open-File Report 2008-1155 (Singer, Berger and Moring, 2008), public domain; credit required |
+| Country boundaries | Natural Earth, public domain |
+
+Sources, retrieval dates and checksums: [`data/external/SOURCES.md`](data/external/SOURCES.md).
+Dictionary of every table and layer: [`docs/data-dictionary.md`](docs/data-dictionary.md).
+
+## Disclaimer
+
+All data are synthetic and the location is fictional. The resource table is illustrative: it is not
+reported under JORC 2012 or KCMI 2017, no Competent Person has reviewed it, and it must not be used
+for any investment, permitting or reporting decision. Third-party product names are used only to
+describe file-format compatibility; no file has been tested in those products
+([`docs/limitations.md`](docs/limitations.md)).
+
+## Author
+
+Romi Julianto, GIS and WebGIS engineer.
+[GitHub](https://github.com/romijulianto) ·
+[LinkedIn](https://www.linkedin.com/in/romijulianto)
+
+Cite this work with [`CITATION.cff`](CITATION.cff). Changes: [`CHANGELOG.md`](CHANGELOG.md).

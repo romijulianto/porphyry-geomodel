@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software or its synthetic data set, please cite it as below."
+title: "porphyry-geomodel: reproducible 3D geological modelling and resource estimation for a synthetic porphyry Cu-Au deposit"
+type: software
+version: 0.1.0
+date-released: "2026-12-10"
+license: MIT
+repository-code: "https://github.com/romijulianto/porphyry-geomodel"
+url: "https://romijulianto.github.io/porphyry-geomodel/"
+abstract: >-
+  An open workflow that generates a synthetic (fictional) porphyry copper-gold drillhole data set,
+  curates and quality-controls it, builds a 3D implicit geological model, estimates grades by
+  ordinary kriging, exchanges the model with commercial mining software formats, and publishes
+  GIS, web and training deliverables. All data are synthetic; nothing here is a mineral resource
+  statement under JORC 2012 or KCMI 2017.
+keywords:
+  - geology
+  - mining
+  - gis
+  - geostatistics
+  - kriging
+  - porphyry copper
+authors:
+  - family-names: Julianto
+    given-names: Romi
+    website: "https://github.com/romijulianto"
