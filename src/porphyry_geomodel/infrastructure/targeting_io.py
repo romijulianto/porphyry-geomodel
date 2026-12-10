@@ -262,7 +262,7 @@ def _auc_interval_lines(result: TargetingResult) -> list[str]:
     if v.n_positive < FEW_POSITIVES:
         lines.append(
             f"- **Few positives.** With {v.n_positive} positive cells (a compact footprint of "
-            f"{result.footprint_area_ha:.1f} ha) the AUC rests on a handful of cells in one or two "
+            f"{result.footprint_area_ha:.1f} ha) the AUC rests on a handful of cells in a few "
             "squares, so it moves a lot with one cell, the cell-resampling interval is "
             "optimistic (neighbouring cells are correlated) and the folds of the spatial "
             "cross-validation hold very few positives each: read the spread of the folds as "
