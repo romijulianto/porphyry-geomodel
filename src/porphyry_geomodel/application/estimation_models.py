@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 from porphyry_geomodel.domain.contact import BoundaryChoice, ContactProfile
 from porphyry_geomodel.domain.declustering import DeclusterResult
 from porphyry_geomodel.domain.estimate_validation import ErrorMetrics, SwathProfile
+from porphyry_geomodel.domain.metallurgy import SpeciesRecovery
 from porphyry_geomodel.domain.pit import PitEconomics
 from porphyry_geomodel.domain.resource import (
     ClassificationRules,
@@ -295,6 +296,33 @@ class ValidationParams:
 
 
 @dataclass(frozen=True)
+class SequentialCuSamples:
+    """Sequential copper samples, located at their midpoints and coded by estimation domain."""
+
+    xyz: Array
+    domain: tuple[str, ...]
+    f_as: Array  # CuAS / CuT
+    f_cn: Array  # CuCN / CuT
+
+
+@dataclass(frozen=True)
+class SequentialCuPlan:
+    """How sequential copper sets the metallurgical class and recovery of each block (AC72).
+
+    In a domain with samples, the CuAS/CuT and CuCN/CuT ratios of a block are the inverse-
+    distance average of up to ``max_samples`` samples of that domain within ``radius_m``; with
+    fewer than ``min_samples`` there, the domain mean. A hypogene domain without samples is
+    assumed primary sulphide. All recoveries are illustrative.
+    """
+
+    samples: SequentialCuSamples
+    recovery: SpeciesRecovery = field(default_factory=SpeciesRecovery)
+    radius_m: float = 100.0
+    max_samples: int = 8
+    min_samples: int = 2
+
+
+@dataclass(frozen=True)
 class ResourceParams:
     """Classification rules, densities, prices and the cut-offs of the report."""
 
@@ -313,6 +341,9 @@ class ResourceParams:
     #: Default: half the 90 m nominal drill spacing.
     max_below_data_m: float | None = 45.0
     depth_band_m: float = 100.0  # elevation bands of the class-by-depth table
+    sequential: SequentialCuPlan | None = None  # None: recoveries by weathering zone only
+    nsr_curve_max_usd_t: float = 40.0
+    nsr_curve_step_usd_t: float = 2.0
 
 
 @dataclass(frozen=True)
@@ -625,6 +656,60 @@ class PitSummary:
 
 
 @dataclass(frozen=True)
+class MetallurgyRow:
+    """Where the copper species of an estimation domain come from, and their tonnage means."""
+
+    domain: str
+    source: str
+    n_samples: int
+    n_blocks: int
+    n_interpolated: int
+    f_as: float
+    f_cn: float
+    cu_recovery: float
+    au_recovery: float
+
+
+@dataclass(frozen=True)
+class NsrCurve:
+    """Grade-tonnage curve on the statement basis: classified blocks inside the shell, by NSR."""
+
+    cutoffs: Array  # US$/t
+    tonnes: Array
+    cu: Array
+    au: Array
+    cueq: Array
+    nsr: Array
+    statement_cutoff: float
+
+
+@dataclass(frozen=True)
+class DepthBandRow:
+    """Reported tonnes and grade of one class in one elevation band (AC69)."""
+
+    band: str
+    resource_class: str
+    tonnes: float
+    cu_pct: float
+    au_gpt: float
+    nsr_usd_t: float
+    below_data_m: float  # tonnage-weighted mean distance below the data
+
+
+@dataclass(frozen=True)
+class ClassProfile:
+    """Where the reported tonnes of a class sit: the context of its grade (AC69)."""
+
+    resource_class: str
+    tonnes: float
+    cu_pct: float
+    stock_share: float  # fraction of the tonnes in the porphyry stock (POR_HYP)
+    mean_rl: float
+    below_data_m: float
+    hole_distance_m: float
+
+
+@dataclass(frozen=True)
 class ResourceResult:
     """AC10 tables."""
 
@@ -639,3 +724,8 @@ class ResourceResult:
     params: ResourceParams
     statement: tuple[StatementRow, ...] = ()
     pit: PitSummary | None = None
+    metallurgy: tuple[MetallurgyRow, ...] = ()
+    nsr_curve: NsrCurve | None = None
+    depth_bands: tuple[DepthBandRow, ...] = ()
+    class_profiles: tuple[ClassProfile, ...] = ()
+    below_data_limit_m: float | None = None

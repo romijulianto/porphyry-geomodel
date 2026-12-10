@@ -240,6 +240,43 @@ def plot_grade_tonnage(result: ResourceResult, path: Path) -> None:
     _save(fig, path)
 
 
+def plot_nsr_grade_tonnage(result: ResourceResult, path: Path) -> None:
+    """Tonnes, Cu, Au and CuEq above each NSR cut-off: the basis of the statement (AC76)."""
+    curve = result.nsr_curve
+    if curve is None:
+        return
+    fig, ax = plt.subplots(figsize=(7.5, 4.4))
+    width = 0.8 * float(np.min(np.diff(curve.cutoffs))) if len(curve.cutoffs) > 1 else 1.0
+    ax.bar(curve.cutoffs, curve.tonnes / 1e6, width=width, color="#c9d6e2", label="tonnes (Mt)")
+    ax.set_xlabel("NSR cut-off (US$/t)")
+    ax.set_ylabel("tonnes above cut-off (Mt)")
+    ax2 = ax.twinx()
+    ax2.plot(curve.cutoffs, curve.cu, color=BLUE, marker="o", ms=3, label="Cu (%)")
+    ax2.plot(curve.cutoffs, curve.au, color=ORANGE, marker="s", ms=3, label="Au (g/t)")
+    ax2.plot(curve.cutoffs, curve.cueq, color=VERMILION, marker="^", ms=3, label="CuEq (%)")
+    ax2.set_ylabel("mean grade above cut-off (Cu, CuEq %; Au g/t)")
+    ax.axvline(curve.statement_cutoff, color="black", lw=0.9, ls="--")
+    ax.annotate(
+        f"statement cut-off US${curve.statement_cutoff:g}/t",
+        xy=(curve.statement_cutoff, 0.97),
+        xycoords=("data", "axes fraction"),
+        xytext=(4, 0),
+        textcoords="offset points",
+        fontsize=8,
+        va="top",
+    )
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, fontsize=8, loc="upper right")
+    ax.set_title(
+        "Grade-tonnage on the statement basis: classified blocks in the pit shell, by NSR",
+        fontsize=10,
+    )
+    _footer(fig)
+    fig.tight_layout()
+    _save(fig, path)
+
+
 def plot_ofr_comparison(
     deposits_t_mt: Array,
     deposits_cu: Array,

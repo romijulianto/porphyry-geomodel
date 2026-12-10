@@ -13,6 +13,7 @@ from porphyry_geomodel.application.estimation_models import (
     ValidationParams,
     VariographyParams,
 )
+from porphyry_geomodel.domain.metallurgy import SpeciesRecovery
 from porphyry_geomodel.domain.pit import MetallurgicalRecovery, PitEconomics
 from porphyry_geomodel.domain.resource import ClassificationRules, DensityTable, MetalPrices
 from porphyry_geomodel.domain.top_cut import TopCutRules
@@ -124,6 +125,33 @@ class PitSettings(_Model):
     )
 
 
+class SequentialCuSettings(_Model):
+    """Metallurgical class and recovery per block from sequential copper (spec 004 AC72).
+
+    Recoveries are illustrative round numbers, not test work: flotation of the residual
+    (primary sulphide) and cyanide-soluble (secondary sulphide) copper; acid-soluble copper does
+    not float, and a block with ``soluble_limit`` or more of it has no route.
+    """
+
+    enabled: bool = True
+    radius_m: float = 100.0
+    max_samples: int = 8
+    min_samples: int = 2
+    primary_cu: float = 0.88
+    secondary_cu: float = 0.80
+    soluble_cu: float = 0.0
+    primary_au: float = 0.70
+    secondary_au: float = 0.60
+    soluble_limit: float = 0.5
+
+    def recovery(self) -> SpeciesRecovery:
+        """The domain recovery table."""
+        return SpeciesRecovery(
+            self.primary_cu, self.secondary_cu, self.soluble_cu, self.primary_au,
+            self.secondary_au, self.soluble_limit,
+        )  # fmt: skip
+
+
 class ResourceSettings(_Model):
     """Densities, classification rules, prices and cut-offs."""
 
@@ -156,6 +184,9 @@ class ResourceSettings(_Model):
     # search reach horizontally) than this; half the 90 m nominal drill spacing. null: no limit
     max_below_data_m: float | None = 45.0
     depth_band_m: float = 100.0
+    sequential_cu: SequentialCuSettings = Field(default_factory=SequentialCuSettings)
+    nsr_curve_max_usd_t: float = 40.0
+    nsr_curve_step_usd_t: float = 2.0
 
 
 class KnaSettings(_Model):
@@ -266,4 +297,6 @@ class EstimationSettings(_Model):
             pit_cell_m=r.pit.cell_m,
             max_below_data_m=r.max_below_data_m,
             depth_band_m=r.depth_band_m,
+            nsr_curve_max_usd_t=r.nsr_curve_max_usd_t,
+            nsr_curve_step_usd_t=r.nsr_curve_step_usd_t,
         )

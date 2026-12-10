@@ -42,7 +42,8 @@ FIGURES = (
     ("est_swath_all_cu.png", "Swath plot: kriged, nearest-neighbour and composite Cu"),
     ("est_truth_scatter.png", "Estimated against true Cu at block centres"),
     ("est_visual_check_section.png", "Visual check: composites over kriged blocks"),
-    ("est_grade_tonnage_curve.png", "Grade-tonnage curve (illustrative)"),
+    ("est_grade_tonnage_nsr.png", "Grade-tonnage curve by NSR: the basis of the statement"),
+    ("est_grade_tonnage_curve.png", "Grade-tonnage curve by Cu cut-off (unconstrained)"),
     ("est_grade_tonnage_vs_ofr.png", "Tonnage and grade against USGS porphyry deposits"),
 )
 QAQC_FIGURES = (

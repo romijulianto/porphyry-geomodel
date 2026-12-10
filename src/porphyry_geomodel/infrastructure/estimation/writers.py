@@ -438,6 +438,20 @@ class FileResourceWriter:
                      f"{st.cu_kt:.3f}", f"{st.au_koz:.3f}"]
                 )  # fmt: skip
         charts.plot_grade_tonnage(resource, self._dir / "grade_tonnage_curve.png")
+        if resource.nsr_curve is not None:
+            c = resource.nsr_curve
+            with (self._dir / "grade_tonnage_nsr.csv").open(
+                "w", newline="", encoding="utf-8"
+            ) as fh:
+                w = csv.writer(fh, lineterminator="\n")
+                w.writerow(
+                    ["nsr_cutoff_usd_t", "tonnes", "cu_pct", "au_gpt", "cueq_pct", "nsr_usd_t"]
+                )
+                for row in zip(c.cutoffs, c.tonnes, c.cu, c.au, c.cueq, c.nsr, strict=True):
+                    w.writerow(
+                        [f"{row[0]:.2f}", f"{row[1]:.0f}", *(_f(float(v), 4) for v in row[2:])]
+                    )
+            charts.plot_nsr_grade_tonnage(resource, self._dir / "grade_tonnage_nsr.png")
         ofr_note = self._ofr_chart(resource)
         _w(self._dir / "resource_report.md", self._markdown(resource, ofr_note))
 
@@ -561,7 +575,16 @@ class FileResourceWriter:
         if self._validation is not None and self._validation.exists():
             lines += self._quality_section(json.loads(self._validation.read_text(encoding="utf-8")))
         lines += [
-            "## 6. Grade-tonnage curve and comparison with USGS porphyry deposits",
+            "## 6. Grade-tonnage curves and comparison with USGS porphyry deposits",
+            "",
+            "On the statement basis (classified blocks inside the pit shell, by NSR, with the "
+            "recovery of each block; `grade_tonnage_nsr.csv`); the dashed line is the statement "
+            "cut-off:",
+            "",
+            "![Grade-tonnage curve by NSR](grade_tonnage_nsr.png)",
+            "",
+            "By Cu cut-off, every classified block without the shell (the sensitivity of section "
+            "2):",
             "",
             "![Grade-tonnage curve](grade_tonnage_curve.png)",
             "",
@@ -593,9 +616,20 @@ class FileResourceWriter:
                 f"{_f(r.cu_pct, 2)} | {_f(r.au_gpt, 2)} | {_f(r.cueq_pct, 2)} | "
                 f"{_sig(r.nsr_usd_t, 2)} | {_sig(r.cu_kt, 2)} | {_sig(r.au_koz, 2)} |"
             )
-        rec = "; ".join(
-            f"{name} Cu {r.cu:.0%}, Au {r.au:.0%}" for name, r in econ.recoveries.items()
-        )
+        if res.metallurgy and res.params.sequential is not None:
+            sr = res.params.sequential.recovery
+            rec = (
+                "per block from sequential copper (section 1.1): residual (primary sulphide) "
+                f"copper {sr.primary_cu:.0%}, cyanide-soluble (secondary sulphide) copper "
+                f"{sr.secondary_cu:.0%}, acid-soluble copper {sr.soluble_cu:.0%}; gold "
+                f"{sr.primary_au:.0%} in primary and {sr.secondary_au:.0%} in secondary sulphide "
+                f"blocks; a block with CuAS/CuT of {sr.soluble_limit:g} or more is oxide copper "
+                "with no route"
+            )
+        else:
+            rec = "by weathering zone: " + "; ".join(
+                f"{name} Cu {r.cu:.0%}, Au {r.au:.0%}" for name, r in econ.recoveries.items()
+            )
         lines += [
             "",
             "Rounded to two significant figures (tonnes, NSR, metal) and two decimals (grades): "
@@ -613,12 +647,14 @@ class FileResourceWriter:
             f"{econ.payable:.0%} after treatment, refining and freight; mining "
             f"US${econ.mining_usd_per_t:g}/t, processing US${econ.processing_usd_per_t:g}/t, "
             f"G&A US${econ.ga_usd_per_t:g}/t; overall slope {econ.slope_deg:g} degrees. "
-            f"Flotation recoveries by metallurgical domain: {rec}. NSR cut-off "
-            f"US${econ.cutoff_nsr:g}/t (processing + G&A). Oxide and leached material get no "
-            "flotation recovery, so they carry no NSR and are not reported (a heap-leach route "
-            "would need its own test work); supergene is reported separately from hypogene. "
-            "Unclassified material is treated as waste by the shell.",
+            f"Flotation recoveries (illustrative, not test work) {rec}. NSR cut-off "
+            f"US${econ.cutoff_nsr:g}/t (processing + G&A). Oxide copper and the leached cap get "
+            "no flotation recovery, so they carry no NSR and are not reported (a heap-leach route "
+            "would need its own test work). Unclassified material is treated as waste by the "
+            "shell.",
             "",
+            *_metallurgy_section(res),
+            *_depth_section(res),
         ]
         return lines
 
@@ -639,6 +675,110 @@ class FileResourceWriter:
                 )
         lines += ["", "Details: `validation_report.md`.", ""]
         return lines
+
+
+def _metallurgy_section(res: ResourceResult) -> list[str]:
+    """Where the copper species of each domain come from (spec 004 AC72)."""
+    if not res.metallurgy:
+        return []
+    lines = [
+        "### 1.1 Metallurgical classes from sequential copper",
+        "",
+        "Sequential copper (CuT, acid-soluble CuAS, cyanide-soluble CuCN) splits the copper of "
+        "a block into oxide, secondary-sulphide and residual primary-sulphide copper. A block is "
+        "oxide copper when half or more is acid-soluble, secondary sulphide when cyanide-soluble "
+        "copper exceeds the residual, primary sulphide otherwise. Its copper recovery weights "
+        "each species by its flotation recovery. Tonnage-weighted means over the classified "
+        "blocks of each domain:",
+        "",
+        "| Domain | Source of the ratios | Samples | Blocks (interpolated) | CuAS/CuT | CuCN/CuT "
+        "| Cu recovery | Au recovery |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for m in res.metallurgy:
+        lines.append(
+            f"| {m.domain} | {m.source} | {m.n_samples} | {m.n_blocks:,} ({m.n_interpolated:,}) "
+            f"| {_f(m.f_as, 2)} | {_f(m.f_cn, 2)} | {m.cu_recovery:.0%} | {m.au_recovery:.0%} |"
+        )
+    lines += [
+        "",
+        "Sequential copper was run only on oxide and supergene samples with measurable copper; "
+        "the hypogene is assumed primary sulphide, which no assay confirms. The recoveries are "
+        "illustrative round numbers, not metallurgical test results.",
+        "",
+    ]
+    return lines
+
+
+def _depth_section(res: ResourceResult) -> list[str]:
+    """Statement by class and elevation band, and why the classes grade as they do (AC69)."""
+    if not res.depth_bands:
+        return []
+    limit = res.below_data_limit_m
+    lines = [
+        "### 1.2 Statement by elevation band and class",
+        "",
+        (
+            f"No block is estimated more than {limit:g} m below the deepest composite of its "
+            "domain within the search reach horizontally (half the nominal 90 m drill spacing; "
+            "the block model attribute `below_data_m`). Ordinary kriging would otherwise carry "
+            "the bottom-of-hole grade downward."
+            if limit is not None
+            else "No limit below the drilling is applied (`max_below_data_m: null`)."
+        ),
+        "",
+        "| Elevation band | Class | Tonnes (Mt) | Cu (%) | Au (g/t) | NSR (US$/t) "
+        "| Mean distance below data (m) |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for r in res.depth_bands:
+        lines.append(
+            f"| {r.band} | {r.resource_class} | {_sig(r.tonnes / 1e6, 2)} | {_f(r.cu_pct, 2)} "
+            f"| {_f(r.au_gpt, 2)} | {_sig(r.nsr_usd_t, 2)} | {_f(r.below_data_m, 1)} |"
+        )
+    lines += ["", *_class_explanation(res), ""]
+    return lines
+
+
+def _class_explanation(res: ResourceResult) -> list[str]:
+    """Say why Inferred grades above Indicated, when it does."""
+    prof = {p.resource_class: p for p in res.class_profiles}
+    ind, inf = prof.get("Indicated"), prof.get("Inferred")
+    if ind is None or inf is None:
+        return []
+    head = (
+        f"Indicated: {_sig(ind.tonnes / 1e6, 2)} Mt at {_f(ind.cu_pct, 2)} % Cu, "
+        f"{ind.stock_share:.0%} of it in the porphyry stock, mean RL {ind.mean_rl:.0f} m, "
+        f"{_f(ind.hole_distance_m, 0)} m mean distance to the holes. Inferred: "
+        f"{_sig(inf.tonnes / 1e6, 2)} Mt at {_f(inf.cu_pct, 2)} % Cu, {inf.stock_share:.0%} in "
+        f"the stock, mean RL {inf.mean_rl:.0f} m, {_f(inf.hole_distance_m, 0)} m to the holes, "
+        f"{_f(inf.below_data_m, 1)} m below the data on average."
+    )
+    if inf.cu_pct <= ind.cu_pct:
+        return [head + " Inferred does not grade above Indicated."]
+    why = []
+    if inf.stock_share > ind.stock_share:
+        why.append(
+            "Inferred holds a larger share of stock material, which carries the high grade, "
+            "while Indicated includes the well-drilled but lower-grade halo near the stock"
+        )
+    if inf.mean_rl < ind.mean_rl:
+        why.append(
+            "Inferred lies deeper, where the drilling is sparser and the stock core is still "
+            "open; the grade there is the grade of the deepest intersections, carried at most "
+            f"{res.below_data_limit_m:g} m below them"
+            if res.below_data_limit_m is not None
+            else "Inferred lies deeper, where the grade is carried below the deepest holes"
+        )
+    if not why:
+        why.append("the difference is within the spread expected from sparser drilling")
+    return [
+        head
+        + " **Inferred grades above Indicated** because "
+        + "; and ".join(why)
+        + ". It is a lower-confidence tonnage, not a better one: the grade is the least "
+        "certain number in the table and needs infill drilling before it can be relied on."
+    ]
 
 
 def _density_section(p: ResourceParams) -> list[str]:

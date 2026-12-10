@@ -6,10 +6,12 @@ from pathlib import Path
 from porphyry_geomodel.application.analyse_contacts import AnalyseContacts
 from porphyry_geomodel.application.analyse_domains import AnalyseDomains
 from porphyry_geomodel.application.analyse_neighbourhood import AnalyseNeighbourhood
+from porphyry_geomodel.application.desurvey_holes import DesurveyHoles
 from porphyry_geomodel.application.estimate_grades import EstimateGrades
-from porphyry_geomodel.application.estimation_models import ResourceParams
+from porphyry_geomodel.application.estimation_models import ResourceParams, SequentialCuPlan
 from porphyry_geomodel.application.fit_variograms import FitVariograms
 from porphyry_geomodel.application.report_resources import ReportResources
+from porphyry_geomodel.application.sequential_copper import locate_sequential_copper
 from porphyry_geomodel.application.validate_estimate import ValidateEstimate
 from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.density import density_samples_by_domain, summarise_densities
@@ -154,13 +156,31 @@ def build_validation(settings: Settings) -> ValidateEstimate:
     )
 
 
+def sequential_copper_plan(settings: Settings) -> SequentialCuPlan | None:
+    """Sequential copper samples of the curated database and the recovery rules (AC72).
+
+    ``None`` when disabled, without a curation run or without samples: recoveries then follow
+    the weathering zone.
+    """
+    s = settings.estimation.resource.sequential_cu
+    database = _curated(settings) if s.enabled else None
+    if database is None or not database.sequential_cu:
+        return None
+    traces = DesurveyHoles(curated_repository(settings)).execute(database).traces
+    samples = locate_sequential_copper(database, traces)
+    if len(samples.xyz) == 0:
+        return None
+    return SequentialCuPlan(samples, s.recovery(), s.radius_m, s.max_samples, s.min_samples)
+
+
 def build_resource_report(settings: Settings) -> ReportResources:
     """Resource report from the graded block model."""
     e = settings.estimation
     out = estimation_dir(settings)
+    params = replace(resource_params(settings), sequential=sequential_copper_plan(settings))
     return ReportResources(
         build_grade_store(settings),
-        resource_params(settings),
+        params,
         FileResourceWriter(out, out / "validation.json", e.ofr_file),
         MaxFlowClosureSolver(),
     )

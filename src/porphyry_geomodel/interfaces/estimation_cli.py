@@ -23,7 +23,7 @@ CURATED_ESTIMATE = (
     "visual_check_section.png",
     "truth_scatter.png",
 )
-CURATED_REPORT = ("grade_tonnage_curve.png", "grade_tonnage_vs_ofr.png")
+CURATED_REPORT = ("grade_tonnage_nsr.png", "grade_tonnage_curve.png", "grade_tonnage_vs_ofr.png")
 
 
 def _curate(settings: Settings, names: tuple[str, ...]) -> None:
@@ -123,6 +123,12 @@ def report(config: ConfigOption = DEFAULT_CONFIG) -> None:
                 f"report: cut-off {row.cutoff_cu_pct:g} % Cu: {row.tonnes / 1e6:.1f} Mt at "
                 f"{row.cu_pct:.2f} % Cu, {row.au_gpt:.2f} g/t Au; {row.cu_kt:.0f} kt Cu, "
                 f"{row.au_koz:.0f} koz Au"
+            )
+    for st in result.statement:
+        if st.met_domain == "All":
+            typer.echo(
+                f"report: statement {st.resource_class}: {st.tonnes / 1e6:.1f} Mt at "
+                f"{st.cu_pct:.2f} % Cu, {st.au_gpt:.2f} g/t Au, NSR US${st.nsr_usd_t:.1f}/t"
             )
     _curate(s, CURATED_REPORT)
     typer.echo(
