@@ -99,10 +99,10 @@ The repository ends where a resource geologist starts. Common rules for all pack
    intervals with `outputs/curation/curation_report.md` and `outputs/interop/interop_report.md`.
 4. **Dip sign.** The repository writes dip negative downward, azimuth clockwise from grid north.
    **Leapfrog Geo documents the opposite default (negative dip points up)**, so with these files the
-   option "Negative survey dip points down" must be ticked on import. This differs from the sentence
-   in `interoperability.md` that Leapfrog expects the sign by default; that sentence should be
-   reviewed. The default of the other packages was not verified: check the dip convention on the
-   first imported hole before importing the rest.
+   option "Negative survey dip points down" must be ticked on import (Leapfrog enables it when most
+   dips are negative; `interoperability.md` states the same rule). The default of the other
+   packages was not verified: check the dip convention on the first imported hole before importing
+   the rest.
 
 **Surpac (GEOVIA).**
 - GIS engineer prepares: the curated collar, survey, assay and lithology tables in the `surpac` folder under `outputs/interop/`

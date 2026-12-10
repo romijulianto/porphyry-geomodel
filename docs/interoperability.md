@@ -28,9 +28,13 @@ columns on import, so these are defaults, not requirements.
 Conventions that matter on import:
 
 - **Dip** is negative downward (-90 is vertical down), azimuth is degrees clockwise from grid north,
-  as in the source database. Leapfrog and Micromine expect this sign on import by default. For
-  Datamine, `DIP` is read with the same sign; if a project uses positive-down dip, flip it on
-  import. Surpac's `angle1`/`angle2` are azimuth/dip with the same meaning.
+  as in the source database. Leapfrog Geo's own convention is the opposite (negative dip points
+  up). Its importer detects a mostly-negative dip column and offers the option "Negative survey
+  dip points down", which converts the data to its convention: make sure it is ticked (Leapfrog
+  Geo help, "Importing Drillhole Data", read 2026-12-10). The defaults of Micromine, Datamine
+  (`DIP`) and Surpac (`angle1`/`angle2` = azimuth/dip) were not verified against vendor
+  documentation: check the first imported hole's trace against `outputs/interop/interop_report.md`
+  before importing the rest, and flip the sign on import if the package expects positive-down.
 - **Surpac orders northing (Y) before easting (X)** in its collar table and strings; the Surpac
   profile writes `y,x,z`.
 - Below-detection and missing values are empty cells (curation has already converted BDL strings
