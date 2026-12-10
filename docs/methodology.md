@@ -7,8 +7,8 @@ numbers are illustrative only and are **not** a JORC Code (2012) or KCMI Code (2
 Competent Person has reviewed them.
 
 Reproduce everything with `pgm all --config configs/default.yaml` (the estimation step alone takes
-about 6 minutes). `configs/ci-small.yaml` runs the same chain on a small deposit
-in seconds. Numbers below come from the default configuration, seed 20261210.
+about 2.5 minutes). `configs/ci-small.yaml` runs the same chain on a small deposit
+in under two minutes. Numbers below come from the default configuration, seed 20261210.
 
 ## 1. Data
 
@@ -70,12 +70,35 @@ boundary, then composited to **4 m** length-weighted (the metal grade x length i
 residual shorter than half the composite length is merged to its neighbour; a composite with less than half its
 length covered by assays has no grade. Below-detection values enter at half the detection limit.
 
-**Capping** is applied per estimation domain at the 99.5th percentile of the composites of that
-domain, separately for Cu and Au (the shared `cap_composites` routine is reused; the composites are
-re-labelled by estimation domain first). The caps per domain are in `outputs/estimation/eda_report.md`
-(for example Cu 0.98 % in POR_HYP, 1.39 % in SUPERGENE). Capping removes the influence of a few
-extreme composites on the variogram and on the local estimates; it is a documented choice, not a
-way to make the numbers fit.
+**Composite length (AC26).** 4 m is two whole 2 m samples (no sample is split), at most half the
+10 m bench and block height (every bench holds two or more composites, so the vertical
+discretisation of a block is informed), and the lag of the downhole variogram that fixes the nugget
+(Section 7). The lengths run from 2.0 to 5.5 m (median 4.0 m); 331 of the 13,864 composites used
+are shorter than 4 m (the last composite before a contact or the end of a hole). A composite
+shorter than 2 m (a sliver between two contacts; one, in the stock) is excluded from estimation;
+the others carry their length as a weight in every statistic and in declustering
+(`outputs/estimation/eda_report.md`, `composite_lengths.png`).
+
+**Top-cut (AC25).** The top-cut is chosen per estimation domain and element from the evidence, not
+at a fixed percentile: the log-probability plot (a line fitted to the P50-P95 main population; a cap
+only where the upper tail rises more than 0.5 log units above it), the decile analysis (a cap if the
+top percentile holds more than 10 % of the metal, or the top decile more than 40 % with a top
+percentile above twice the 98-99th percentile) and the cutting curve, metal removed against the cap
+(`outputs/estimation/top_cut/top_cut_<domain>.png`, `top_cut.csv`).
+
+| Domain | CV Cu / Au | Top decile metal Cu / Au | Top percentile metal Cu / Au | Tail departure | Cap | Samples cut | Metal removed |
+|---|---|---|---|:--:|---|---:|---:|
+| POR_HYP | 0.44 / 0.44 | 18.9 / 18.4 % | 2.4 / 2.5 % | no | none | 0 | 0 % |
+| HALO_HYP | 1.21 / 1.12 | 39.7 / 37.5 % | 7.2 / 7.2 % | no | none | 0 | 0 % |
+| SUPERGENE | 1.38 / 1.28 | 45.1 / 43.0 % | 6.5 / 6.2 % | no | none | 0 | 0 % |
+| OXIDE | 1.29 / 1.30 | 42.9 / 43.8 % | 6.9 / 7.3 % | no | none | 0 | 0 % |
+| LEACHED | 0.99 / 0.99 | 32.5 / 32.1 % | 4.5 / 4.2 % | no | none | 0 | 0 % |
+
+No domain has an outlier population: the upper tails stay on the main lognormal line, and the top
+percentile holds 2.4-7.3 % of the metal. The supergene and oxide sheets have a top decile above
+40 % of the metal, which reflects their skewed distributions; their log-probability plots show no
+detached tail and their top percentile stays below 10 % of the metal. So no top-cut is applied. The
+fixed 99.5th-percentile caps used before removed metal without such evidence.
 
 ## 5. Geological model
 
@@ -94,11 +117,11 @@ Estimation domains come from the lithology and weathering codes (`outputs/estima
 
 | Domain | Meaning | Composites | Holes | Cu mean / declustered (%) | Cu CV | Cu-Au r |
 |---|---|---:|---:|---|---:|---:|
-| POR_HYP | porphyry stock, hypogene | 1,975 | 43 | 0.424 / 0.362 | 0.44 | 0.79 |
-| HALO_HYP | host-rock halo, hypogene | 10,026 | 118 | 0.081 / 0.049 | 1.19 | 0.93 |
-| SUPERGENE | supergene blanket | 827 | 114 | 0.215 / 0.142 | 1.37 | 0.96 |
-| OXIDE | oxide zone | 649 | 113 | 0.058 / 0.048 | 1.27 | 0.93 |
-| LEACHED | leached cap | 388 | 114 | 0.016 / 0.010 | 0.98 | 0.94 |
+| POR_HYP | porphyry stock, hypogene | 1,974 | 42 | 0.425 / 0.364 | 0.44 | 0.78 |
+| HALO_HYP | host-rock halo, hypogene | 10,026 | 118 | 0.081 / 0.049 | 1.21 | 0.93 |
+| SUPERGENE | supergene blanket | 827 | 114 | 0.217 / 0.144 | 1.38 | 0.96 |
+| OXIDE | oxide zone | 649 | 113 | 0.058 / 0.049 | 1.29 | 0.93 |
+| LEACHED | leached cap | 388 | 114 | 0.016 / 0.010 | 0.99 | 0.93 |
 | WASTE | barren dyke | 463 | n/a | not estimated | | |
 
 The weathering domains (leached, oxide, supergene) are taken as such wherever they occur, whatever
@@ -106,9 +129,19 @@ the underlying lithology; the hypogene zone is split by lithology into the stock
 A weathering zone overprints the host, so a leached, oxide or supergene block belongs to that domain whatever its
 lithology, and the dyke wins over everything. The three main domains (POR_HYP, HALO_HYP, SUPERGENE) carry
 the acceptance gate; the thin oxide and leached sheets are reported but not gated.
-Domain boundaries are **hard**: a block is estimated only from composites of its own domain. The
-dyke is a hard boundary and is treated as waste (it is neither estimated nor does it feed any
-neighbour).
+**Contact analysis and boundaries (AC30, ADR-0009).** The grade of the stock and halo composites is
+profiled against the signed along-hole distance to the stock contact, in the holes that cross it
+(8 m bins up to 80 m on each side; `outputs/estimation/contact_profile.png`, `contact_report.md`).
+The rule: a hard boundary where the step in grade at the contact is at least half the contrast
+between the far-field means of the two domains; otherwise a soft boundary, with the sharing
+distance set by how far the gradational zone reaches. The step at the stock contact is -0.033 %
+Cu, 9 % of the far-field contrast of -0.353 % Cu: the grade is gradational, so the **POR/HALO
+boundary is soft**, and composites within 36 m of the contact are shared by both domains. The
+effect on the stock bias (Section 8): the OK mean of the stock falls from 0.361 % Cu (hard) to
+0.354 % (soft) against a true 0.31 %, and the block-support bias from +0.052 to +0.042 % Cu. The
+weathering boundaries stay **hard** (a block is estimated only from composites of its own weathering
+domain), and the dyke is a hard boundary treated as waste (it is neither estimated nor does it feed
+any neighbour).
 
 **Declustering.** The pad drilling is denser in the core than in the halo, so the raw composite mean
 overstates the mean grade (for example HALO_HYP Cu 0.081 % raw against 0.049 % declustered).
@@ -127,69 +160,118 @@ with its own variogram.
 
 ## 7. Variography and kriging
 
-**Experimental variograms** (`gstools.vario_estimate`) are computed per domain and element
-(domains with at least 150 composites) in three directions:
+All numbers: `outputs/estimation/variograms/` (one JSON, one PNG per domain and element, and
+`variogram_models.csv`) and `kna_report.md`. The decisions are recorded in ADR-0008 (variography) and
+ADR-0009 (parent block, neighbourhood, contact).
 
-| Direction | Definition | Lag | Lags | Tolerance |
-|---|---|---:|---:|---|
-| Major | horizontal, N315 (the stock elongation) | 20 m | 15 | angle 22.5 degrees, bandwidth 60 m |
-| Semi-major | horizontal, N45 | 20 m | 15 | same |
-| Minor / vertical | vertical | 8 m | 30 | same |
+**Experimental variograms (AC28)** are computed in-house per domain and element (domains with at
+least 150 composites) as standardised variograms, `1 - rho(h)`: the correlogram removes the head
+and tail mean and variance of each lag, so the sill is 1 by construction, domains and directions
+compare on one scale, and a trend or proportional effect weighs less than in the raw
+semivariogram. The model is rescaled by the domain variance for kriging, which runs in original
+units (Cu %, Au g/t). Lags reach half the domain extent along each axis (the lag spacing is one
+eighth of that reach, between 8 m and 20 m). A lag with fewer than 30 pairs, or beyond the first lag
+that rises above 1.2 (a trend, not spatial correlation), stays on the figure but is not fitted.
 
-No transform is applied: the variograms are fitted and the estimation is carried out in original
-units (Cu %, Au g/t). **Model**: nugget plus one or two spherical structures with the three ranges
-of the principal axes (rotation: the major axis azimuth, N315, is fixed from the geology; the model
-is not rotated further), fitted by a joint weighted least squares over the three directions with
-weights N/gamma^2 (N pairs per bin); one or two structures are chosen by AIC, and the total sill is
-limited to 1.2 times the sample variance. Ranges are bounded to 10-500 m. Where a direction has too few
-pairs (some thin domains vertically) its range is tied to the previous axis and flagged in the JSON.
+**Nugget (AC27).** The nugget is fixed first, from the **downhole** variogram: pairs along the same
+hole at the composite length (4 m), the first three lags extrapolated to zero distance. It is never
+set below the measurement error that the field duplicates imply (relative error variance of the Cu
+pairs 0.0063 from 1,448 pairs, divided by the two samples a composite averages). No domain has a
+zero nugget; the fit of the directional variograms does not move it.
 
-Fitted models (`outputs/estimation/variograms/*.json`, one PNG per element and domain):
+**Orientation (AC28).** Variogram fans, not a fixed azimuth: a horizontal fan every 15 degrees gives
+the azimuth of greatest continuity (mean of the standardised variogram over the lags up to 100 m),
+a fan in the vertical plane of that azimuth gives the plunge, and a fan across the major axis gives
+the rotation of the semi-major axis. Gold uses the copper orientation of its domain, unless the
+gold variogram fails the acceptance criteria there and passes in its own orientation.
 
-| Domain | Element | Nugget | Sill (struct.) | Range major / semi-major / vertical (m) |
-|---|---|---:|---:|---|
-| POR_HYP | Cu | 0.0103 | 0.0301 | 165 / 152 / 500 |
-| POR_HYP | Au | 0.0067 | 0.0282 | 122 / 255 / 500 |
-| HALO_HYP | Cu | 0.0000 | 0.0136 | 391 / 172 / 500 |
-| HALO_HYP | Au | 0.0000 | 0.0101 | 337 / 190 / 500 |
-| SUPERGENE | Cu | 0.0000 | 0.1315 | 443 / 245 / 500 |
-| SUPERGENE | Au | 0.0000 | 0.0276 | 365 / 243 / 500 |
-| OXIDE | Cu | 0.0000 | 0.0089 | 500 / 227 / 335 |
-| OXIDE | Au | 0.0000 | 0.0236 | 402 / 249 / 500 |
-| LEACHED | Cu | 0.0000 | 0.00032 | 394 / 191 / 191 |
-| LEACHED | Au | 0.0000 | 0.0244 | 379 / 194 / 194 |
+**Thin sheets (AC28).** The supergene, oxide and leached domains are sheets (median intersected
+thickness below 60 m): a vertical range in elevation would only measure the sheet thickness. Their
+coordinates are unfolded, `z' = z - base(x, y)`, with the base of the sheet interpolated in plan
+(inverse distance squared over the 8 nearest holes) from the bottom of the deepest composite of
+each hole, so the vertical axis measures the position in the sheet; the
+orientation is flat (a horizontal fan only), and the across-sheet range is bounded by the
+90th-percentile thickness. Where the across-sheet variogram does not reach the sill within the
+sheet, the structure is zonal (range shown as `inf`): the grade is continuous across the sheet and
+the model claims no physical range there.
 
-All fits ended with a single spherical structure (AIC does not support a second one). The halo,
-supergene, oxide and leached ranges are long and some reach the 500 m bound: in these domains the
-variogram is dominated by a trend (grade decays smoothly away from the stock), and the fitted range
-is a sign of non-stationarity, not a physical correlation length. A zero nugget in these domains is
-also a result of the fit with 4 m composites, not a statement that the assays have no error (the
-field duplicates show HARD of 7.5-9.4 % at the 90th percentile). The stock has the clearest
-structure and a visible nugget (25 % of the Cu sill).
+**Model and acceptance.** Nugget plus one or two nested spherical structures, with zonal candidates
+along the major, semi-major or minor axis, fitted by weighted least squares (weights pairs /
+model^2, Cressie 1985) over the three principal directions; the simplest model that meets the
+acceptance criteria is kept. A fit is accepted when the total sill is in 0.8-1.2, the pair-weighted
+mean |model - experimental| is at most 0.10 in every direction, and no range lies within 2 % of its
+bound. If no model passes, the experimental variograms are recomputed with the next (angle
+tolerance, largest lag spacing) pair of a fixed schedule, (22.5 degrees, 20 m), (22.5, 40), (30, 30),
+(45, 20), and the first passing fit is kept. Every figure shows the used and the skipped lags,
+the model, the nugget, the misfit per direction, the fans, and the acceptance result in its
+title.
 
-**Local ordinary kriging** (`LocalOrdinaryKriging`, own implementation behind the `GradeEstimator` port):
+| Domain | Element | Orientation (az / plunge / rot) | Nugget (std.) | Nugget from | Structures (std. sill, ranges major / semi / minor m) | Worst misfit | Acceptance |
+|---|---|---|---:|---|---|---:|:--:|
+| POR_HYP | Cu | 315 / 45 / 90 | 0.088 | downhole | 1.05 (232 / 180 / 96) | 0.096 | pass |
+| POR_HYP | Au | 315 / 45 / 90 | 0.089 | downhole | 0.67 (166 / 182 / 48) + 0.44 (167 / 183 / inf) | 0.057 | pass |
+| HALO_HYP | Cu | 330 / 75 / 90 | 0.026 | downhole | 0.97 (514 / 338 / 175) | 0.069 | pass |
+| HALO_HYP | Au | 330 / 75 / 90 | 0.030 | duplicates | 0.96 (431 / 327 / 151) | 0.077 | pass |
+| SUPERGENE | Cu | 150 (unfolded) | 0.028 | downhole | 1.17 (494 / 256 / inf) | 0.095 | pass |
+| SUPERGENE | Au | 150 (unfolded) | 0.025 | downhole | 1.18 (441 / 249 / inf) | 0.075 | pass |
+| OXIDE | Cu | 150 (unfolded) | 0.026 | downhole | 1.17 (520 / 291 / inf) | 0.083 | pass |
+| OXIDE | Au | 150 (unfolded) | 0.031 | duplicates | 1.17 (489 / 230 / inf) | 0.100 | pass |
+| LEACHED | Cu | 120 (unfolded) | 0.044 | downhole | 0.50 (367 / inf / inf) + 0.67 (367 / 66 / inf) | 0.097 | pass |
+| LEACHED | Au | 105 (unfolded) | 0.017 | downhole | 1.13 (259 / 327 / inf) | 0.084 | pass |
 
-- Support: 10 m blocks estimated as the average of a 2 x 2 x 2 discretisation (8 points per
-  block); the block-to-sample covariance and the block variance are computed with this
-  discretisation. Chosen as the cheapest discretisation that is stable for a 10 m block against ranges
-  of 120-500 m (a finer one costs about 3x the time without changing the means).
-- Search: anisotropic ellipsoid, azimuth N315, radii from the variogram ranges clipped to 100-300 m;
-  blocks with no composite within 150 m (Euclidean) are not estimated. A cKDTree on the coordinates scaled
-  by the ellipsoid gives the neighbours; 4-24 samples per block, at most 4 per drillhole
-  (so that one steeply-intersected hole cannot dominate).
-- Only the blocks of the estimation domains within reach of data are estimated: 608,974 blocks of
-  the 1.2 million, in 309 s.
-- Outputs per block: Cu_ok, Au_ok, kriging variance, slope of regression
-  (Vann et al., 2003), number of samples and holes, mean distance to the nearest composite. The nugget is
-  on the diagonal only; the covariance to the block excludes it. Negative estimates
-  would be set to zero and counted: none occurred.
+All ten fits pass. The stock has the clearest structure: the Cu major axis plunges 45 degrees
+towards N315, along the stock elongation, with ranges of 232 / 180 / 96 m, all inside their bounds;
+the fixed vertical axis used before put the vertical range at its 500 m bound. The halo is steep
+(N330, plunge 75) and long (514 m): part of that continuity is the trend of grade decaying away
+from the stock (Section 10). The nugget is 2-9 % of the variance: highest in the stock (0.09), lowest
+in the leached sheet.
+
+**Kriging neighbourhood analysis (AC29).** The parent block, the neighbourhood and the
+discretisation are chosen by ordinary kriging of test positions in the stock and the halo (Cu,
+500 positions per domain) and four sweeps, each fixing the winner of the previous one: parent size,
+largest neighbourhood, smallest neighbourhood, discretisation. Metrics: slope of regression,
+kriging efficiency (BV - KV) / BV, the weight simple kriging gives to the mean, and the sum of the
+negative weights.
+
+| Parent (m) | Slope | Kriging efficiency | SK weight of the mean |
+|---|---:|---:|---:|
+| 10 x 10 x 10 | 0.964 | 0.825 | 0.021 |
+| 20 x 20 x 10 | 0.964 | 0.842 | 0.025 |
+| **30 x 30 x 10** | **0.959** | **0.847** | **0.034** |
+| 40 x 40 x 10 | 0.951 | 0.849 | 0.047 |
+| 50 x 50 x 10 | 0.939 | 0.840 | 0.064 |
+| 60 x 60 x 10 | 0.924 | 0.828 | 0.084 |
+
+The rule takes the smallest parent whose efficiency is within 0.005 of the best: **30 x 30 x 10 m**,
+one third of the about 90 m drill spacing (the 10 m blocks used before had an efficiency of 0.825).
+At most **16** composites (slope 0.958 against 0.959 with 24 or 32; 0.916 with 8); at least **8**
+(estimates 630 of the 663 test blocks that the most permissive minimum estimates, above the 95 %
+floor; 10 would drop to 541). Discretisation **4 x 4 x 2**: the block variance is within 1 % of the
+finest candidate (2 x 2 x 1 is 4.2 % off).
+
+**Local ordinary kriging** (`LocalOrdinaryKriging`, own implementation behind the `GradeEstimator`
+port):
+
+- Support: each 30 x 30 x 10 m parent cell is estimated once per domain it contains, as the
+  average of its 4 x 4 x 2 discretisation points. The 10 m sub-blocks keep the volume: a sub-block
+  inherits the estimate of its parent cell **in its own domain**, so a parent cell that straddles a
+  contact carries two estimates, each over the right volume (AC29).
+- Search: an ellipsoid oriented like the variogram (azimuth, plunge, rotation), radii equal to the
+  fitted ranges clipped to 100-300 m; blocks with no composite within 150 m are not estimated;
+  8-16 composites, at most 4 per drillhole. Thin sheets are searched in the unfolded frame.
+- 573,034 sub-blocks are estimated; the whole estimate step (variography, neighbourhood
+  analysis, kriging and validation) takes about 2.5 minutes.
+- Outputs per block: Cu_ok, Au_ok, kriging variance, slope of regression (Vann et al., 2003), number
+  of samples and holes, mean distance to the nearest composite. The nugget is on the diagonal only;
+  the covariance to the block excludes it. Negative estimates would be set to zero and counted:
+  none occurred.
 - NN and IDW estimators are run with the same search for validation only. The OK implementation is
-  tested against hand-solved systems (two and three samples), exactness at a data point,
-  symmetry, weight sum of one and a variance of zero for a point on a datum.
+  tested against hand-solved systems (two and three samples), exactness at a data point, symmetry,
+  weight sum of one and a variance of zero for a point on a datum.
 
 ## 8. Validation of the estimate
 
-All numbers: `outputs/estimation/validation_report.md`.
+All numbers: `outputs/estimation/validation_report.md` and `validation.json`.
 
 **Global mean (AC9, first criterion, ADR-0007).** The gate compares the kriged (OK) mean of the
 estimated blocks with the **nearest-neighbour (polygonal) declustered mean** of the same blocks, within
@@ -197,49 +279,78 @@ estimated blocks with the **nearest-neighbour (polygonal) declustered mean** of 
 resource estimation. The thin oxide and leached sheets are reported, not gated. The true mean (read from
 the synthetic field, only to judge) is shown next to both.
 
-| Domain | Element | OK | NN | OK vs NN | Gate | True | Cell-declustered composites | OK (informed) vs declustered |
-|---|---|---:|---:|---:|:--:|---:|---:|---:|
-| POR_HYP | Cu % | 0.356 | 0.361 | -1.6 % | pass | 0.306 | 0.362 | +0.8 % |
-| POR_HYP | Au g/t | 0.306 | 0.306 | -0.0 % | pass | 0.263 | 0.328 | -3.4 % |
-| HALO_HYP | Cu % | 0.038 | 0.038 | +1.6 % | pass | 0.037 | 0.049 | -8.8 % |
-| HALO_HYP | Au g/t | 0.043 | 0.043 | +0.8 % | pass | 0.042 | 0.052 | -6.6 % |
-| SUPERGENE | Cu % | 0.138 | 0.137 | +0.3 % | pass | 0.134 | 0.142 | +5.9 % |
-| SUPERGENE | Au g/t | 0.074 | 0.073 | +0.9 % | pass | 0.073 | 0.075 | +5.4 % |
-| OXIDE | Cu % | 0.040 | 0.040 | -0.8 % | not gated | 0.038 | 0.048 | -9.6 % |
-| OXIDE | Au g/t | 0.067 | 0.067 | +0.6 % | not gated | 0.067 | 0.080 | -10.7 % |
-| LEACHED | Cu % | 0.012 | 0.012 | -0.9 % | not gated | 0.012 | 0.010 | +33.1 % |
-| LEACHED | Au g/t | 0.101 | 0.101 | -0.1 % | not gated | 0.108 | 0.085 | +26.3 % |
+| Domain | Element | OK | NN | OK vs NN | Gate | True | OK vs NN (informed blocks) |
+|---|---|---:|---:|---:|:--:|---:|---:|
+| POR_HYP | Cu % | 0.354 | 0.356 | -0.6 % | pass | 0.312 | -0.5 % |
+| POR_HYP | Au g/t | 0.307 | 0.313 | -1.9 % | pass | 0.267 | -1.6 % |
+| HALO_HYP | Cu % | 0.041 | 0.040 | +2.0 % | pass | 0.039 | +1.5 % |
+| HALO_HYP | Au g/t | 0.046 | 0.045 | +1.3 % | pass | 0.043 | +1.1 % |
+| SUPERGENE | Cu % | 0.140 | 0.138 | +0.9 % | pass | 0.135 | +0.7 % |
+| SUPERGENE | Au g/t | 0.075 | 0.074 | +0.6 % | pass | 0.073 | +0.3 % |
+| OXIDE | Cu % | 0.040 | 0.040 | +0.4 % | not gated | 0.038 | +0.4 % |
+| OXIDE | Au g/t | 0.069 | 0.068 | +0.4 % | not gated | 0.067 | -0.1 % |
+| LEACHED | Cu % | 0.013 | 0.013 | -1.1 % | not gated | 0.012 | -1.2 % |
+| LEACHED | Au g/t | 0.103 | 0.106 | -2.9 % | not gated | 0.108 | -3.1 % |
 
-**Status: met.** OK is within 1.6 % of the NN mean in every domain and element (all estimated blocks;
-the informed Inferred-or-better subset gives the same result, at most 1.6 %). The **secondary
-diagnostic** is the cell-declustered composite mean (cell size 200 m, no interior minimum in nine of
-ten cases, see Section 6): against it only the stock passes, and it differs by up to +33 % in the thin
-leached sheet; the gap measures the weakness of cell declustering on thin trend-dominated shells, not
-a bias of the estimator, because OK and NN (two independent estimators) agree and both sit close to
-the true mean in the halo, the supergene blanket, the oxide and the leached sheets. In the stock both
-OK and NN are above the true mean (0.356 and 0.361 against 0.306 % Cu): see the limitation on the
-over-modelled stock below. The report is `outputs/estimation/validation_report.md`.
+**Status: met.** OK is within 2.0 % of the NN mean in every main domain and element, and within
+2.9 % in the thin sheets. The **secondary diagnostic** is the cell-declustered composite mean (cell
+size 200 m, no interior minimum in nine of ten cases, see Section 6): against it the informed OK
+blocks differ by -1.3 % (stock Cu) to +31 % (leached Cu); the gap measures the weakness of cell
+declustering on thin trend-dominated shells, not a bias of the estimator, because OK and NN (two
+independent estimators) agree and both sit close to the true mean outside the stock. In the stock
+both OK and NN are above the true mean (0.354 and 0.356 against 0.312 % Cu): see the stock bias
+below.
 
-**Swath plots** in X, Y and Z (OK, NN and composites, 40 m slices by default) are in
-`outputs/estimation/swaths/`, one per domain and element plus an all-domain Cu and Au; OK follows NN
-and the composites, with the lower variability of a smoothed estimate. A **visual check section**
-(composites over blocks) is `visual_check_section.png`.
+**Swath plots (AC31)** in X, Y and Z (40 m slices) are in `outputs/estimation/swaths/`, one per
+main domain and element plus all-domain Cu and Au. They show **informed blocks only** (Inferred or
+better), the OK and NN (declustered) means and the composite mean of each slice, with the number of
+composites per slice as bars, so a slice that departs on two composites reads as such. A visual
+check section and plan (composites over blocks) are `visual_check_section.png` and
+`visual_check_plan.png`.
 
-**Error against the true field** at the block centres (580,000 blocks; validation only; the truth
-has point support, so part of the RMSE is the change of support and is shared by all methods):
+**Error against the true field at block support (AC31).** The generator's 10 m true grade is averaged
+over the sub-blocks of each parent cell and domain, the volume that carries one estimate, and each
+estimate is compared with that average: like-for-like support, so the RMSE no longer contains the
+change of support from point to block (validation only; the truth is never used to estimate).
 
-| Element | OK RMSE | NN RMSE | IDW RMSE | OK bias | NN bias | OK r |
-|---|---:|---:|---:|---:|---:|---:|
-| Cu (%) | 0.0445 | 0.0527 | 0.0468 | +0.0042 | +0.0040 | 0.91 |
-| Au (g/t) | 0.0410 | 0.0482 | 0.0428 | +0.0038 | +0.0035 | 0.88 |
+| Domain | Element | OK RMSE | NN RMSE | IDW RMSE | OK bias | NN bias | OK r |
+|---|---|---:|---:|---:|---:|---:|---:|
+| ALL | Cu (%) | 0.0348 | 0.0471 | 0.0364 | +0.0053 | +0.0048 | 0.95 |
+| ALL | Au (g/t) | 0.0367 | 0.0500 | 0.0373 | +0.0060 | +0.0058 | 0.92 |
+| POR_HYP | Cu (%) | 0.1076 | 0.1364 | 0.1113 | +0.0421 | +0.0434 | 0.84 |
+| HALO_HYP | Cu (%) | 0.0200 | 0.0291 | 0.0213 | +0.0028 | +0.0021 | 0.95 |
+| SUPERGENE | Cu (%) | 0.0593 | 0.0908 | 0.0626 | +0.0052 | +0.0039 | 0.97 |
 
-OK beats NN in every domain and element (about 15 % lower RMSE for Cu), as it should: the
-second AC9 criterion is met. In the stock, OK RMSE is 0.152 against 0.177 (NN) for Cu, with a bias
-of +0.055 % Cu: the OK mean in the informed stock blocks (0.365 %) is higher than the true mean of the same
-blocks (0.320 %). The cause is the geological model, not the kriging: the modelled stock is too generous
-(precision 0.77), and the block is assigned to the stock, the richest domain, where the truth is host
-rock with a lower grade. NN has the same bias (+0.060). This is a limitation of the domain model that
-estimation cannot repair.
+OK beats NN in every domain and element (26 % lower RMSE for Cu over all domains): the second AC9
+criterion is met. The figures are not comparable with the earlier point-support RMSE (0.0445 % Cu
+for 10 m blocks against point truth): the support changed as well as the estimate.
+
+**Leave-one-hole-out cross-validation (AC31).** Each hole is removed in turn and its composites are
+re-estimated by OK at point support from the other holes of the domain, with the same model and
+search. The slope is the regression of the composite grade on its estimate (1 = no conditional bias).
+
+| Domain | Element | Composites | Mean error | RMSE | r | Slope |
+|---|---|---:|---:|---:|---:|---:|
+| POR_HYP | Cu (%) | 1,974 | -0.0040 | 0.1040 | 0.83 | 1.06 |
+| POR_HYP | Au (g/t) | 1,974 | +0.0001 | 0.1096 | 0.76 | 0.97 |
+| HALO_HYP | Cu (%) | 9,827 | +0.0026 | 0.0370 | 0.93 | 1.02 |
+| HALO_HYP | Au (g/t) | 9,819 | +0.0028 | 0.0341 | 0.92 | 1.00 |
+| SUPERGENE | Cu (%) | 827 | -0.0057 | 0.0998 | 0.94 | 1.06 |
+| SUPERGENE | Au (g/t) | 827 | -0.0015 | 0.0551 | 0.92 | 1.03 |
+| OXIDE | Cu (%) | 649 | -0.0013 | 0.0226 | 0.96 | 1.07 |
+| OXIDE | Au (g/t) | 649 | -0.0016 | 0.0414 | 0.94 | 1.09 |
+| LEACHED | Cu (%) | 388 | -0.0002 | 0.0062 | 0.91 | 1.01 |
+| LEACHED | Au (g/t) | 388 | +0.0002 | 0.0533 | 0.92 | 1.02 |
+
+The mean errors are small and the slopes are close to 1 (0.97-1.09): the data do not show a
+conditional bias that the neighbourhood would have to correct.
+
+**Stock bias.** In the stock the OK mean is 0.354 % Cu against a true 0.312 % (block-support bias
++0.042 % Cu; NN +0.043). The cause is the geological model, not the kriging: the modelled stock is
+too generous (precision 0.77), and blocks are assigned to the stock, the richest domain, where the
+truth is host rock with a lower grade. The soft POR/HALO boundary (Section 6) lowered the bias from
++0.052 to +0.042 % Cu (OK RMSE 0.114 to 0.108); what remains comes from stock volume far from any
+contact, which estimation cannot repair.
 
 ## 9. Classification and resource report (AC10)
 
@@ -254,22 +365,57 @@ holes, and the slope of regression of Cu.
 | Unclassified | everything else; not reported |
 | Measured | not assigned: about 90 m pads do not justify it |
 
+The block-by-block classes are then **smoothed into contiguous volumes** (AC33): a majority filter,
+bench by bench, over a 7 x 7 block window (three sub-blocks on each side, the width of a parent
+cell), two passes; a tie keeps the block's own class and unestimated blocks do not vote. Isolated
+blocks of another class inside a volume disappear.
+
 Tonnage uses block volume x assumed in-situ density (leached 2.3, oxide 2.4, supergene 2.5 t/m3;
 hypogene by lithology: andesite 2.7, volcaniclastics 2.6, porphyry 2.65 t/m3). The densities are
-assumptions, not measurements. CuEq (optional) uses Cu US$9,000/t, Au US$2,300/oz, recoveries 88 % Cu
-and 70 % Au: assumed round numbers, not market quotes.
+assumptions, not measurements.
 
-Headline (Indicated + Inferred, all domains; `outputs/estimation/resource_report.md` and
-`resource_table.csv` have the table by domain, class and cut-off):
+**Reasonable prospects (RPEEE, AC32, ADR-0010).** The statement is limited to an illustrative
+ultimate pit shell: the Lerchs-Grossmann-equivalent maximum closure of the block values, solved as a
+minimum cut with `scipy.sparse.csgraph.maximum_flow` on 30 x 30 x 10 m cells with 45 degree
+precedence. Block value: the NSR of ore minus mining cost, or minus mining cost for waste.
+
+**Illustrative economics (assumed round numbers, not a study):** Cu US$9,000/t, Au US$2,300/oz,
+payable 90 % after treatment, refining and freight; mining US$2/t, processing US$8/t, G&A US$1/t;
+overall slope 45 degrees. Flotation recoveries by **metallurgical domain** (AC33): hypogene Cu 88 %,
+Au 70 %; supergene Cu 80 %, Au 60 %; oxide and leached 0 % (flotation does not recover oxide copper;
+a heap-leach route would need its own test work, so they carry no NSR and are not reported). The
+cut-off is on **NSR**, US$9/t (processing + G&A, a marginal cut-off); CuEq is reported per
+metallurgical domain with the same recoveries. Unclassified material is waste to the shell.
+
+Statement (`outputs/estimation/resource_report.md`, `resource_statement.csv`), inside the shell and
+above the NSR cut-off, rounded to two significant figures (tonnes, NSR, metal) and two decimals
+(grades) with the shared `significant` helper:
+
+| Metallurgical domain | Class | Tonnes (Mt) | Cu (%) | Au (g/t) | CuEq (%) | NSR (US$/t) | Cu (kt) | Au (koz) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| hypogene | Indicated | 150 | 0.25 | 0.22 | 0.39 | 28 | 380 | 1100 |
+| hypogene | Inferred | 12 | 0.32 | 0.24 | 0.47 | 34 | 38 | 94 |
+| supergene | Indicated | 12 | 0.41 | 0.20 | 0.53 | 35 | 51 | 77 |
+| All | Indicated | 170 | 0.26 | 0.22 | 0.40 | 28 | 430 | 1200 |
+| All | Inferred | 12 | 0.32 | 0.24 | 0.47 | 34 | 38 | 94 |
+| All | Total | 180 | 0.26 | 0.22 | 0.41 | 29 | 470 | 1300 |
+
+The shell holds about 710 Mt in the ground, of which 180 Mt is reported (strip ratio 2.9); its
+undiscounted value is about US$2,100 M under the illustrative economics. The NSR cut-off of US$9/t
+reaches lower-grade hypogene material than a 0.2 % Cu cut-off would, so the reported grade is lower
+and the tonnage higher than in the unconstrained table below.
+
+**Unconstrained sensitivity** (every classified block, without the shell or the NSR cut-off; a
+sensitivity, not the statement):
 
 | Cu cut-off | Tonnes (Mt) | Cu (%) | Au (g/t) | Contained Cu (kt) | Contained Au (koz) |
 |---:|---:|---:|---:|---:|---:|
-| 0.2 % | 113.9 | 0.364 | 0.301 | 414.8 | 1,103 |
-| 0.3 % | 63.3 | 0.457 | 0.369 | 289.0 | 750 |
-| 0.4 % | 36.0 | 0.542 | 0.427 | 195.3 | 495 |
+| 0.2 % | 115 | 0.36 | 0.30 | 418 | 1,120 |
+| 0.3 % | 65.9 | 0.45 | 0.36 | 297 | 762 |
+| 0.4 % | 35.9 | 0.54 | 0.42 | 194 | 480 |
 
-At 0.2 % Cu the Indicated part is 86.4 Mt at 0.381 % Cu and 0.317 g/t Au; the stock holds 71.9 Mt
-(Indicated + Inferred) at 0.377 % Cu. The grade-tonnage curve and the comparison with the 422
+At 0.2 % Cu the Indicated part is 89.3 Mt at 0.38 % Cu and 0.32 g/t Au; the stock holds 69.5 Mt
+(Indicated + Inferred) at 0.38 % Cu. The grade-tonnage curve and the comparison with the 422
 USGS porphyry deposits of OFR 2008-1155 (tonnage against Cu grade, public data from
 `data/external/`) are in `outputs/estimation/grade_tonnage_curve.png` and `grade_tonnage_vs_ofr.png`:
 the synthetic deposit falls inside the cloud of real porphyry deposits, which only shows that its size
@@ -284,19 +430,27 @@ not JORC 2012 / KCMI 2017 compliant, no Competent Person.
   not. Good agreement with the truth shows the workflow works, not that a real deposit would behave the
   same.
 - **The mean gate checks the estimator, not the geology.** It compares OK with the NN mean; both inherit
-  the domain model, so the stock bias below passes the gate while sitting 16 % above the true mean.
+  the domain model, so the stock bias passes the gate while sitting 13 % above the true mean.
   Cell declustering is sensitive to the clustering direction and to thin domains and is kept only as a
   diagnostic (ADR-0007).
-- **Variograms are trend-dominated** in the halo and weathering domains (ranges at or near the 500 m
-  bound, zero nugget). A trend model (universal kriging or a distance-to-stock covariate), or a
-  normal-score transform with a proper non-stationary model, would be the next step.
-- **Hard boundaries without a contact analysis.** Grade profiles across domain contacts were not
-  studied; hard boundaries are assumed from the geology and the logs.
+- **Part of the halo continuity is a trend.** The standardised variograms, the unfolding of the
+  sheets and the fans remove the physically meaningless ranges, but the halo major range (514 m) still
+  carries the decay of grade away from the stock. A trend model (universal kriging or a
+  distance-to-stock covariate) would be the next step.
+- **Only the stock contact is profiled.** The POR/HALO contact is soft on the evidence of its grade
+  profile; the weathering boundaries and the dyke stay hard by assumption (process boundaries and a
+  barren post-mineral dyke), without a profile of their own.
 - **Domain error propagates.** The stock is over-modelled (precision 0.77) and its grade is biased
-  high in the poorly informed blocks.
-- **Block support is not change-of-support corrected.** The OK estimates are smooth; the grade-tonnage
-  curve is a curve of estimated blocks, not of selective mining units.
-- **Classification is illustrative.** It uses spacing and slope of regression only; no geological
-  continuity assessment, no QA/QC confidence, no density measurements, no metallurgy, no economic
-  assessment, so it is not a reporting-code classification.
+  high where the model puts stock in place of host rock; the soft boundary only helps near the
+  contact.
+- **A parent estimate covers the whole parent cell.** Sub-blocks fix the volume at a contact, not the
+  grade: a sub-block at the edge of its domain carries the estimate of the whole parent cell, kriged
+  from that domain's composites. No change-of-support correction to a selective mining unit is applied; the
+  grade-tonnage curve is a curve of estimated blocks.
+- **The pit shell is a test of reasonable prospects, not mine planning.** One shell, illustrative
+  economics, an overall 45 degree slope, no discounting, no nested shells, no schedule, and no
+  dilution or ore loss.
+- **Classification is illustrative.** It uses spacing and slope of regression, smoothed into
+  contiguous volumes; no geological continuity assessment, no QA/QC confidence, no density
+  measurements and no metallurgical test work, so it is not a reporting-code classification.
 - **AC5**: no published numeric desurvey example was verified (Section 3).
