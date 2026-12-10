@@ -1,0 +1,164 @@
+"""``Renderer`` adapter: static PNG figures with PyVista (off-screen) and the web viewer."""
+
+from pathlib import Path
+
+import pyvista as pv
+
+from porphyry_geomodel.domain.interchange import InteropBundle
+from porphyry_geomodel.infrastructure.viz import scene
+from porphyry_geomodel.infrastructure.viz.web_viewer import write_viewer
+
+pv.OFF_SCREEN = True
+
+SIZE = (1400, 950)
+
+
+class PyVistaRenderer:
+    """Draw four static figures (off-screen) and write the interactive viewer."""
+
+    def __init__(self, figures_dir: Path, viewer_dir: Path, cu_max_pct: float = 1.0) -> None:
+        """Figures go to ``figures_dir``; the viewer to ``viewer_dir/index.html``."""
+        self._figures = figures_dir
+        self._viewer = viewer_dir
+        self._cu_max = cu_max_pct
+
+    def render(self, bundle: InteropBundle) -> list[Path]:
+        """Write all figures and the viewer; return the files."""
+        self._figures.mkdir(parents=True, exist_ok=True)
+        files = [
+            self._drillholes(bundle),
+            self._geology(bundle),
+            self._cutaway(bundle),
+            self._weathering(bundle),
+        ]
+        files = [f for f in files if f is not None]
+        files.append(write_viewer(bundle, self._viewer, self._cu_max))
+        return files
+
+    # -- helpers -------------------------------------------------------------------------
+
+    def _plotter(self) -> pv.Plotter:
+        plotter = pv.Plotter(off_screen=True, window_size=list(SIZE))
+        plotter.set_background("white")
+        return plotter
+
+    def _save(self, plotter: pv.Plotter, name: str, title: str) -> Path:
+        plotter.add_text(title, position="upper_left", font_size=12, color="black")
+        plotter.add_axes()
+        path = self._figures / name
+        plotter.screenshot(str(path))
+        plotter.close()
+        return path
+
+    def _surface(self, bundle: InteropBundle, name: str) -> pv.PolyData | None:
+        for s in bundle.surfaces:
+            if s.name == name:
+                return scene.polydata(s)
+        return None
+
+    @staticmethod
+    def _camera(plotter: pv.Plotter, mesh: pv.DataSet, zoom: float = 1.0) -> None:
+        plotter.camera_position = "iso"
+        plotter.camera.azimuth = -35
+        plotter.reset_camera(bounds=mesh.bounds)
+        plotter.camera.zoom(zoom)
+
+    # -- figures -------------------------------------------------------------------------
+
+    def _drillholes(self, bundle: InteropBundle) -> Path | None:
+        if not bundle.traces:
+            return None
+        plotter = self._plotter()
+        traces = scene.traces_polydata(bundle)
+        tubes = traces.tube(radius=3.0)
+        plotter.add_mesh(
+            tubes,
+            scalars="Cu_pct",
+            cmap="viridis",
+            clim=(0.0, self._cu_max),
+            nan_color="lightgrey",
+            scalar_bar_args={"title": "Cu (%)", "color": "black"},
+        )
+        topo = self._surface(bundle, "topography")
+        if topo is not None:
+            plotter.add_mesh(topo, color="#c8d3c0", opacity=0.35, show_edges=False)
+        self._camera(plotter, traces)
+        return self._save(plotter, "drillholes_cu.png", "Drillholes coloured by Cu (synthetic)")
+
+    def _geology(self, bundle: InteropBundle) -> Path | None:
+        stock = self._surface(bundle, "stock_contact")
+        if stock is None:
+            return None
+        plotter = self._plotter()
+        plotter.add_mesh(
+            stock, color=scene.LITHOLOGY_COLOURS["POR"], opacity=0.85, smooth_shading=True
+        )
+        for name in ("dyke_wall_lower", "dyke_wall_upper"):
+            wall = self._surface(bundle, name)
+            if wall is not None:
+                plotter.add_mesh(wall, color=scene.LITHOLOGY_COLOURS["DYK"], opacity=0.55)
+        topo = self._surface(bundle, "topography")
+        if topo is not None:
+            plotter.add_mesh(topo, color="#c8d3c0", opacity=0.25)
+        focus: pv.DataSet = stock
+        if bundle.traces:
+            focus = scene.traces_polydata(bundle)
+            plotter.add_mesh(focus, color="black", line_width=1.0)
+        plotter.add_legend(
+            [
+                ["Diorite porphyry stock", scene.LITHOLOGY_COLOURS["POR"]],
+                ["Late barren dyke", scene.LITHOLOGY_COLOURS["DYK"]],
+                ["Topography", "#c8d3c0"],
+            ],
+            bcolor="white",
+            border=True,
+        )
+        self._camera(plotter, focus, zoom=1.1)
+        return self._save(plotter, "geology_model.png", "Geological model: stock and dyke")
+
+    def _cutaway(self, bundle: InteropBundle) -> Path | None:
+        if bundle.blocks is None:
+            return None
+        grid = scene.block_grid(bundle.blocks)
+        scene.colour_cells(grid, "lith", scene.LITHOLOGY_COLOURS, scene.LITHOLOGY_CODES)
+        ground = scene.in_ground(grid)
+        x0, x1, y0, y1, z0, z1 = ground.bounds
+        # remove the north-east quadrant above the mid-depth so the stock core is visible
+        cut = ground.clip_box(
+            bounds=((x0 + x1) / 2, x1 + 1, (y0 + y1) / 2, y1 + 1, z0 + (z1 - z0) * 0.25, z1 + 1),
+            invert=True,
+            crinkle=True,
+        )
+        plotter = self._plotter()
+        plotter.add_mesh(cut, scalars="rgb", rgb=True, show_edges=False)
+        plotter.add_legend(
+            scene.legend(scene.LITHOLOGY_COLOURS, scene.LITHOLOGY_NAMES),
+            bcolor="white",
+            border=True,
+        )
+        self._camera(plotter, ground)
+        return self._save(plotter, "cutaway_section.png", "Block model cutaway by lithology")
+
+    def _weathering(self, bundle: InteropBundle) -> Path | None:
+        if bundle.blocks is None:
+            return None
+        grid = scene.block_grid(bundle.blocks)
+        scene.colour_cells(grid, "weath", scene.WEATHERING_COLOURS, scene.WEATHERING_CODES)
+        ground = scene.in_ground(grid)
+        x0, x1, y0, y1, z0, z1 = ground.bounds
+        plotter = self._plotter()
+        # two orthogonal sections through the middle show the weathering profile under topography
+        for normal, origin in (
+            ("x", ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)),
+            ("y", ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)),
+        ):
+            sl = ground.slice(normal=normal, origin=origin)
+            if sl.n_cells:
+                plotter.add_mesh(sl, scalars="rgb", rgb=True)
+        plotter.add_legend(
+            scene.legend(scene.WEATHERING_COLOURS, scene.WEATHERING_NAMES),
+            bcolor="white",
+            border=True,
+        )
+        self._camera(plotter, ground)
+        return self._save(plotter, "weathering_profile.png", "Weathering profile (two sections)")
