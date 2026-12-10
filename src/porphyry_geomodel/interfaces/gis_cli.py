@@ -101,8 +101,10 @@ def gis(
     if result.rejected_holes:  # cannot happen on curated data; a guard against stale tables
         typer.echo(f"  holes left out (integrity): {sorted(result.rejected_holes)}")
     if postgis:
-        counts = gc.load_postgis(s)
+        counts, skipped = gc.load_postgis(s)
         typer.echo(f"  PostGIS: {sum(counts.values())} rows in {len(counts)} tables")
+        for name, reason in skipped.items():
+            typer.echo(f"  PostGIS: layer {name} not loaded: {reason}")
 
 
 def target(config: ConfigOption = DEFAULT_CONFIG) -> None:

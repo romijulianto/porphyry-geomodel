@@ -67,6 +67,14 @@ def wkt_linestring_z(coords: Sequence[tuple[float, float, float]]) -> str:
     return f"LINESTRING Z ({body})"
 
 
+def wkt_polygon_z(ring: Sequence[tuple[float, float, float]]) -> str:
+    """Well-known text of a 3D polygon with one exterior ring (closed automatically)."""
+    pts = list(ring)
+    if pts[0] != pts[-1]:
+        pts.append(pts[0])
+    return "POLYGON Z ((" + ", ".join(f"{x:.4f} {y:.4f} {z:.4f}" for x, y, z in pts) + "))"
+
+
 def wkt_polygon(ring: Sequence[tuple[float, float]]) -> str:
     """Well-known text of a polygon with one exterior ring (closed automatically)."""
     pts = list(ring)

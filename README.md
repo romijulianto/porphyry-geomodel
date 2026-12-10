@@ -162,6 +162,13 @@ flowchart TB
 Sources, retrieval dates and checksums: [`data/external/SOURCES.md`](data/external/SOURCES.md).
 Dictionary of every table and layer: [`docs/data-dictionary.md`](docs/data-dictionary.md).
 
+**Data quality test.** Besides the defect set of the generator, a second, independent injector (its
+own seed and catalogue, 22 defect types, 83 defects, `uv run pgm blind`, written to the git-ignored
+`data/blind/`) tests the validator on defects it was not written against. As measured: 57 of 83
+found (69 %), 0 false positives; the 15 types with a rule are found every time and the 7 types
+without a rule never are. The rules were not tuned afterwards. Method, per-type table and caveats:
+[`docs/data-quality.md`](docs/data-quality.md).
+
 ## Disclaimer
 
 All data are synthetic and the location is fictional. The resource table is illustrative: it is not

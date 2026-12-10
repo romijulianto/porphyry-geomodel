@@ -27,3 +27,4 @@ Thumbs.db
 # Public regional data is downloaded by "pgm external"; only SOURCES.md is tracked
 data/external/*
 !data/external/SOURCES.md
+data/blind/

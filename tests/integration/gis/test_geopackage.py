@@ -24,7 +24,7 @@ from tests.conftest import CI_SMALL, small_settings
 from tests.integration.gis.conftest import GisWorkspace
 
 EXPECTED = {
-    "dh_collar_pt": "Point",
+    "dh_collar_pt3d": "Point Z",
     "dh_trace_ln3d": "LineString Z",
     "dh_composite_pt3d": "Point Z",
     "dh_assay_tbl": None,
@@ -54,7 +54,8 @@ def test_feature_counts_match_the_published_result(gis_workspace: GisWorkspace) 
         info = pyogrio.read_info(gis_workspace.gpkg, layer=name)
         assert info["features"] == n, name
     assert (
-        gis_workspace.result.counts["dh_collar_pt"] == gis_workspace.result.counts["dh_trace_ln3d"]
+        gis_workspace.result.counts["dh_collar_pt3d"]
+        == gis_workspace.result.counts["dh_trace_ln3d"]
     )
 
 
@@ -62,7 +63,7 @@ def test_the_curated_database_is_published_not_the_raw_one(gis_workspace: GisWor
     ws = gis_workspace
     raw = CsvDrillholeRepository(ws.settings.paths.raw_dir).load()
     curated = CuratedCsvRepository(geomodel_container.curated_dir(ws.settings)).load()
-    collars = pyogrio.read_dataframe(ws.gpkg, layer="dh_collar_pt")
+    collars = pyogrio.read_dataframe(ws.gpkg, layer="dh_collar_pt3d")
     assays = pyogrio.read_dataframe(ws.gpkg, layer="dh_assay_tbl")
     assert set(collars["hole_id"]) == {c.hole_id for c in curated.collars}
     # spec 003 (AC50): a hole without a survey is no longer dropped; it keeps its planned
@@ -124,7 +125,7 @@ def test_three_d_layers_carry_the_vertical_datum_in_the_metadata(
 def test_meta_layer_has_the_required_metadata(gis_workspace: GisWorkspace) -> None:
     meta = pyogrio.read_dataframe(gis_workspace.gpkg, layer="meta_layer").set_index("layer_name")
     assert set(EXPECTED) <= set(meta.index)
-    row = meta.loc["dh_collar_pt"]
+    row = meta.loc["dh_collar_pt3d"]
     assert row["crs_epsg"] == 9490
     assert row["synthetic"] == 1
     assert "CC BY 4.0" in row["license"]
@@ -146,7 +147,7 @@ def test_republishing_replaces_a_layer_and_keeps_the_others(
 
 
 def test_collar_coordinates_follow_the_mine_grid_transform(gis_workspace: GisWorkspace) -> None:
-    collars = pyogrio.read_dataframe(gis_workspace.gpkg, layer="dh_collar_pt")
+    collars = pyogrio.read_dataframe(gis_workspace.gpkg, layer="dh_collar_pt3d")
     transform = gc.build_transform(gis_workspace.settings)
     x, y = transform.from_utm(collars.geometry.x.to_numpy(), collars.geometry.y.to_numpy())
     assert np.allclose(x, collars["x_mine"].to_numpy(), atol=0.01)
@@ -155,7 +156,9 @@ def test_collar_coordinates_follow_the_mine_grid_transform(gis_workspace: GisWor
 
 def test_traces_start_at_the_collar_elevation(gis_workspace: GisWorkspace) -> None:
     traces = pyogrio.read_dataframe(gis_workspace.gpkg, layer="dh_trace_ln3d").set_index("hole_id")
-    collars = pyogrio.read_dataframe(gis_workspace.gpkg, layer="dh_collar_pt").set_index("hole_id")
+    collars = pyogrio.read_dataframe(gis_workspace.gpkg, layer="dh_collar_pt3d").set_index(
+        "hole_id"
+    )
     for hole_id, geom in traces.geometry.items():
         assert geom.has_z
         assert geom.coords[0][2] == pytest.approx(collars.loc[hole_id, "elevation_m"], abs=0.01)
@@ -166,10 +169,10 @@ def test_web_export_is_geojson_in_wgs84(gis_workspace: GisWorkspace, tmp_path: P
     publisher = gc.build_publisher(gis_workspace.settings)
     written = publisher.export_web(tmp_path)
     assert {p.name for p in written} >= {
-        "dh_collar_pt_wgs84.geojson",
+        "dh_collar_pt3d_wgs84.geojson",
         "dh_trace_ln3d_wgs84.geojson",
     }
-    data = json.loads((tmp_path / "dh_collar_pt_wgs84.geojson").read_text(encoding="utf-8"))
+    data = json.loads((tmp_path / "dh_collar_pt3d_wgs84.geojson").read_text(encoding="utf-8"))
     lon, lat = data["features"][0]["geometry"]["coordinates"][:2]
     assert 114.5 < lon < 115.5
     assert -2.5 < lat < -1.5

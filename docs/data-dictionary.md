@@ -127,11 +127,11 @@ with an instruction to run `pgm curate` when that folder is missing.
 
 | Layer | Geometry | EPSG | Fields |
 |---|---|---:|---|
-| `dh_collar_pt` | Point | 9490 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on, precollar_m, plan_azimuth_deg, plan_dip_deg, survey_confidence` |
+| `dh_collar_pt3d` | Point Z | 9490 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on, precollar_m, plan_azimuth_deg, plan_dip_deg, survey_confidence` |
 | `dh_trace_ln3d` | LineString Z | 9490 | `hole_id, max_depth_m, n_assays` |
 | `dh_composite_pt3d` | Point Z | 9490 | `hole_id, from_m, to_m, domain, cu_pct, au_ppm, cu_capped_pct, au_capped_ppm` |
 | `dh_legacycollar_pt` | Point | 9490 | `hole_id, easting_legacy, northing_legacy, datum_shift_m, operation, operation_accuracy_m` |
-| `dh_assay_tbl` | table | | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id, lab_method, certificate_no, received_on, reported_on, sample_status, qc_status` (`flag`: `ok`, `below_detection`, `sentinel`, `missing`, `quarantined`) |
+| `dh_assay_tbl` | table | | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id, lab_method, certificate_no, received_on, reported_on, sample_status, qc_status, cu_dl_pct, au_dl_ppm, cu_unit, au_unit, laboratory` (`flag`: `ok`, `below_detection`, `sentinel`, `missing`, `quarantined`). **Assumed values (the generator writes none of them):** `cu_dl_pct` and `au_dl_ppm` are the detection limits the curation step applies (`qaqc.detection_limits`, 0.001 % Cu and 0.005 g/t Au by default), the same for every row; `cu_unit` is `pct` and `au_unit` is `ppm` (the domain convention: Cu in percent, Au in g/t, which is ppm); `laboratory` is the text before the first dash of `certificate_no` (the generator writes `LFN-<year>-<n>`, so `LFN`), empty when the certificate number is empty. A real database stores the laboratory's own limit and unit per result |
 | `dh_lithology_tbl` | table | | `hole_id, from_m, to_m, lith_code, weathering` |
 | `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg, dip_deg, source` |
 | `dh_alteration_tbl` | table | | `hole_id, from_m, to_m, alt_code` |
@@ -139,6 +139,11 @@ with an instruction to run `pgm curate` when that folder is missing.
 | `dh_density_tbl` | table | | `hole_id, from_m, to_m, density_t_m3, method`. Used for tonnage: each measurement takes the estimation domain of the logged interval at its midpoint, and the mean per domain replaces the assumed density where the domain has at least `estimation.resource.density_min_measurements` (default 30) measurements (`domain/density.py`) |
 | `dh_seqcu_tbl` | table | | `sample_id, cu_t_pct, cu_as_pct, cu_cn_pct` |
 | `dh_multielement_tbl` | table | | `sample_id, mo_ppm, s_pct` |
+| `dh_crm_tbl` | table | | `crm_id, cu_cert, cu_sd, au_cert, au_sd`: certified reference materials |
+| `dh_qc_tbl` | table | | `sample_id, batch_id, qc_type, duplicate_type, crm_id, parent_sample_id, preceding_sample_id, cu_pct, au_ppm`: CRM, blank and duplicate inserts with the laboratory result |
+| `dh_query_tbl` | table | | `query_id, raised_on, rule_name, table_name, hole_id, record_key, description, owner, status, treatment_in_extract`: the curation query register (`queries.csv`) |
+| `dh_extract_tbl` | table | | `extract_name, version, extract_date, sha256, n_holes, n_assays, n_low_confidence_holes`: the frozen extract (`extract_manifest.json`) |
+| `dh_extract_table_tbl` | table | | `extract_name, table_file, sha256`: the SHA-256 of every table file of the extract |
 | `geochem_soil_pt` | Point | 9490 | `sample_id, sample_type, collected_on, x_mine, y_mine, elevation_m, cu_ppm, au_ppb, mo_ppm, as_ppm, pb_ppm, zn_ppm` |
 | `geochem_rockchip_pt` | Point | 9490 | as soil plus `lith_code, alteration, weathering` |
 | `geophys_mag_pt` | Point | 9490 | `line_id, station_id, x_mine, y_mine, tmi_nt` (synthetic residual total field, forward-modelled for induced magnetisation at the site's low magnetic latitude: a dipole, not reduced to the pole) |
@@ -147,6 +152,7 @@ with an instruction to run `pgm curate` when that folder is missing.
 | `geol_section_ln` | LineString | 9490 | `section_id, length_m`: three section lines perpendicular to the stock elongation |
 | `geol_stock_footprint_pl` | Polygon | 9490 | `surface, area_m2`: plan footprint of the stock surface read back from GOCAD TSurf (UC-5) |
 | `geol_stock_contour_ln` | LineString | 9490 | `surface, elevation_m, rl_m`: 20 m contours of the same surface |
+| `geol_stock_tin_pl3d` | Polygon Z | 9490 | `surface, triangle_no, area_m2`: the stock contact surface of the geological model as one 3D triangle per row, Z = elevation; the surface that the PostGIS function `composites_near_stock` measures to |
 | `target_drill_pl` | Polygon | 9490 | `target_id, rank, score, max_score, area_ha, rationale` |
 | `permit_boundary_pl` | Polygon | 9490 | `permit_id, n_vertices, area_ha_geodesic, area_ha_planar, perimeter_m` |
 | `permit_vertex_pt` | Point | 9490 | `permit_id, vertex_no, easting_utm, northing_utm, lon_dms, lat_dms` |
@@ -183,13 +189,44 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 | estimation domain | `POR_HYP`, `HALO_HYP`, `SUPERGENE`, `OXIDE`, `LEACHED`, `WASTE` (dyke, not estimated) |
 | resource class (illustrative) | `Indicated`, `Inferred`; `Measured` is never assigned |
 
-## 7. PostGIS (`sql/postgis/schema.sql`)
+## 7. PostGIS (`sql/postgis/`)
 
-Schema `geodb`: one table per drillhole and surface layer above with the same name and columns plus a
-`geom` column (EPSG:9490), code-list tables `std_*`, `CHECK (from_m < to_m)`, foreign keys to the
-collar and the code lists, and an exclusion constraint that forbids overlapping intervals of a hole
-(lithology, assay, alteration and core-run tables). The sequential-copper and multi-element tables
-reference `dh_assay_tbl (sample_id)`; recovery and RQD are bounded to 0-100 and density is positive.
+`schema.sql` creates schema `geodb`: one table per layer of the table in section 5 that is loaded (the
+list is `LOAD_ORDER` in `infrastructure/postgis_layers.py`) with the same name and columns plus a
+`geom` column (EPSG:9490) and the code-list tables `std_*` (loaded from `standards/*.csv`).
+Integrity is enforced by the database:
+
+- `CHECK (from_m < to_m)`, foreign keys to the collar, the sample and the code lists, and an
+  exclusion constraint that forbids overlapping intervals of a hole in five tables: lithology,
+  assay, alteration, core run (`dh_recovery_tbl`) and density.
+- Status and flag columns are `CHECK` lists or foreign keys to a code table: the assay flags,
+  `sample_status` and `qc_status`, the survey `source`, the density `method`, the QC type, the
+  survey confidence, the forest function, the PPKH status, the plan zone and the parcel holder.
+- Collars are `PointZ` with `CHECK (abs(ST_Z(geom) - elevation_m) < 0.01)`. Composites and the
+  stock TIN are `PointZ` and `PolygonZ`.
+- Assay detection limits are positive, and units are `pct`, `ppm` or `ppb`.
+- The `+towgs84=0,0,0,0,0,0,0` term of the EPSG:9490 row in `spatial_ref_sys` is stated, with the
+  reason, in the comment of `schema.sql` (the same null step the pipeline takes).
+
+`audit.sql` adds `created_at, created_by, updated_at, updated_by` to every table and a trigger that
+sets them (`created_by` and `updated_by` are `current_user`; a client cannot write them).
+`functions.sql` and `views.sql` hold the spatial and QA/QC queries, each tested against the Python
+pipeline in `tests/integration/gis/test_postgis_spatial.py`:
+
+| Object | Returns | Tested against (tolerance) |
+|---|---|---|
+| `v_permit_overlap_zone` | hectares of the permit inside each overlay zone | `overlap_ha_permit` of the land layers (0.01 ha) |
+| `v_permit_overlap_class` | the same per class and PPKH status, with the part of the permit outside every forest zone (`APL`) and plan zone (`NONE`) | `permit_overlap_tbl` (0.01 ha) |
+| `v_collar_outside_permit` | collars whose position is not covered by the permit polygon | shapely `covers`, as the validator rule (exact) |
+| `composites_near_stock(max_m, surface)` | composites within a 3D distance of the stock TIN, with the distance. The distance is unsigned and measured to the contact surface, not to a solid | a numpy point-to-triangle distance (1e-3 m) |
+| `qc_failures_by_batch(...)`, `v_qc_failures_by_batch` | per batch: CRM inserts, failures, consecutive warnings, mislabels, contaminated blanks, failed or not | `assess_batches` of `domain/qaqc_actions.py` (exact) |
+
+`roles.sql` creates two `NOLOGIN` group roles and no password: `geodb_reader` (SELECT on all tables and
+views) and `geodb_editor` (reader plus INSERT, UPDATE and DELETE on the data tables; the `std_*` code
+tables stay read-only). Logins and passwords are created by the database administrator outside the
+repository and joined to a group.
+
 PostGIS is verified in CI only (`docs/limitations.md`); because SQLite does not enforce these rules,
-`tests/integration/gis/test_constraint_parity.py` checks the published layers against the same
-constraints without a database.
+`tests/integration/gis/test_constraint_parity.py` reads the primary keys, `NOT NULL` columns,
+precisions, foreign keys, geometry types and every `CHECK` expression from the DDL and tests the
+published layers against them without a database (the exclusion constraints are mirrored by hand).

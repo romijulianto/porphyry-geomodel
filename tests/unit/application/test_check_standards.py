@@ -22,7 +22,11 @@ STANDARDS = Standards(
         FieldSpec("dh_lithology_tbl", "hole_id"),
         FieldSpec("dh_lithology_tbl", "lith_code", "lithology"),
     ),
-    keys={"dh_lithology_tbl": ("hole_id", "from_m"), "dh_collar_pt": ("hole_id",)},
+    keys={
+        "dh_lithology_tbl": ("hole_id", "from_m"),
+        "dh_collar_pt3d": ("hole_id",),
+        "dh_legacycollar_pt": ("hole_id",),
+    },
 )
 GOOD_META = {
     "title": "t",
@@ -73,7 +77,7 @@ def rules(report: StandardsReport) -> set[StandardRule]:
     return {v.rule for v in report.violations}
 
 
-GOOD = LayerInfo("dh_collar_pt", "Point", 32750, ("hole_id",))
+GOOD = LayerInfo("dh_legacycollar_pt", "Point", 32750, ("hole_id",))
 LITH = LayerInfo("dh_lithology_tbl", None, None, ("hole_id", "from_m", "lith_code"))
 
 
@@ -110,12 +114,12 @@ def test_rule_vertical_datum_is_required_for_z_layers_only() -> None:
     assert StandardRule.VERTICAL_DATUM not in rules(
         run(z_layer, {"vertical_datum": "EGM2008 height (EPSG:3855)"})
     )
-    flat = LayerInfo("dh_collar_pt", "Point", 32750, ())
+    flat = LayerInfo("dh_legacycollar_pt", "Point", 32750, ())
     assert StandardRule.VERTICAL_DATUM not in rules(run(flat))
 
 
 def test_rule_field_name() -> None:
-    bad = LayerInfo("dh_collar_pt", "Point", 32750, ("hole_id", "HoleType"))
+    bad = LayerInfo("dh_legacycollar_pt", "Point", 32750, ("hole_id", "HoleType"))
     assert StandardRule.FIELD_NAME in rules(run(bad))
 
 
@@ -150,13 +154,13 @@ def test_rule_primary_key_flags_duplicates_and_missing_key_fields() -> None:
 
 
 def test_rule_crs_declared() -> None:
-    bad = LayerInfo("dh_collar_pt", "Point", None, ("hole_id",))
+    bad = LayerInfo("dh_legacycollar_pt", "Point", None, ("hole_id",))
     assert StandardRule.CRS_DECLARED in rules(run(bad, {"crs_epsg": None}))
 
 
 def test_rule_crs_allowed_per_theme() -> None:
     assert StandardRule.CRS_ALLOWED in rules(
-        run(LayerInfo("dh_collar_pt", "Point", 4326, ()), {"crs_epsg": 4326})
+        run(LayerInfo("dh_legacycollar_pt", "Point", 4326, ()), {"crs_epsg": 4326})
     )
     assert run(LayerInfo("ref_deposit_pt", "Point", 4326, ()), {"crs_epsg": 4326}).passed
 

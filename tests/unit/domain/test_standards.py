@@ -8,7 +8,7 @@ from porphyry_geomodel.domain.standards import base_geometry, expected_geometry,
 @pytest.mark.parametrize(
     ("name", "theme", "geom", "is_3d"),
     [
-        ("dh_collar_pt", "dh", "pt", False),
+        ("dh_collar_pt3d", "dh", "pt", True),
         ("dh_trace_ln3d", "dh", "ln", True),
         ("geochem_soil_pt", "geochem", "pt", False),
         ("permit_boundary_pl", "permit", "pl", False),

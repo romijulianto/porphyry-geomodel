@@ -51,7 +51,7 @@ def clean_hole(hole_id: str, x: float = 0.0, y: float = 0.0, z: float = 1400.0, 
     """Return (collar, surveys, assays, lithologies) of a 20 m hole in two lithologies."""
     depth = 2.0 * n
     collar = Collar(hole_id, x, y, z, depth)
-    surveys = [SurveyStation(hole_id, 0.0, 45.0, -60.0), SurveyStation(hole_id, 10.0, 46.0, -59.0)]
+    surveys = [SurveyStation(hole_id, 0.0, 45.0, -60.0), SurveyStation(hole_id, 10.0, 45.5, -59.5)]
     assays = [
         Assay(
             hole_id,

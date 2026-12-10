@@ -3,10 +3,20 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from porphyry_geomodel.application.analyse_overlaps import overlay_layers
+from porphyry_geomodel.application.block_layers import BlockLayerParams, BuildBlockLayers
+from porphyry_geomodel.application.build_permit import permit_layers
 from porphyry_geomodel.application.crs_report import CrsReport
+from porphyry_geomodel.application.gis_model import LayerData
 from porphyry_geomodel.application.publish_gis import PublishResult
+from porphyry_geomodel.domain.block_model import BlockModelDefinition
+from porphyry_geomodel.domain.blocks import BlockModel
+from porphyry_geomodel.domain.mesh import SurfaceMesh
+from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
+from porphyry_geomodel.infrastructure.overlay_measure import ShapelyOverlayMeasure
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
 from porphyry_geomodel.interfaces import container, geomodel_container
@@ -43,3 +53,105 @@ def gis_workspace(tmp_path_factory: pytest.TempPathFactory) -> GisWorkspace:
     crs = gc.build_crs_report(s).execute()
     result = gc.build_publish_gis(s).execute(crs)
     return GisWorkspace(s, crs, result)
+
+
+def stock_dome(settings: Settings) -> SurfaceMesh:
+    """A triangulated dome over the synthetic stock: an apex and four elliptical rings, 16 per ring.
+
+    A stand-in for the contact surface of the geological model (the model step needs GemPy and is
+    not run by these fixtures): same position, size and orientation as the generator's stock, so
+    the composites fall at a spread of distances from it.
+    """
+    g, st = settings.synth.mine_grid, settings.synth.stock
+    az = np.radians(st.azimuth_deg)
+    rot = np.array([[np.sin(az), np.cos(az)], [np.cos(az), -np.sin(az)]])  # long axis along az
+    n_seg, depths = 16, (20.0, 80.0, 150.0, 230.0)
+    vertices = [[g.centre_e, g.centre_n, st.apex_rl]]
+    for depth in depths:
+        t = min(depth / st.growth_depth, 1.0)
+        a = st.a_min + t * (st.a_max - st.a_min)
+        b = st.b_min + t * (st.b_max - st.b_min)
+        for k in range(n_seg):
+            ang = 2.0 * np.pi * k / n_seg
+            e, n = rot @ np.array([a * np.cos(ang), b * np.sin(ang)])
+            vertices.append([g.centre_e + e, g.centre_n + n, st.apex_rl - depth])
+    faces = [[0, 1 + k, 1 + (k + 1) % n_seg] for k in range(n_seg)]
+    for ring in range(len(depths) - 1):
+        lo, hi = 1 + ring * n_seg, 1 + (ring + 1) * n_seg
+        for k in range(n_seg):
+            k2 = (k + 1) % n_seg
+            faces += [[lo + k, hi + k, hi + k2], [lo + k, hi + k2, lo + k2]]
+    return SurfaceMesh("stock_contact", np.array(vertices), np.array(faces, dtype=np.int64))
+
+
+class _StockOnly:
+    def __init__(self, mesh: SurfaceMesh) -> None:
+        self._mesh = mesh
+
+    def load(self) -> SurfaceMesh:
+        return self._mesh
+
+
+class _NoBlocks:
+    def load(self) -> BlockModel:
+        d = BlockModelDefinition(0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 1, 1, 1)
+        return BlockModel(d, np.zeros(1, dtype=np.int8), np.zeros(1, dtype=np.int8))
+
+
+@pytest.fixture(scope="session")
+def full_layers(gis_workspace: GisWorkspace) -> list[LayerData]:
+    """Every layer the PostGIS schema has a table for: project, permit, overlays and stock TIN."""
+    s = gis_workspace.settings
+    layers, _ = gc.build_layer_builder(s).execute(gis_workspace.crs)
+    permit = gc.build_permit(s).execute()
+    layers += permit_layers(permit, s.gis.crs.utm_epsg)
+    zones, overlaps = gc.analyse_overlaps(s, permit)
+    measure = ShapelyOverlayMeasure(gc.build_crs_chain(s), PyprojGeodesicArea())
+    layers += overlay_layers(zones, overlaps, measure, s.gis.crs.utm_epsg)
+    tin = BuildBlockLayers(
+        _NoBlocks(),
+        None,  # type: ignore[arg-type]
+        None,
+        gc.build_transform(s),
+        s.gis.crs.utm_epsg,
+        BlockLayerParams(),
+        (),
+        _StockOnly(stock_dome(s)),
+    ).execute()
+    return layers + tin
+
+
+@pytest.fixture(scope="session")
+def postgis_dsn() -> str:
+    """SQLAlchemy URL of a PostGIS database; set PGM_POSTGIS_URL (done in CI) to run live tests.
+
+    The tests never start docker themselves: without the variable they are skipped.
+    """
+    import os
+
+    url = os.environ.get("PGM_POSTGIS_URL")
+    if not url:
+        pytest.skip("PGM_POSTGIS_URL is not set (PostGIS integration runs in CI)")
+    return url
+
+
+@pytest.fixture(scope="session")
+def postgis_loaded(postgis_dsn: str, full_layers: list[LayerData]):  # type: ignore[no-untyped-def]
+    """A PostGIS database holding every layer of ``full_layers`` (schema, roles, views and all)."""
+    import time
+
+    pytest.importorskip("sqlalchemy")
+    pytest.importorskip("psycopg")
+    from porphyry_geomodel.infrastructure.postgis import PostgisLoader
+
+    loader = PostgisLoader(postgis_dsn)
+    for _ in range(20):  # the container accepts connections a moment after the healthcheck
+        try:
+            loader.reset()
+            break
+        except Exception:
+            time.sleep(2)
+    loader.create_schema()
+    counts = loader.load(full_layers)
+    assert counts == {layer.name: layer.n_features for layer in full_layers}
+    return loader

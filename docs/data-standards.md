@@ -13,7 +13,7 @@ with code 1 on any violation. The rules, themes and code lists live in
 |---|---|---|
 | `pt` | Point | `3d` is appended when the geometry carries Z: `dh_composite_pt3d` |
 | `ln` | LineString | `dh_trace_ln3d` |
-| `pl` | Polygon | `permit_boundary_pl`, `target_drill_pl`, `land_forest_pl` |
+| `pl` | Polygon | `permit_boundary_pl`, `target_drill_pl`, `land_forest_pl`; `3d` is appended when the polygon carries Z: `geol_stock_tin_pl3d` |
 | `tbl` | no geometry | attribute tables: `dh_assay_tbl` (never `tbl3d`) |
 
 | Theme | Content | Allowed EPSG |
@@ -29,7 +29,7 @@ with code 1 on any violation. The rules, themes and code lists live in
 | `field` | field data collection | 9490 or 4326 |
 | `land` | synthetic land-status overlays: forest area, spatial plan, neighbouring permit, parcels | 9490 |
 
-Examples: `dh_collar_pt`, `dh_trace_ln3d`, `geochem_soil_pt`, `geophys_mag_pt`,
+Examples: `dh_collar_pt3d`, `dh_trace_ln3d`, `geochem_soil_pt`, `geophys_mag_pt`,
 `target_drill_pl`, `permit_boundary_pl`, `land_parcel_pl`, `ref_porphyry_deposit_pt`, `field_outcrop_pt`.
 The system table `meta_layer` is exempt.
 
@@ -39,7 +39,7 @@ The system table `meta_layer` is exempt.
 |---|---|---|
 | Project GeoPackage | `porphyry_geomodel.gpkg` (EPSG:9490, SRGI2013 / UTM zone 50S; the regional `ref_` layer is EPSG:4326) | `outputs/gis/porphyry_geomodel.gpkg` |
 | Rasters | `<theme>_<subject>_<what>[_<cell>].tif`, one band, CRS declared | `geophys_mag_tmi.tif`, `geophys_mag_as.tif`, `target_prospectivity.tif` |
-| Web exports | `<layer>_wgs84.geojson` (EPSG:4326, RFC 7946) | `dh_collar_pt_wgs84.geojson` |
+| Web exports | `<layer>_wgs84.geojson` (EPSG:4326, RFC 7946) | `dh_collar_pt3d_wgs84.geojson` |
 | Maps | `<number>_<subject>_a3.pdf/.png` | `01_permit_a3.pdf` |
 | Field template | `field_mapping_template.gpkg` | `outputs/field/` |
 

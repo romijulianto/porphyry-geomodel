@@ -54,6 +54,15 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     layers = {str(n) for n, _ in pyogrio.list_layers(gpkg)}
     assert {"bm_block_pt3d", "geol_section_ln", "geol_stock_footprint_pl"} <= layers
     assert "geol_stock_contour_ln" in layers
+    # AC57/AC58: the stock TIN is published, and every layer of the file is either loaded into
+    # PostGIS or on the loader's skip list (a new layer that is neither fails here)
+    from porphyry_geomodel.infrastructure.postgis_layers import LOAD_ORDER, SKIPPED_LAYERS
+
+    assert "geol_stock_tin_pl3d" in layers
+    assert {"dh_crm_tbl", "dh_qc_tbl", "dh_query_tbl", "dh_extract_tbl"} <= layers
+    assert layers - {"meta_layer"} <= set(LOAD_ORDER) | set(SKIPPED_LAYERS), sorted(
+        layers - set(LOAD_ORDER) - set(SKIPPED_LAYERS)
+    )
     blocks = pyogrio.read_dataframe(gpkg, layer="bm_block_pt3d")
     assert len(blocks) > 0
     assert (blocks["cu_ok_pct"] >= 0.1).all()
@@ -90,7 +99,7 @@ def test_site_is_built_from_the_pipeline_outputs(tmp_path: Path) -> None:
     assert "Curation log summary" not in report
     layers = (out / "assets" / "layers.js").read_text(encoding="utf-8")
     for name in (
-        "dh_collar_pt",
+        "dh_collar_pt3d",
         "permit_boundary_pl",
         "geochem_soil_pt",
         "bm_cu_contour_ln",

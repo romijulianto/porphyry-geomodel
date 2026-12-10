@@ -18,11 +18,13 @@ from porphyry_geomodel.application.gis_model import (
     LayerData,
     wkt_point,
     wkt_polygon,
+    wkt_polygon_z,
 )
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
 from porphyry_geomodel.domain.interchange import SurfaceFootprint
+from porphyry_geomodel.domain.mesh import SurfaceMesh
 from porphyry_geomodel.domain.structural import LITHOLOGY_CODES, WEATHERING_CODES
 
 Array = NDArray[np.float64]
@@ -74,6 +76,14 @@ class ImportedSurfaceSource(Protocol):
         ...
 
 
+class StockSurfaceSource(Protocol):
+    """The triangulated stock contact of the geological model (mine grid, RL)."""
+
+    def load(self) -> SurfaceMesh | None:
+        """The mesh, or ``None`` when the model step has not written it."""
+        ...
+
+
 def _wkt_line(xy: Array) -> str:
     return "LINESTRING (" + ", ".join(f"{x:.4f} {y:.4f}" for x, y in xy) + ")"
 
@@ -89,6 +99,7 @@ class BuildBlockLayers:
     utm_epsg: int
     params: BlockLayerParams = field(default_factory=BlockLayerParams)
     sections: Sequence[SectionLine] = ()
+    stock_surface: StockSurfaceSource | None = None
 
     def execute(self) -> list[LayerData]:
         """The non-empty layers; none when there are no grades, sections or imported surface."""
@@ -102,7 +113,42 @@ class BuildBlockLayers:
         surface = self.footprint.load() if self.footprint is not None else None
         if surface is not None:
             layers.extend(self._surface_layers(surface))
+        mesh = self.stock_surface.load() if self.stock_surface is not None else None
+        if mesh is not None:
+            layers.append(self._tin_layer(mesh))
         return [layer for layer in layers if layer.n_features > 0]
+
+    def _tin_layer(self, mesh: SurfaceMesh) -> LayerData:
+        """One 3D triangle per face (UTM, elevation): the stock surface PostGIS measures against."""
+        v = mesh.vertices
+        e, n = self.transform.to_utm(v[:, 0], v[:, 1])
+        z = self.transform.rl_to_elevation(v[:, 2])
+        geoms, areas = [], []
+        for face in mesh.faces:
+            corners = np.column_stack([e[face], n[face], z[face]])
+            area = 0.5 * float(
+                np.linalg.norm(np.cross(corners[1] - corners[0], corners[2] - corners[0]))
+            )
+            if area <= 0.0:  # a degenerate triangle carries no surface
+                continue
+            geoms.append(wkt_polygon_z([(float(x), float(y), float(h)) for x, y, h in corners]))
+            areas.append(round(area, 2))
+        return LayerData(
+            name="geol_stock_tin_pl3d",
+            geometry_type="Polygon Z",
+            epsg=self.utm_epsg,
+            vertical_datum=ELEVATION_DATUM,
+            title=(
+                f"Triangulated {mesh.name} surface of the geological model (one 3D triangle per "
+                "row; the surface PostGIS measures 3D distances to)"
+            ),
+            columns={
+                "surface": [mesh.name] * len(geoms),
+                "triangle_no": list(range(1, len(geoms) + 1)),
+                "area_m2": areas,
+            },
+            geometries=geoms,
+        )
 
     def _selected(self, model: BlockModel) -> NDArray[np.bool_]:
         cu, cls = model.extra["cu_ok"], model.extra["class_code"]

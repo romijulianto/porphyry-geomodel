@@ -40,7 +40,7 @@ ORDER = (
     "permit_boundary_pl",
     "target_drill_pl",
     "dh_trace_ln3d",
-    "dh_collar_pt",
+    "dh_collar_pt3d",
     "geochem_soil_pt",
 )
 

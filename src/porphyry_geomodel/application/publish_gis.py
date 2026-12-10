@@ -8,16 +8,20 @@ from porphyry_geomodel.application.gis_layers import (
     core_table_layers,
     drillhole_layers,
     legacy_collar_layer,
+    qc_table_layers,
+    register_layers,
     surface_layers,
 )
 from porphyry_geomodel.application.gis_model import LayerData
 from porphyry_geomodel.application.gis_ports import (
     CompositeSource,
+    CurationRegisterSource,
     LayerPublisher,
     SurfaceSurveySource,
 )
 from porphyry_geomodel.application.ports import DrillholeRepository
 from porphyry_geomodel.domain.crs import MineGridTransform
+from porphyry_geomodel.domain.grades import DetectionLimits
 
 
 @dataclass(frozen=True)
@@ -39,14 +43,22 @@ class BuildProjectLayers:
         transform: MineGridTransform,
         utm_epsg: int,
         trace_step_m: float = 10.0,
+        detection_limits: DetectionLimits | None = None,
+        register: CurationRegisterSource | None = None,
     ) -> None:
-        """Wire the sources and the CRS transform."""
+        """Wire the sources and the CRS transform.
+
+        ``register`` supplies the curation query register and the extract manifest; without it
+        those tables are not built.
+        """
         self._repository = repository
         self._composites = composites
         self._surveys = surveys
         self._transform = transform
         self._utm_epsg = utm_epsg
         self._trace_step_m = trace_step_m
+        self._limits = detection_limits
+        self._register = register
 
     def execute(self, crs: CrsReport | None = None) -> tuple[list[LayerData], dict[str, str]]:
         """Return the layers and the rejected holes (integrity failures stay out of the stores)."""
@@ -60,8 +72,12 @@ class BuildProjectLayers:
             self._transform,
             self._utm_epsg,
             self._trace_step_m,
+            self._limits,
         )
         layers.extend(core_table_layers(database, [h.collar.hole_id for h in holes]))
+        layers.extend(qc_table_layers(database))
+        if self._register is not None:
+            layers.extend(register_layers(self._register.queries(), self._register.extracts()))
         layers.extend(
             surface_layers(
                 self._surveys.soil(),

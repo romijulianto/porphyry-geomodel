@@ -1,11 +1,13 @@
-"""The published layers satisfy every rule that ``sql/postgis/schema.sql`` enforces (AC16).
+"""The published layers satisfy every rule that ``sql/postgis/schema.sql`` enforces (AC16, AC60).
 
 PostGIS rejects a row that breaks a primary key, a foreign key, a ``CHECK``, an ``EXCLUDE`` or a
-geometry SRID; the GeoPackage (SQLite) accepts all of them. These tests run the same rules on the
-``LayerData`` that both stores consume, without a database, so a record that PostGIS would refuse
-fails here and not first in CI. The primary keys, ``NOT NULL`` columns, numeric precisions,
-foreign keys and SRIDs are read from the DDL itself; the ``CHECK`` and ``EXCLUDE`` rules are
-mirrored by hand and tied to the DDL by ``test_every_ddl_check_is_mirrored``.
+geometry type or SRID; the GeoPackage (SQLite) accepts all of them. These tests run the same rules
+on the ``LayerData`` that both stores consume, without a database, so a record that PostGIS would
+refuse fails here and not first in CI. Everything is read from the DDL itself: primary keys,
+``NOT NULL`` columns, numeric precisions, foreign keys, geometry types, SRIDs and the ``CHECK``
+expressions, which are translated to Python predicates (``translate_check``). Only the ``EXCLUDE``
+rule (no overlapping intervals of one hole) is implemented by hand and tied to the DDL by
+``test_the_five_exclusion_constraints``.
 """
 
 import itertools
@@ -14,25 +16,26 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+
+import pyproj
+import shapely
 
 from porphyry_geomodel.application.gis_model import LayerData, wkt_point
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers
 from porphyry_geomodel.domain.standards import duplicate_keys
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
+from porphyry_geomodel.infrastructure.postgis_layers import (
+    CODE_TABLES,
+    EXTENSION_FILES,
+    LOAD_ORDER,
+    SQL_DIR,
+)
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.interfaces import gis_container as gc
 from tests.integration.gis.conftest import GisWorkspace
 
-SCHEMA = Path(__file__).resolve().parents[3] / "sql" / "postgis" / "schema.sql"
-CODE_TABLES = {
-    "std_lithology": "lithology",
-    "std_weathering": "weathering",
-    "std_alteration": "alteration",
-    "std_sample_type": "sample_type",
-    "std_hole_type": "hole_type",
-}
+SCHEMA = SQL_DIR / "schema.sql"
 Row = dict[str, object]
 
 
@@ -52,50 +55,43 @@ class Table:
     columns: dict[str, Column] = field(default_factory=dict)
     primary_key: tuple[str, ...] = ()
     srid: int | None = None
+    geometry_type: str | None = None
     no_overlap: bool = False
+    checks: list[str] = field(default_factory=list)
 
 
 _COLUMN = re.compile(
     r"(?P<name>\w+)\s+(?P<type>text|integer|date|numeric\(\d+,\s*\d+\)|geometry\(\w+,\s*\d+\))"
     r"(?P<attrs>[^,]*)"
 )
-# the CHECK rules of the DDL, as expression -> predicate on one row
-CHECKS: dict[str, tuple[str, Callable[[Row], bool]]] = {
-    "max_depth_m > 0": ("dh_collar_pt", lambda r: _num(r["max_depth_m"]) > 0),
-    "n_assays >= 0": ("dh_trace_ln3d", lambda r: _num(r["n_assays"]) >= 0),
-    "depth_m >= 0": ("dh_survey_tbl", lambda r: _num(r["depth_m"]) >= 0),
-    "azimuth_deg >= 0 AND azimuth_deg < 360": (
-        "dh_survey_tbl",
-        lambda r: 0 <= _num(r["azimuth_deg"]) < 360,
-    ),
-    "dip_deg BETWEEN -90 AND 90": ("dh_survey_tbl", lambda r: -90 <= _num(r["dip_deg"]) <= 90),
-    "from_m < to_m": ("*", lambda r: _num(r["from_m"]) < _num(r["to_m"])),
-    "recovery_pct BETWEEN 0 AND 100": (
-        "dh_recovery_tbl",
-        lambda r: 0 <= _num(r["recovery_pct"]) <= 100,
-    ),
-    "rqd_pct BETWEEN 0 AND 100": ("dh_recovery_tbl", lambda r: 0 <= _num(r["rqd_pct"]) <= 100),
-    "density_t_m3 > 0": ("dh_density_tbl", lambda r: _num(r["density_t_m3"]) > 0),
-}
-INTERVAL_TABLES = (
-    "dh_lithology_tbl",
-    "dh_assay_tbl",
-    "dh_composite_pt3d",
-    "dh_alteration_tbl",
-    "dh_recovery_tbl",
-    "dh_density_tbl",
-)
+_CHECK = re.compile(r"CHECK \((.*)\)\s*,?\s*$")
 
 
-class _UnknownError(Exception):
-    """A CHECK operand is NULL: SQL evaluates the check to NULL, which passes (NOT NULL catches it)."""
+def translate_check(expression: str) -> str:
+    """The SQL ``CHECK`` expression as a Python expression over the column names."""
+    e = expression.replace("ST_Z(geom)", "__z")
+    e = re.sub(r"(\w+) BETWEEN (-?\d+(?:\.\d+)?) AND (-?\d+(?:\.\d+)?)", r"(\2 <= \1 <= \3)", e)
+    e = re.sub(r"length\((\w+)\)", r"len(\1)", e)
+    e = re.sub(r"(\w+) IS NULL", r"(\1 is None)", e)
+    e = re.sub(r"\bAND\b", "and", e)
+    e = re.sub(r"\bOR\b", "or", e)
+    e = re.sub(r"\bIN\b", "in", e)
+    return re.sub(r"(?<![<>!=])=(?!=)", "==", e)
 
 
-def _num(value: object) -> float:
-    if _missing(value):
-        raise _UnknownError
-    assert isinstance(value, int | float), value
-    return float(value)
+def check_predicate(expression: str) -> Callable[[Row], bool | None]:
+    """Predicate of a ``CHECK``: ``None`` when SQL would evaluate it to NULL (which passes)."""
+    code = compile(translate_check(expression), "<check>", "eval")
+    names = [n for n in code.co_names if n not in {"abs", "len", "is_none"}]
+    null_safe = "IS NULL" in expression
+
+    def predicate(row: Row) -> bool | None:
+        scope = {n: row.get(n) for n in names}
+        if not null_safe and any(v is None for v in scope.values()):
+            return None
+        return bool(eval(code, {"abs": abs, "len": len}, scope))
+
+    return predicate
 
 
 def _missing(value: object) -> bool:
@@ -103,7 +99,7 @@ def _missing(value: object) -> bool:
 
 
 def parse_schema(text: str) -> dict[str, Table]:
-    """Tables, keys, ``NOT NULL`` columns, precisions, foreign keys and SRIDs of the DDL."""
+    """Tables, keys, ``NOT NULL`` columns, precisions, foreign keys, geometry and checks."""
     tables: dict[str, Table] = {}
     text = text.replace("\r\n", "\n")  # a Windows checkout may convert the line endings
     for match in re.finditer(
@@ -113,6 +109,9 @@ def parse_schema(text: str) -> dict[str, Table]:
         body = re.sub(r"--[^\n]*", "", match.group(2))
         table.no_overlap = "EXCLUDE USING gist (hole_id WITH =, numrange(from_m, to_m" in body
         for line in (raw.strip() for raw in body.splitlines()):
+            check = _CHECK.search(line)
+            if check:
+                table.checks.append(check.group(1))
             composite = re.match(r"PRIMARY KEY \(([^)]*)\)", line)
             if composite:
                 table.primary_key = tuple(c.strip() for c in composite.group(1).split(","))
@@ -123,9 +122,9 @@ def parse_schema(text: str) -> dict[str, Table]:
                 attrs, kind = col.group("attrs"), col.group("type")
                 numeric = re.match(r"numeric\((\d+),\s*(\d+)\)", kind)
                 ref = re.search(r"REFERENCES (\w+) \((\w+)\)", attrs)
-                srid = re.match(r"geometry\(\w+,\s*(\d+)\)", kind)
-                if srid:
-                    table.srid = int(srid.group(1))
+                geom = re.match(r"geometry\((\w+),\s*(\d+)\)", kind)
+                if geom:
+                    table.geometry_type, table.srid = geom.group(1), int(geom.group(2))
                 if "PRIMARY KEY" in attrs:
                     table.primary_key = (col.group("name"),)
                 table.columns[col.group("name")] = Column(
@@ -138,25 +137,36 @@ def parse_schema(text: str) -> dict[str, Table]:
 
 
 def _rows(layer: LayerData) -> list[Row]:
-    return [{c: layer.columns[c][i] for c in layer.columns} for i in range(layer.n_features)]
+    rows: list[Row] = [
+        {c: (None if _missing(layer.columns[c][i]) else layer.columns[c][i]) for c in layer.columns}
+        for i in range(layer.n_features)
+    ]
+    if layer.geometries is not None:
+        for row, wkt in zip(rows, layer.geometries, strict=True):
+            geom = shapely.from_wkt(wkt)
+            if geom.geom_type == "Point" and geom.has_z:
+                row["__z"] = geom.z
+    return rows
 
 
 def violations(layers: Sequence[LayerData]) -> list[str]:
     """Every PostGIS constraint the layers would break, as readable messages."""
     tables = parse_schema(SCHEMA.read_text(encoding="utf-8"))
-    codes = CodeListRepository().load().lists
+    codes = {
+        t: {c.code for c in CodeListRepository().load().lists[n]} for t, n in CODE_TABLES.items()
+    }
     by_name = {layer.name: layer for layer in layers}
     found: list[str] = []
     for layer in layers:
         table = tables.get(layer.name)
         if table is None:
-            continue  # the loader skips layers without a table
+            continue  # the loader would refuse it (UnknownLayerError) or skip it on purpose
         rows = _rows(layer)
         found += _structure(layer, table)
         found += _values(layer.name, table, rows)
         found += _keys(layer.name, table, rows)
         found += _references(layer.name, table, rows, by_name, codes)
-        found += _checks(layer.name, rows)
+        found += _checks(layer.name, table, rows)
         if table.no_overlap:
             found += _overlaps(layer.name, rows)
     return found
@@ -175,6 +185,12 @@ def _structure(layer: LayerData, table: Table) -> list[str]:
         found.append(f"{layer.name}: SRID {layer.epsg} is not {table.srid}")
     if (table.srid is None) != (layer.geometries is None):
         found.append(f"{layer.name}: geometry presence differs from the DDL")
+    elif table.geometry_type is not None:
+        have = layer.geometry_type.replace(" ", "").lower()
+        if have != table.geometry_type.lower():
+            found.append(
+                f"{layer.name}: geometry type {layer.geometry_type!r} is not {table.geometry_type}"
+            )
     return found
 
 
@@ -185,7 +201,7 @@ def _values(name: str, table: Table, rows: list[Row]) -> list[str]:
             spec = table.columns.get(col)
             if spec is None:
                 continue
-            if _missing(value):
+            if value is None:
                 if spec.not_null:
                     found.append(f"{name}[{i}].{col}: NULL in a NOT NULL column")
             elif spec.numeric and isinstance(value, int | float):
@@ -210,36 +226,31 @@ def _references(
     table: Table,
     rows: list[Row],
     layers: dict[str, LayerData],
-    codes: dict[str, tuple[object, ...]],
+    codes: dict[str, set[str]],
 ) -> list[str]:
     found: list[str] = []
     for col, spec in table.columns.items():
         if spec.references is None or not rows or col not in rows[0]:
             continue
         parent, parent_col = spec.references
-        if parent in CODE_TABLES:
-            allowed = {c.code for c in codes[CODE_TABLES[parent]]}  # type: ignore[attr-defined]
+        if parent in codes:
+            allowed = codes[parent]
         elif parent in layers:
             allowed = set(layers[parent].columns[parent_col])
         else:
             found.append(f"{name}.{col}: parent table {parent} is not loaded")
             continue
-        for value in sorted({r[col] for r in rows if not _missing(r[col])} - allowed, key=str):
+        for value in sorted({r[col] for r in rows if r[col] is not None} - allowed, key=str):
             found.append(f"{name}.{col}: {value!r} has no parent in {parent}")
     return found
 
 
-def _checks(name: str, rows: list[Row]) -> list[str]:
+def _checks(name: str, table: Table, rows: list[Row]) -> list[str]:
     found: list[str] = []
-    for expression, (table, predicate) in CHECKS.items():
-        if table not in (name, "*") or (table == "*" and name not in INTERVAL_TABLES):
-            continue
+    for expression in table.checks:
+        predicate = check_predicate(expression)
         for i, row in enumerate(rows):
-            try:
-                ok = predicate(row)
-            except (KeyError, _UnknownError):
-                continue  # the column is not in this layer, or an operand is NULL
-            if not ok:
+            if predicate(row) is False:
                 found.append(f"{name}[{i}]: CHECK ({expression}) fails for {row}")
     return found
 
@@ -247,9 +258,10 @@ def _checks(name: str, rows: list[Row]) -> list[str]:
 def _overlaps(name: str, rows: list[Row]) -> list[str]:
     by_hole: dict[object, list[tuple[float, float]]] = defaultdict(list)
     for row in rows:
-        if _missing(row["from_m"]) or _missing(row["to_m"]):
+        lo, hi = row.get("from_m"), row.get("to_m")
+        if not isinstance(lo, int | float) or not isinstance(hi, int | float):
             continue  # reported by the NOT NULL rule
-        by_hole[row["hole_id"]].append((_num(row["from_m"]), _num(row["to_m"])))
+        by_hole[row["hole_id"]].append((float(lo), float(hi)))
     found: list[str] = []
     for hole, spans in by_hole.items():
         spans.sort()
@@ -264,25 +276,64 @@ def _overlaps(name: str, rows: list[Row]) -> list[str]:
 
 def test_the_ddl_parser_finds_every_table_and_rule() -> None:
     tables = parse_schema(SCHEMA.read_text(encoding="utf-8"))
-    assert {"dh_collar_pt", "dh_assay_tbl", "dh_lithology_tbl", "dh_survey_tbl"} <= set(tables)
+    assert {"dh_collar_pt3d", "dh_assay_tbl", "dh_lithology_tbl", "dh_survey_tbl"} <= set(tables)
     assert tables["dh_assay_tbl"].primary_key == ("sample_id",)
     assert tables["dh_assay_tbl"].no_overlap
     assert tables["dh_lithology_tbl"].no_overlap
     assert tables["dh_lithology_tbl"].primary_key == ("hole_id", "from_m")
-    assert tables["dh_collar_pt"].srid == 9490
-    assert tables["dh_assay_tbl"].columns["hole_id"].references == ("dh_collar_pt", "hole_id")
-    assert tables["dh_collar_pt"].columns["max_depth_m"].numeric == (8, 2)
+    assert tables["dh_collar_pt3d"].srid == 9490
+    assert tables["dh_collar_pt3d"].geometry_type == "PointZ"  # AC60
+    assert tables["dh_assay_tbl"].columns["hole_id"].references == ("dh_collar_pt3d", "hole_id")
+    assert tables["dh_collar_pt3d"].columns["max_depth_m"].numeric == (8, 2)
     assert tables["dh_assay_tbl"].columns["cu_pct"].not_null is False
-    assert len(tables) == 20  # 5 code lists + 15 layer tables (5 of them added in spec 003)
     assert tables["dh_seqcu_tbl"].columns["sample_id"].references == ("dh_assay_tbl", "sample_id")
+    assert tables["dh_extract_table_tbl"].primary_key == ("extract_name", "table_file")
 
 
-def test_published_layers_satisfy_every_postgis_constraint(gis_workspace: GisWorkspace) -> None:
-    layers, rejected = gc.build_layer_builder(gis_workspace.settings).execute(gis_workspace.crs)
-    names = {layer.name for layer in layers}
-    assert {"dh_collar_pt", "dh_survey_tbl", "dh_lithology_tbl", "dh_assay_tbl"} <= names
+def test_every_table_of_the_ddl_is_loaded_or_a_code_list() -> None:
+    tables = set(parse_schema(SCHEMA.read_text(encoding="utf-8")))
+    assert tables == set(CODE_TABLES) | set(LOAD_ORDER)
+
+
+def test_every_check_of_the_ddl_is_parsed_and_translates_to_python() -> None:
+    """A CHECK the parser misses would never be mirrored: count them against the raw text."""
+    raw = re.sub(r"--[^\n]*", "", SCHEMA.read_text(encoding="utf-8"))
+    tables = parse_schema(SCHEMA.read_text(encoding="utf-8"))
+    parsed = [c for t in tables.values() for c in t.checks]
+    assert len(parsed) == len(re.findall(r"CHECK \(", raw)) >= 50
+    for expression in parsed:
+        check_predicate(expression)  # compiles
+    assert translate_check("x BETWEEN 0 AND 100") == "(0 <= x <= 100)"
+    assert translate_check("a IS NULL OR a IN ('f', 'c')") == "(a is None) or a in ('f', 'c')"
+    assert translate_check("a >= 0 AND a < 360") == "a >= 0 and a < 360"
+    assert translate_check("length(sha256) = 64") == "len(sha256) == 64"
+    assert (
+        translate_check("abs(ST_Z(geom) - elevation_m) < 0.01") == "abs(__z - elevation_m) < 0.01"
+    )
+
+
+def test_the_five_exclusion_constraints() -> None:
+    """Lithology, assay, alteration, core-run and density intervals cannot overlap (AC60)."""
+    text = SCHEMA.read_text(encoding="utf-8")
+    assert len(re.findall(r"EXCLUDE USING gist", text)) == 5
+    tables = parse_schema(text)
+    assert {n for n, t in tables.items() if t.no_overlap} == {
+        "dh_lithology_tbl",
+        "dh_assay_tbl",
+        "dh_alteration_tbl",
+        "dh_recovery_tbl",
+        "dh_density_tbl",
+    }
+
+
+def test_published_layers_satisfy_every_postgis_constraint(
+    gis_workspace: GisWorkspace, full_layers: list[LayerData]
+) -> None:
+    names = {layer.name for layer in full_layers}
+    assert set(LOAD_ORDER) <= names, sorted(set(LOAD_ORDER) - names)
+    _, rejected = gc.build_layer_builder(gis_workspace.settings).execute(gis_workspace.crs)
     assert rejected == {}
-    assert violations(layers) == []
+    assert violations(full_layers) == []
 
 
 def test_the_raw_database_would_have_been_rejected_by_postgis(gis_workspace: GisWorkspace) -> None:
@@ -301,18 +352,52 @@ def test_the_raw_database_would_have_been_rejected_by_postgis(gis_workspace: Gis
 
 
 def test_standards_keys_are_the_ddl_primary_keys() -> None:
-    """``layer_keys.csv`` (the STD-PK rule) lists exactly the primary keys of the layer tables."""
+    """``layer_keys.csv`` (the STD-PK rule) lists the primary keys of the core layer tables."""
     tables = parse_schema(SCHEMA.read_text(encoding="utf-8"))
     ddl = {n: t.primary_key for n, t in tables.items() if not n.startswith("std_")}
-    assert dict(CodeListRepository().load().keys) == ddl
+    listed = dict(CodeListRepository().load().keys)
+    assert listed.items() <= ddl.items()
 
 
-def test_every_ddl_check_is_mirrored() -> None:
+def test_the_sql_files_are_sent_without_parameters_so_they_hold_no_percent_sign() -> None:
+    for name in ("schema.sql", *EXTENSION_FILES):
+        text = (SQL_DIR / name).read_text(encoding="utf-8")
+        assert "%" not in text, f"{name}: the driver would read it as a placeholder"
+
+
+def test_no_password_in_any_sql_file() -> None:
+    """AC59: roles are NOLOGIN groups; logins and passwords are created outside the repository."""
+    for name in ("schema.sql", *EXTENSION_FILES):
+        text = (SQL_DIR / name).read_text(encoding="utf-8")
+        assert not re.search(r"(?i)password\s+'", text), name
+    assert "NOLOGIN" in (SQL_DIR / "roles.sql").read_text(encoding="utf-8")
+
+
+def test_the_srid_9490_definition_states_its_datum_step_and_pyproj_agrees() -> None:
+    """AC60: the +towgs84 term is explicit, and pyproj given that string gives the pipeline's result.
+
+    The pipeline moves between UTM and SRGI2013 longitude and latitude without a datum shift
+    (PyprojCrsChain.utm_to_geographic). The definition inserted into spatial_ref_sys must say the
+    same thing, so that PostGIS's ST_Transform and the pipeline measure the same areas.
+    """
     text = SCHEMA.read_text(encoding="utf-8")
-    in_ddl = set(re.findall(r"CHECK \((.*)\)(?:,|\s*$)", text, re.MULTILINE))
-    assert in_ddl == set(CHECKS), "update CHECKS in this test to mirror sql/postgis/schema.sql"
-    # assay, lithology, alteration and core runs: see _overlaps
-    assert len(re.findall(r"EXCLUDE USING gist", text)) == 4
+    proj4 = re.search(r"'(\+proj=utm[^']*)'", text)
+    assert proj4 is not None
+    assert "+towgs84=0,0,0,0,0,0,0" in proj4.group(1)
+    assert "TOWGS84[0,0,0,0,0,0,0]" in text
+    e, n = 790000.0, 9540000.0
+    stated = pyproj.Transformer.from_crs(
+        pyproj.CRS.from_proj4(proj4.group(1)), "EPSG:4326", always_xy=True
+    )
+    null_step = pyproj.Transformer.from_crs(
+        pyproj.CRS.from_proj4("+proj=utm +zone=50 +south +ellps=WGS84 +units=m +no_defs"),
+        "EPSG:4326",
+        always_xy=True,
+    )
+    lon, lat = stated.transform(e, n)
+    lon0, lat0 = null_step.transform(e, n)
+    metres = 111_000.0 * math.hypot(lon - lon0, lat - lat0)
+    assert metres < 1e-3, metres  # the stated null step is the null step
 
 
 # --- the rules themselves -------------------------------------------------------------------------
@@ -325,8 +410,8 @@ def _table(name: str, **columns: Sequence[object]) -> LayerData:
 def _collar(*hole_ids: str) -> LayerData:
     n = len(hole_ids)
     return LayerData(
-        name="dh_collar_pt",
-        geometry_type="Point",
+        name="dh_collar_pt3d",
+        geometry_type="Point Z",
         epsg=9490,
         columns={
             "hole_id": list(hole_ids),
@@ -342,7 +427,7 @@ def _collar(*hole_ids: str) -> LayerData:
             "plan_dip_deg": [None] * n,
             "survey_confidence": ["HIGH"] * n,
         },
-        geometries=[wkt_point(0.0, 0.0)] * n,
+        geometries=[wkt_point(0.0, 0.0, 0.0)] * n,
     )
 
 
@@ -363,6 +448,10 @@ def _assay(
         batch_id=["B1"] * n,
         sample_status=["ASSAYED"] * n,
         qc_status=["accepted"] * n,
+        cu_dl_pct=[0.001] * n,
+        au_dl_ppm=[0.005] * n,
+        cu_unit=["pct"] * n,
+        au_unit=["ppm"] * n,
     )
 
 
@@ -376,7 +465,7 @@ def test_the_rules_catch_each_class_of_defect() -> None:
         "duplicate primary key": _assay(["S1", "S1"], ["H1", "H1"], [(0.0, 2.0), (2.0, 4.0)]),
         "CHECK (from_m < to_m)": _assay(["S1"], ["H1"], [(4.0, 2.0)]),
         "overlap": _assay(["S1", "S2"], ["H1", "H1"], [(0.0, 3.0), (2.0, 4.0)]),
-        "has no parent in dh_collar_pt": _assay(["S1"], ["H9"], [(0.0, 2.0)]),
+        "has no parent in dh_collar_pt3d": _assay(["S1"], ["H9"], [(0.0, 2.0)]),
         "overflows": _assay(["S1"], ["H1"], [(0.0, 1.0e9)]),
     }
     for expected, assay in cases.items():
@@ -394,11 +483,11 @@ def test_the_rules_catch_each_class_of_defect() -> None:
         "'XXX' has no parent in std_lithology" in v for v in violations([_collar("H1"), bad_code])
     )
     wrong_srid = LayerData(
-        name="dh_collar_pt",
-        geometry_type="Point",
+        name="dh_collar_pt3d",
+        geometry_type="Point Z",
         epsg=4326,
         columns=dict(_collar("H1").columns),
-        geometries=[wkt_point(0.0, 0.0)],
+        geometries=[wkt_point(0.0, 0.0, 0.0)],
     )
     assert any("SRID 4326 is not 9490" in v for v in violations([wrong_srid]))
     survey = _table(
@@ -424,8 +513,66 @@ def test_the_rules_catch_each_class_of_defect() -> None:
     assert any("NULL in a NOT NULL" in v for v in violations([_collar("H1"), null_depth]))
 
 
+def test_collars_must_be_point_z_and_their_z_must_equal_the_elevation() -> None:
+    """AC60: a flat collar layer, or a Z that disagrees with elevation_m, is refused."""
+    flat = LayerData(
+        name="dh_collar_pt3d",
+        geometry_type="Point",
+        epsg=9490,
+        columns=dict(_collar("H1").columns),
+        geometries=[wkt_point(0.0, 0.0)],
+    )
+    assert any("is not PointZ" in v for v in violations([flat]))
+    columns = dict(_collar("H1").columns) | {"elevation_m": [5.0]}
+    off = LayerData(
+        name="dh_collar_pt3d",
+        geometry_type="Point Z",
+        epsg=9490,
+        columns=columns,
+        geometries=[wkt_point(0.0, 0.0, 0.0)],
+    )
+    assert any("abs(ST_Z(geom) - elevation_m) < 0.01" in v for v in violations([off]))
+
+
+def test_status_and_flag_columns_only_take_the_listed_values() -> None:
+    """AC60: CHECK lists on the assay flags and statuses, the survey source, density method."""
+    bad = _assay(["S1"], ["H1"], [(0.0, 2.0)])
+    columns = dict(bad.columns) | {
+        "cu_flag": ["maybe"],
+        "qc_status": ["pending"],
+        "cu_unit": ["wt"],
+    }
+    layer = LayerData(name="dh_assay_tbl", geometry_type="", epsg=None, columns=columns)
+    found = violations([_collar("H1"), layer])
+    for column in ("cu_flag", "qc_status", "cu_unit"):
+        assert any(column in v and "fails" in v for v in found), (column, found)
+    survey = _table(
+        "dh_survey_tbl",
+        hole_id=["H1"],
+        depth_m=[0.0],
+        azimuth_deg=[0.0],
+        dip_deg=[-60.0],
+        source=["guess"],
+    )
+    assert any("source IN" in v for v in violations([_collar("H1"), survey]))
+    unknown = LayerData(
+        name="dh_collar_pt3d",
+        geometry_type="Point Z",
+        epsg=9490,
+        columns=dict(_collar("H1").columns) | {"survey_confidence": ["MEDIUM"]},
+        geometries=[wkt_point(0.0, 0.0, 0.0)],
+    )
+    assert any("'MEDIUM' has no parent in std_confidence" in v for v in violations([unknown]))
+
+
+def test_assay_detection_limits_must_be_positive() -> None:
+    columns = dict(_assay(["S1"], ["H1"], [(0.0, 2.0)]).columns) | {"cu_dl_pct": [0.0]}
+    layer = LayerData(name="dh_assay_tbl", geometry_type="", epsg=None, columns=columns)
+    assert any("cu_dl_pct > 0" in v for v in violations([_collar("H1"), layer]))
+
+
 def test_the_rules_cover_the_core_and_chemistry_tables() -> None:
-    """Recovery bounds, density sign, alteration codes, overlaps and sample parents (spec 003)."""
+    """Recovery bounds, density sign and overlap, alteration codes and sample parents."""
     assay = _assay(["S1"], ["H1"], [(0.0, 2.0)])
     base = [_collar("H1"), assay]
     runs = _table(
@@ -448,6 +595,15 @@ def test_the_rules_cover_the_core_and_chemistry_tables() -> None:
         method=["ARCH"],
     )
     assert any("density_t_m3 > 0" in v for v in violations([*base, density]))
+    overlapping = _table(
+        "dh_density_tbl",
+        hole_id=["H1", "H1"],
+        from_m=[0.0, 0.2],
+        to_m=[0.3, 0.5],
+        density_t_m3=[2.6, 2.7],
+        method=["ARCH", "ARCH"],
+    )
+    assert any("overlap" in v for v in violations([*base, overlapping]))  # AC60: density too
     alteration = _table(
         "dh_alteration_tbl", hole_id=["H1"], from_m=[0.0], to_m=[3.0], alt_code=["XXX"]
     )
@@ -458,3 +614,17 @@ def test_the_rules_cover_the_core_and_chemistry_tables() -> None:
         "dh_seqcu_tbl", sample_id=["S9"], cu_t_pct=[0.5], cu_as_pct=[0.1], cu_cn_pct=[0.1]
     )
     assert any("'S9' has no parent in dh_assay_tbl" in v for v in violations([*base, seqcu]))
+
+
+def test_extract_hashes_must_be_sha256_length() -> None:
+    bad = _table(
+        "dh_extract_tbl",
+        extract_name=["E1"],
+        version=[1],
+        extract_date=[None],
+        sha256=["abc"],
+        n_holes=[1],
+        n_assays=[1],
+        n_low_confidence_holes=[0],
+    )
+    assert any("length(sha256) = 64" in v for v in violations([bad]))
