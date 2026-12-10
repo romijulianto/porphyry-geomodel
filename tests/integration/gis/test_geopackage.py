@@ -112,8 +112,8 @@ def test_web_export_is_geojson_in_wgs84(gis_workspace: GisWorkspace, tmp_path: P
     }
     data = json.loads((tmp_path / "dh_collar_pt_wgs84.geojson").read_text(encoding="utf-8"))
     lon, lat = data["features"][0]["geometry"]["coordinates"][:2]
-    assert 119.0 < lon < 120.0
-    assert -5.0 < lat < -3.5
+    assert 117.0 < lon < 117.5
+    assert -2.0 < lat < -1.0
     assert not any(p.name.startswith("meta_") for p in written)
 
 

@@ -1,17 +1,17 @@
-"""AC16: PostGIS enforces interval integrity. Skipped (not failed) when docker is unavailable."""
+"""AC16: PostGIS enforces interval integrity. Skipped (not failed) without PGM_POSTGIS_URL."""
 
 import os
 import time
 
 import pytest
 
+pytest.importorskip("sqlalchemy")
+pytest.importorskip("psycopg")
+
 from porphyry_geomodel.application.gis_model import LayerData, wkt_point
 from porphyry_geomodel.infrastructure.postgis import PostgisLoader
 from porphyry_geomodel.interfaces import gis_container as gc
 from tests.integration.gis.conftest import GisWorkspace
-
-pytest.importorskip("sqlalchemy")
-pytest.importorskip("psycopg")
 
 
 @pytest.fixture(scope="module")
