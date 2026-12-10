@@ -16,6 +16,7 @@ from porphyry_geomodel.domain.standards import (
     Standards,
     StandardViolation,
     base_geometry,
+    duplicate_keys,
     expected_geometry,
     parse_layer_name,
 )
@@ -29,6 +30,7 @@ class CheckContext:
     layers: tuple[LayerInfo, ...]
     metadata: dict[str, dict[str, object]]
     distinct_values: Callable[[str, str], set[str]]
+    key_values: Callable[[str, tuple[str, ...]], list[tuple[object, ...]]]
 
 
 class StandardRuleCheck(Protocol):
@@ -167,6 +169,39 @@ class CodeValueRule:
         return out
 
 
+class PrimaryKeyRule:
+    """Keys that the PostGIS schema declares as primary keys are unique (``sql/postgis``).
+
+    A GeoPackage (SQLite) stores duplicate keys silently; PostGIS rejects them, so the same check
+    runs here before a load. ``layer_keys.csv`` is tied to the DDL by a test.
+    """
+
+    rule = StandardRule.PRIMARY_KEY
+
+    def check(self, ctx: CheckContext) -> list[StandardViolation]:
+        """Flag layers whose key fields are missing or hold a duplicated key."""
+        out: list[StandardViolation] = []
+        for info in ctx.layers:
+            key = ctx.standards.keys.get(info.name)
+            if key is None:
+                continue
+            absent = [f for f in key if f not in info.fields]
+            if absent:
+                out.append(_v(self.rule, info.name, f"key field(s) {absent} are missing"))
+                continue
+            duplicated = duplicate_keys(ctx.key_values(info.name, key))
+            if duplicated:
+                shown = [v[0] if len(v) == 1 else v for v in duplicated[:5]]
+                out.append(
+                    _v(
+                        self.rule,
+                        info.name,
+                        f"{len(duplicated)} duplicate key(s) on ({', '.join(key)}): {shown}",
+                    )
+                )
+        return out
+
+
 class CrsRule:
     """Spatial layers declare an EPSG code that their theme allows."""
 
@@ -244,6 +279,7 @@ DEFAULT_RULES: tuple[StandardRuleCheck, ...] = (
     FieldNameRule(),
     RequiredFieldsRule(),
     CodeValueRule(),
+    PrimaryKeyRule(),
     CrsRule(),
     MetadataRule(),
 )
@@ -311,6 +347,7 @@ class CheckStandards:
             distinct_values=lambda layer, field: self._inspector.distinct_values(
                 path, layer, field
             ),
+            key_values=lambda layer, fields: self._inspector.key_values(path, layer, fields),
         )
         violations = tuple(v for rule in self._rules for v in rule.check(ctx))
         return StandardsReport(str(path), len(layers), violations)

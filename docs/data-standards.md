@@ -58,6 +58,7 @@ filled from it):
 
 ## 4. Required fields and code lists
 
+`layer_keys.csv` lists the key fields per layer (tied to the PostGIS DDL by a test);
 `layer_fields.csv` lists the required attributes per layer; a field bound to a code list may
 only hold codes of that list. Attribute names are lowercase snake case, with units as a suffix
 (`_m`, `_pct`, `_ppm`, `_ppb`, `_nt`, `_deg`, `_ha`).
@@ -85,6 +86,7 @@ only hold codes of that list. Attribute names are lowercase snake case, with uni
 | `STD-CRS-DECLARED` | every spatial layer declares an EPSG code |
 | `STD-CRS-ALLOWED` | the EPSG code is allowed for the theme |
 | `STD-META` | `meta_layer` row exists, is complete, ISO date, synthetic flag set, CRS consistent |
+| `STD-PK` | the key fields of `layer_keys.csv` exist and hold no duplicate key (the PostGIS primary keys; SQLite stores duplicates silently) |
 
 Each rule has a unit test with a fake inspector and an integration test against a deliberately
 broken copy of the produced GeoPackage (`tests/integration/gis/test_standards_check.py`). To add a

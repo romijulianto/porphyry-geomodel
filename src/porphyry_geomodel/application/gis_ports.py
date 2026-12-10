@@ -155,6 +155,12 @@ class GeoPackageInspector(Protocol):
         """Distinct non-empty text values of one field."""
         ...
 
+    def key_values(
+        self, path: Path, layer: str, fields: tuple[str, ...]
+    ) -> list[tuple[object, ...]]:
+        """The key tuple of every feature whose key fields are all filled."""
+        ...
+
 
 @dataclass(frozen=True)
 class GridSpec:

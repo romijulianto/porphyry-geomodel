@@ -1,4 +1,4 @@
-"""Loads the data standards (code lists, themes, required fields) from the packaged CSV files."""
+"""Loads the data standards (code lists, themes, required fields, primary keys) from the packaged CSV files."""
 
 import csv
 from importlib import resources
@@ -44,4 +44,5 @@ class CodeListRepository:
         fields = tuple(
             FieldSpec(r["layer"], r["field"], r["code_list"] or None) for r in _rows("layer_fields")
         )
-        return Standards(themes=themes, lists=lists, fields=fields)
+        keys = {r["layer"]: tuple(r["key_fields"].split(";")) for r in _rows("layer_keys")}
+        return Standards(themes=themes, lists=lists, fields=fields, keys=keys)

@@ -63,3 +63,20 @@ class PyogrioInspector:
                 f"WHERE {_quote(field)} IS NOT NULL"
             ).fetchall()
         return {str(r[0]) for r in rows if str(r[0]) != ""}
+
+    def key_values(
+        self, path: Path, layer: str, fields: tuple[str, ...]
+    ) -> list[tuple[object, ...]]:
+        """Key tuples of the features whose key fields are all filled (identifiers are checked)."""
+        known = {n for n, _ in pyogrio.list_layers(path)}
+        if layer not in known:
+            raise ValueError(f"unknown layer {layer}")
+        existing = set(pyogrio.read_info(path, layer=layer)["fields"])
+        for field in fields:
+            if field not in existing:
+                raise ValueError(f"unknown field {field} in {layer}")
+        columns = ", ".join(_quote(f) for f in fields)
+        filled = " AND ".join(f"{_quote(f)} IS NOT NULL" for f in fields)
+        with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True) as con:
+            rows = con.execute(f"SELECT {columns} FROM {_quote(layer)} WHERE {filled}").fetchall()
+        return [tuple(r) for r in rows]

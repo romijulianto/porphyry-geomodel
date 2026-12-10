@@ -42,6 +42,10 @@ def broken(gis_workspace: GisWorkspace, tmp_path_factory: pytest.TempPathFactory
     )  # DECLARED
     with sqlite3.connect(path) as con:
         con.execute("UPDATE dh_lithology_tbl SET lith_code = 'XXX' WHERE rowid = 1")  # STD-CODE
+        con.execute(
+            "UPDATE dh_assay_tbl SET sample_id = (SELECT sample_id FROM dh_assay_tbl WHERE rowid = 1)"
+            " WHERE rowid = 2"
+        )  # STD-PK
         con.execute("DELETE FROM meta_layer WHERE layer_name = 'dh_collar_pt'")  # STD-META
         con.execute(
             "UPDATE meta_layer SET license = '' WHERE layer_name = 'dh_trace_ln3d'"
@@ -58,6 +62,7 @@ def broken(gis_workspace: GisWorkspace, tmp_path_factory: pytest.TempPathFactory
         (StandardRule.REQUIRED_FIELD, "geochem_soil_pt"),
         (StandardRule.FIELD_NAME, "geochem_case_pt"),
         (StandardRule.CODE_VALUE, "dh_lithology_tbl"),
+        (StandardRule.PRIMARY_KEY, "dh_assay_tbl"),
         (StandardRule.CRS_ALLOWED, "dh_wrongcrs_pt"),
         (StandardRule.CRS_DECLARED, "dh_nocrs_pt"),
         (StandardRule.METADATA, "dh_collar_pt"),

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from porphyry_geomodel.application.gis_model import LayerData, wkt_point
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers
+from porphyry_geomodel.domain.standards import duplicate_keys
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
@@ -184,14 +185,11 @@ def _values(name: str, table: Table, rows: list[Row]) -> list[str]:
 def _keys(name: str, table: Table, rows: list[Row]) -> list[str]:
     if not table.primary_key:
         return []
-    seen: set[tuple[object, ...]] = set()
-    found: list[str] = []
-    for row in rows:
-        key = tuple(row.get(c) for c in table.primary_key)
-        if key in seen:
-            found.append(f"{name}: duplicate primary key {table.primary_key} = {key}")
-        seen.add(key)
-    return found
+    keys = [tuple(row.get(c) for c in table.primary_key) for row in rows]
+    return [
+        f"{name}: duplicate primary key {table.primary_key} = {key}"
+        for key in duplicate_keys(keys)  # the rule that `pgm standards check` runs (STD-PK)
+    ]
 
 
 def _references(
@@ -286,6 +284,13 @@ def test_the_raw_database_would_have_been_rejected_by_postgis(gis_workspace: Gis
     ).execute(gis_workspace.crs)
     found = violations(raw_layers)
     assert any("duplicate primary key ('sample_id',)" in v for v in found), found[:5]
+
+
+def test_standards_keys_are_the_ddl_primary_keys() -> None:
+    """``layer_keys.csv`` (the STD-PK rule) lists exactly the primary keys of the layer tables."""
+    tables = parse_schema(SCHEMA.read_text(encoding="utf-8"))
+    ddl = {n: t.primary_key for n, t in tables.items() if not n.startswith("std_")}
+    assert dict(CodeListRepository().load().keys) == ddl
 
 
 def test_every_ddl_check_is_mirrored() -> None:

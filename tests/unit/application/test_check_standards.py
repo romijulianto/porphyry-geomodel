@@ -22,6 +22,7 @@ STANDARDS = Standards(
         FieldSpec("dh_lithology_tbl", "hole_id"),
         FieldSpec("dh_lithology_tbl", "lith_code", "lithology"),
     ),
+    keys={"dh_lithology_tbl": ("hole_id", "from_m"), "dh_collar_pt": ("hole_id",)},
 )
 GOOD_META = {
     "title": "t",
@@ -39,8 +40,10 @@ class FakeInspector:
         layers: list[LayerInfo],
         meta: dict[str, dict[str, object]] | None = None,
         values: dict[tuple[str, str], set[str]] | None = None,
+        keys: dict[str, list[tuple[object, ...]]] | None = None,
     ) -> None:
         self._layers, self._values = layers, values or {}
+        self._keys = keys or {}
         self._meta = meta if meta is not None else {}
 
     def layers(self, path: Path) -> list[LayerInfo]:
@@ -51,6 +54,11 @@ class FakeInspector:
 
     def distinct_values(self, path: Path, layer: str, field: str) -> set[str]:
         return self._values.get((layer, field), set())
+
+    def key_values(
+        self, path: Path, layer: str, fields: tuple[str, ...]
+    ) -> list[tuple[object, ...]]:
+        return self._keys.get(layer, [])
 
 
 def run(layer: LayerInfo, meta: dict[str, object] | None = None, **kw: set[str]) -> StandardsReport:
@@ -66,7 +74,7 @@ def rules(report: StandardsReport) -> set[StandardRule]:
 
 
 GOOD = LayerInfo("dh_collar_pt", "Point", 32750, ("hole_id",))
-LITH = LayerInfo("dh_lithology_tbl", None, None, ("hole_id", "lith_code"))
+LITH = LayerInfo("dh_lithology_tbl", None, None, ("hole_id", "from_m", "lith_code"))
 
 
 def test_a_conforming_layer_passes() -> None:
@@ -110,6 +118,23 @@ def test_rule_code_value() -> None:
     report = run(LITH, {"crs_epsg": None}, lith_code={"AND", "XXX"})
     assert rules(report) == {StandardRule.CODE_VALUE}
     assert "XXX" in report.violations[0].message
+
+
+def _keyed(layer: LayerInfo, keys: list[tuple[object, ...]]) -> StandardsReport:
+    meta = {layer.name: {**GOOD_META, "crs_epsg": layer.epsg}}
+    inspector = FakeInspector([layer], meta, keys={layer.name: keys})
+    return CheckStandards(inspector, STANDARDS).execute(Path("x.gpkg"))
+
+
+def test_rule_primary_key_flags_duplicates_and_missing_key_fields() -> None:
+    lith = LayerInfo("dh_lithology_tbl", None, None, ("hole_id", "from_m", "lith_code"))
+    assert _keyed(lith, [("BH1", 0.0), ("BH1", 2.0), ("BH2", 0.0)]).passed
+    report = _keyed(lith, [("BH1", 0.0), ("BH1", 0.0), ("BH2", 0.0)])
+    assert rules(report) == {StandardRule.PRIMARY_KEY}
+    assert "('BH1', 0.0)" in report.violations[0].message
+    no_key = LayerInfo("dh_lithology_tbl", None, None, ("hole_id", "lith_code"))
+    assert any("missing" in v.message for v in _keyed(no_key, []).violations)
+    assert _keyed(GOOD, [("BH1",), ("BH1",)]).counts_by_rule() == {"STD-PK": 1}
 
 
 def test_rule_crs_declared() -> None:

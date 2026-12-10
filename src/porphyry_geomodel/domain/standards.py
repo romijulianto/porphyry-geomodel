@@ -6,7 +6,8 @@ geometry suffix when the geometry carries Z (``dh_trace_ln3d``).
 """
 
 import re
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -32,6 +33,7 @@ class StandardRule(StrEnum):
     CRS_DECLARED = "STD-CRS-DECLARED"
     CRS_ALLOWED = "STD-CRS-ALLOWED"
     METADATA = "STD-META"
+    PRIMARY_KEY = "STD-PK"
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,7 @@ class Standards:
     themes: Mapping[str, Theme]
     lists: Mapping[str, tuple[CodeEntry, ...]]
     fields: tuple[FieldSpec, ...] = field(default_factory=tuple)
+    keys: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def codes(self, list_name: str) -> frozenset[str]:
         """The valid codes of a list."""
@@ -84,6 +87,16 @@ class Standards:
     def required_fields(self, layer: str) -> tuple[FieldSpec, ...]:
         """Required attributes of a layer (empty for layers the standard does not describe)."""
         return tuple(f for f in self.fields if f.layer == layer)
+
+
+def duplicate_keys[K: Hashable](keys: Iterable[K]) -> list[K]:
+    """The key values that occur more than once, in first-seen order.
+
+    A key with a missing part never conflicts (SQL ``NULL`` is not equal to ``NULL``), so callers
+    drop such keys first. The same rule serves the standards check and the PostGIS parity test.
+    """
+    counts = Counter(keys)
+    return [key for key, n in counts.items() if n > 1]
 
 
 @dataclass(frozen=True)
