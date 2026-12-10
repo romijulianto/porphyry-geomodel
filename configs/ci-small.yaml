@@ -50,3 +50,15 @@ modelling:
   block:
     size: [40.0, 40.0, 20.0]
     surface_spacing_m: 50.0
+estimation:
+  variography:
+    max_points: 3000
+    min_composites: 100
+  search:
+    min_radius_m: 60.0
+    max_radius_m: 250.0
+    max_distance_m: 200.0
+  validation:
+    swath_width_m: 80.0
+    min_swath_count: 3
+  ofr_file: data/external/PorCuTX2008.txt

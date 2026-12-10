@@ -78,3 +78,30 @@ modelling:
   interop:
     contour_interval_m: 20.0
     footprint_surface: stock_contact
+estimation:
+  # Phase 3: domaining, variography, local ordinary kriging, validation, illustrative resource.
+  eda:
+    decluster_sizes: [20, 30, 40, 50, 60, 80, 100, 125, 150, 200]
+  variography:
+    azimuth_deg: 315.0          # major axis along the stock elongation (N315)
+    lag_m: 20.0
+    n_lags: 15
+    vertical_lag_m: 8.0
+    n_vertical_lags: 30
+    angle_tolerance_deg: 22.5
+    bandwidth_m: 60.0
+    max_structures: 2
+  search:
+    factor: 1.0                 # search radii = fitted ranges ...
+    min_radius_m: 100.0
+    max_radius_m: 300.0         # ... clipped to this interval
+    max_distance_m: 150.0       # blocks farther than this from every composite are not estimated
+    min_samples: 4
+    max_samples: 24
+    max_per_hole: 4
+    discretisation: [2, 2, 2]
+  resource:
+    indicated_max_distance_m: 70.0
+    inferred_max_distance_m: 140.0
+    cutoffs_cu_pct: [0.2, 0.3, 0.4]
+  docs_dir: docs/figures        # curated figures are copied here by `pgm estimate` and `pgm report`

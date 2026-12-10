@@ -1,8 +1,9 @@
 """Block model CSV: one row per in-ground block, centroid and size, ready for any package.
 
-Columns: ``xc,yc,zc,dx,dy,dz,lith,weath,lith_code,weath_code,domain_code`` (later phases append
-grade columns). Centroid + size is the layout Leapfrog, Micromine, Datamine and Surpac all accept
-(import as a "regular/sub-blocked model from CSV" with centroid columns and parent block size);
+Columns: ``xc,yc,zc,dx,dy,dz,lith,weath,lith_code,weath_code,domain_code``, followed by the grade
+and classification attributes of the estimation step when the model carries them (``cu_ok``,
+``au_ok``, ``cu_kvar``, ``class_code``, ...; empty where a block was not estimated).
+Centroid + size is the layout Leapfrog, Micromine, Datamine and Surpac all accept (import as a "regular/sub-blocked model from CSV" with centroid columns and parent block size);
 the grid is axis-aligned in the mine grid (rotation 0) and the origin is the lower corner.
 """
 
@@ -10,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from porphyry_geomodel.domain.block_model import BlockModelDefinition
 from porphyry_geomodel.domain.blocks import BlockModel
@@ -57,7 +59,13 @@ def read_block_csv(path: Path, name: str = "bukit-hijau") -> BlockModel:
     weath = np.full(definition.n_blocks, AIR, dtype=np.int8)
     lith[index] = df["lith_code"].to_numpy(dtype=np.int8)
     weath[index] = df["weath_code"].to_numpy(dtype=np.int8)
-    return BlockModel(definition, lith, weath, name=name)
+    extra: dict[str, NDArray[np.float64]] = {}
+    for column in df.columns:  # grade and classification attributes added by the estimation step
+        if column not in COLUMNS:
+            values = np.full(definition.n_blocks, np.nan)
+            values[index] = pd.to_numeric(df[column], errors="coerce").to_numpy(dtype=float)
+            extra[column] = values
+    return BlockModel(definition, lith, weath, name=name, extra=extra)
 
 
 class BlockCsvExporter:

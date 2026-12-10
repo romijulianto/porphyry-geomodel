@@ -38,7 +38,7 @@ class EdaParams:
         200.0,
     )
     decluster_z_factor: float = 1.0
-    decluster_offsets: int = 4
+    decluster_offsets: int = 16
     cap_cu_percentile: float = 99.5
     cap_au_percentile: float = 99.5
     cap_min_count: int = 30
