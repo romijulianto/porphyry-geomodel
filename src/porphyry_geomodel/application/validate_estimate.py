@@ -5,14 +5,20 @@ from numpy.typing import NDArray
 
 from porphyry_geomodel.application.estimation_models import (
     ELEMENTS,
+    CrossValidation,
     EdaResult,
+    EstimationRequest,
     EstimationResult,
     MeanCheck,
     TruthComparison,
     ValidationParams,
     ValidationResult,
 )
-from porphyry_geomodel.application.estimation_ports import TruthSource, ValidationWriter
+from porphyry_geomodel.application.estimation_ports import (
+    GradeEstimator,
+    TruthSource,
+    ValidationWriter,
+)
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimate_validation import (
     ErrorMetrics,
@@ -21,11 +27,13 @@ from porphyry_geomodel.domain.estimate_validation import (
     relative_difference,
     swath_profile,
 )
-from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, MAIN_DOMAINS
+from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, MAIN_DOMAINS, WASTE
+from porphyry_geomodel.domain.parent_blocks import ParentGrid
 
 Array = NDArray[np.float64]
 AXES = ("x", "y", "z")
 ALL = "ALL"
+POINT = (0.1, 0.1, 0.1)  # point support for cross-validation
 
 
 class ValidateEstimate:
@@ -36,11 +44,16 @@ class ValidateEstimate:
         truth: TruthSource | None,
         params: ValidationParams | None = None,
         writer: ValidationWriter | None = None,
+        estimator: GradeEstimator | None = None,
     ) -> None:
-        """The truth source is optional (real data have none)."""
+        """Wire the optional truth (real data have none), the writer and the LOHO estimator.
+
+        ``estimator`` (ordinary kriging) runs the leave-one-hole-out cross-validation.
+        """
         self._truth = truth
         self._params = params or ValidationParams()
         self._writer = writer
+        self._estimator = estimator
 
     def execute(
         self, blocks: BlockModel, eda: EdaResult, estimation: EstimationResult
@@ -56,13 +69,15 @@ class ValidateEstimate:
             tcu, tau, offset = self._truth.at(centroids[sel])
             full = {"cu": np.full(len(centroids), np.nan), "au": np.full(len(centroids), np.nan)}
             full["cu"][sel], full["au"][sel] = tcu, tau
+            group = self._groups(blocks, estimation)
             for dom in (ALL, *[d for d in ALL_DOMAINS if d in eda.samples]):
                 mask = (
                     sel if dom == ALL else sel & (estimation.domain_index == ALL_DOMAINS.index(dom))
                 )
                 for e in ELEMENTS:
+                    truth_mean, first = _group_means(group[mask], full[e][mask])
                     metrics: dict[str, ErrorMetrics] = {
-                        m: error_metrics(estimation.estimates[m][e][mask], full[e][mask])
+                        m: error_metrics(estimation.estimates[m][e][mask][first], truth_mean)
                         for m in ("ok", "nn", "idw")
                     }
                     truth_cmp.append(TruthComparison(dom, e, metrics))
@@ -70,7 +85,10 @@ class ValidateEstimate:
                         comparisons[e] = metrics["ok"].rmse < metrics["nn"].rmse
         checks = tuple(self._mean_checks(eda, estimation, full))
         swaths = self._swaths(centroids, eda, estimation, full)
-        result = ValidationResult(checks, tuple(truth_cmp), swaths, offset, comparisons, full)
+        cross = tuple(self._cross_validate(eda, estimation))
+        result = ValidationResult(
+            checks, tuple(truth_cmp), swaths, offset, comparisons, full, cross
+        )
         if self._writer is not None:
             self._writer.write(result, eda, blocks, estimation)
         return result
@@ -128,12 +146,49 @@ class ValidateEstimate:
                 )
         return out
 
+    @staticmethod
+    def _groups(blocks: BlockModel, est: EstimationResult) -> NDArray[np.int64]:
+        """One key per (parent cell, domain): the volume that shares one estimate."""
+        d = blocks.definition
+        size = est.plan.parent_size if est.plan is not None else (d.dx, d.dy, d.dz)
+        parent = ParentGrid.of_size(d, size).parent_index()
+        return parent * (len(ALL_DOMAINS) + 1) + est.domain_index.astype(np.int64) + 1
+
+    def _cross_validate(self, eda: EdaResult, est: EstimationResult) -> list[CrossValidation]:
+        """Re-estimate the composites of each hole from the other holes (point kriging)."""
+        if self._estimator is None:
+            return []
+        out = []
+        for name, ds in eda.samples.items():
+            if name == WASTE:
+                continue
+            for e in ELEMENTS:
+                if (name, e) not in est.models or (name, e) not in est.searches:
+                    continue
+                fit = est.models[(name, e)]
+                xyz = fit.frame.unfold(ds.xyz) if fit.frame is not None else ds.xyz
+                values = ds.values[e]
+                estimate = np.full(ds.n, np.nan)
+                for hole in np.unique(ds.hole_index):
+                    own = ds.hole_index == hole
+                    request = EstimationRequest(
+                        name, e, xyz[~own], values[~own], ds.hole_index[~own], xyz[own],
+                        POINT, est.searches[(name, e)], fit.model, (1, 1, 1),
+                    )  # fmt: skip
+                    estimate[own] = self._estimator.estimate(request).estimate
+                out.append(
+                    CrossValidation(
+                        name, e, error_metrics(estimate, values), _slope(estimate, values)
+                    )
+                )
+        return out
+
     def _swaths(
         self, centroids: Array, eda: EdaResult, est: EstimationResult, truth: dict[str, Array]
     ) -> dict[tuple[str, str, str], SwathProfile]:
         w = self._params.swath_width_m
         out: dict[tuple[str, str, str], SwathProfile] = {}
-        sel_all = est.estimated("cu")
+        sel_all = est.estimated("cu") & (np.nan_to_num(est.class_code) >= 1)  # informed only
         for dom in (ALL, *[d for d in MAIN_DOMAINS if d in eda.samples]):
             mask = sel_all if dom == ALL else sel_all & (est.domain_index == ALL_DOMAINS.index(dom))
             if not mask.any():
@@ -155,3 +210,22 @@ class ValidateEstimate:
                         series["truth"] = (centroids[mask, axis_i], truth[e][mask])
                     out[(dom, e, axis)] = swath_profile(series, edges)
         return out
+
+
+def _group_means(keys: NDArray[np.int64], values: Array) -> tuple[Array, NDArray[np.int64]]:
+    """Mean of ``values`` per key and the position of each key's first element."""
+    if keys.size == 0:
+        return np.zeros(0), np.zeros(0, dtype=np.int64)
+    uniq, first, inverse = np.unique(keys, return_index=True, return_inverse=True)
+    ok = np.isfinite(values)
+    total = np.bincount(inverse[ok], weights=values[ok], minlength=len(uniq))
+    count = np.bincount(inverse[ok], minlength=len(uniq))
+    return np.where(count > 0, total / np.maximum(count, 1), np.nan), first.astype(np.int64)
+
+
+def _slope(estimate: Array, truth: Array) -> float:
+    """Regression slope of ``truth`` on ``estimate`` (``nan`` without spread)."""
+    ok = np.isfinite(estimate) & np.isfinite(truth)
+    if ok.sum() < 3 or np.var(estimate[ok]) == 0:
+        return float("nan")
+    return float(np.cov(estimate[ok], truth[ok])[0, 1] / np.var(estimate[ok], ddof=1))

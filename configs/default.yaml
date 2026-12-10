@@ -97,15 +97,16 @@ estimation:
   # Phase 3: domaining, variography, local ordinary kriging, validation, illustrative resource.
   eda:
     decluster_sizes: [20, 30, 40, 50, 60, 80, 100, 125, 150, 200]
-  variography:
-    azimuth_deg: 315.0          # major axis along the stock elongation (N315)
-    lag_m: 20.0
-    n_lags: 15
-    vertical_lag_m: 8.0
-    n_vertical_lags: 30
-    angle_tolerance_deg: 22.5
+  variography:                  # ADR-0008: fans, standardised variograms, downhole nugget
+    use_fans: true              # orientation (azimuth, plunge, rotation) from variogram fans
+    lag_m: 20.0                 # largest lag spacing; lags reach half the domain extent
+    downhole_lag_m: 4.0         # one composite length: the downhole variogram fixes the nugget
+    thin_domain_m: 60.0         # median intersected thickness below this: a sheet, unfolded
+    experimental_schedule: [[22.5, 20.0], [22.5, 40.0], [30.0, 30.0], [45.0, 20.0]]
     bandwidth_m: 60.0
     max_structures: 2
+    max_misfit: 0.10            # acceptance: pair-weighted mean |model - experimental|
+    sill_band: [0.8, 1.2]
   search:
     factor: 1.0                 # search radii = fitted ranges ...
     min_radius_m: 100.0

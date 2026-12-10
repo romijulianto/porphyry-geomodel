@@ -5,45 +5,81 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 
 from porphyry_geomodel.application.estimation_models import (
+    ContactParams,
     EdaParams,
+    KnaParams,
     ResourceParams,
     SearchRule,
     ValidationParams,
     VariographyParams,
 )
+from porphyry_geomodel.domain.pit import MetallurgicalRecovery, PitEconomics
 from porphyry_geomodel.domain.resource import ClassificationRules, DensityTable, MetalPrices
+from porphyry_geomodel.domain.top_cut import TopCutRules
 
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class TopCutSettings(_Model):
+    """Top-cut selection rules (ADR-0008, AC25)."""
+
+    main_lower: float = 0.50
+    main_upper: float = 0.95
+    departure_log: float = 0.50
+    decile_top: float = 0.40
+    percentile_top: float = 0.10
+    percentile_ratio: float = 2.0
+    min_n: int = 30
+
+
 class EdaSettings(_Model):
-    """Declustering cell sizes (capping percentiles come from the ``composite`` section)."""
+    """Declustering cell sizes, the top-cut rules and the short-composite limit."""
 
     decluster_sizes: tuple[float, ...] = (20, 30, 40, 50, 60, 80, 100, 125, 150, 200)
     decluster_z_factor: float = 1.0
     decluster_offsets: int = 16
+    top_cut: TopCutSettings = Field(default_factory=TopCutSettings)
+    min_length_fraction: float = 0.5
 
 
 class VariographySettings(_Model):
-    """Experimental variogram and fitting parameters."""
+    """Variography parameters (``VariographyParams``, ADR-0008)."""
 
     azimuth_deg: float = 315.0
+    use_fans: bool = True
+    fan_step_deg: float = 15.0
+    fan_reference_m: float = 100.0
     lag_m: float = 20.0
-    n_lags: int = 15
-    vertical_lag_m: float = 8.0
-    n_vertical_lags: int = 30
+    min_lag_m: float = 8.0
+    lag_fraction: float = 0.5
+    max_lags: int = 15
     angle_tolerance_deg: float = 22.5
+    experimental_schedule: tuple[tuple[float, float], ...] = (
+        (22.5, 20.0),
+        (22.5, 40.0),
+        (30.0, 30.0),
+        (45.0, 20.0),
+    )
     bandwidth_m: float = 60.0
+    downhole_lag_m: float = 4.0
+    downhole_lags: int = 15
+    nugget_lags: int = 3
+    samples_per_composite: float = 2.0
+    thin_domain_m: float = 60.0
+    unfold_thin: bool = True
     max_points: int = 6000
     min_pairs: int = 30
     min_composites: int = 150
     structure_kind: str = "spherical"
     max_structures: int = 2
-    min_range_m: float = 10.0
-    max_range_m: float = 500.0
-    max_sill_ratio: float = 1.2
+    allow_zonal: bool = True
+    min_range_m: float = 5.0
+    max_range_m: float = 600.0
+    sill_band: tuple[float, float] = (0.8, 1.2)
+    max_misfit: float = 0.10
+    bound_margin: float = 0.02
 
 
 class SearchSettings(_Model):
@@ -69,6 +105,25 @@ class ValidationSettings(_Model):
     min_swath_count: int = 5
 
 
+class PitSettings(_Model):
+    """Illustrative RPEEE pit economics (``PitEconomics``, ADR-0010)."""
+
+    cell_m: tuple[float, float, float] = (30.0, 30.0, 10.0)
+    payable: float = 0.90
+    mining_usd_per_t: float = 2.0
+    processing_usd_per_t: float = 8.0
+    ga_usd_per_t: float = 1.0
+    slope_deg: float = 45.0
+    recoveries: dict[str, tuple[float, float]] = Field(
+        default_factory=lambda: {
+            "hypogene": (0.88, 0.70),
+            "supergene": (0.80, 0.60),
+            "oxide": (0.0, 0.0),
+            "leached": (0.0, 0.0),
+        }
+    )
+
+
 class ResourceSettings(_Model):
     """Densities, classification rules, prices and cut-offs."""
 
@@ -91,6 +146,38 @@ class ResourceSettings(_Model):
     cutoffs_cu_pct: tuple[float, ...] = (0.2, 0.3, 0.4)
     curve_max_cu_pct: float = 1.0
     curve_step_cu_pct: float = 0.05
+    smooth_classes: bool = True
+    smoothing_passes: int = 2
+    pit: PitSettings = Field(default_factory=PitSettings)
+
+
+class KnaSettings(_Model):
+    """Kriging neighbourhood analysis candidates and rules (``KnaParams``, ADR-0009)."""
+
+    enabled: bool = True
+    parent_sizes: tuple[tuple[float, float, float], ...] = KnaParams().parent_sizes
+    max_samples: tuple[int, ...] = KnaParams().max_samples
+    min_samples: tuple[int, ...] = KnaParams().min_samples
+    discretisations: tuple[tuple[int, int, int], ...] = KnaParams().discretisations
+    domains: tuple[str, ...] = KnaParams().domains
+    n_test: int = 500
+    informed_m: float = 30.0
+    efficiency_tolerance: float = 0.005
+    slope_tolerance: float = 0.005
+    min_slope: float = 0.9
+    min_coverage: float = 0.95
+    variance_tolerance: float = 0.01
+
+
+class ContactSettings(_Model):
+    """Contact analysis between two domains (``ContactParams``)."""
+
+    pair: tuple[str, str] = ("POR_HYP", "HALO_HYP")
+    bin_m: float = 8.0
+    max_m: float = 80.0
+    jump_ratio: float = 0.5
+    mode: str = "auto"
+    soft_distance_m: float = 40.0
 
 
 class EstimationSettings(_Model):
@@ -99,21 +186,23 @@ class EstimationSettings(_Model):
     eda: EdaSettings = Field(default_factory=EdaSettings)
     variography: VariographySettings = Field(default_factory=VariographySettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
+    kna: KnaSettings = Field(default_factory=KnaSettings)
+    contact: ContactSettings = Field(default_factory=ContactSettings)
     validation: ValidationSettings = Field(default_factory=ValidationSettings)
     resource: ResourceSettings = Field(default_factory=ResourceSettings)
     docs_dir: str | None = None  # curated figures are copied here (for example docs/figures)
     ofr_file: Path = Path("data/external/PorCuTX2008.txt")
 
-    def eda_params(self, cap_cu: float, cap_au: float, cap_min_count: int) -> EdaParams:
-        """Domain statistics parameters (capping from the composite configuration)."""
+    def eda_params(self, composite_length_m: float) -> EdaParams:
+        """Domain statistics parameters (the nominal length comes from the composite section)."""
         e = self.eda
         return EdaParams(
             decluster_sizes=e.decluster_sizes,
             decluster_z_factor=e.decluster_z_factor,
             decluster_offsets=e.decluster_offsets,
-            cap_cu_percentile=cap_cu,
-            cap_au_percentile=cap_au,
-            cap_min_count=cap_min_count,
+            top_cut=TopCutRules(**e.top_cut.model_dump()),
+            composite_length_m=composite_length_m,
+            min_length_fraction=e.min_length_fraction,
         )
 
     def variography_params(self, seed: int) -> VariographyParams:
@@ -123,6 +212,16 @@ class EstimationSettings(_Model):
     def search_rule(self) -> SearchRule:
         """Search rule."""
         return SearchRule(**self.search.model_dump())
+
+    def kna_params(self, seed: int) -> KnaParams:
+        """Kriging neighbourhood analysis parameters."""
+        data = self.kna.model_dump()
+        data.pop("enabled")
+        return KnaParams(**data, seed=seed)
+
+    def contact_params(self) -> ContactParams:
+        """Contact analysis parameters."""
+        return ContactParams(**self.contact.model_dump())
 
     def validation_params(self) -> ValidationParams:
         """Validation parameters."""
@@ -145,4 +244,17 @@ class EstimationSettings(_Model):
             cutoffs_cu_pct=r.cutoffs_cu_pct,
             curve_max_cu_pct=r.curve_max_cu_pct,
             curve_step_cu_pct=r.curve_step_cu_pct,
+            smooth_classes=r.smooth_classes,
+            smoothing_passes=r.smoothing_passes,
+            pit=PitEconomics(
+                cu_usd_per_t=r.cu_usd_per_t,
+                au_usd_per_oz=r.au_usd_per_oz,
+                payable=r.pit.payable,
+                mining_usd_per_t=r.pit.mining_usd_per_t,
+                processing_usd_per_t=r.pit.processing_usd_per_t,
+                ga_usd_per_t=r.pit.ga_usd_per_t,
+                slope_deg=r.pit.slope_deg,
+                recoveries={k: MetallurgicalRecovery(*v) for k, v in r.pit.recoveries.items()},
+            ),
+            pit_cell_m=r.pit.cell_m,
         )

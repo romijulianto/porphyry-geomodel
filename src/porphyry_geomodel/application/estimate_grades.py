@@ -7,10 +7,12 @@ from numpy.typing import NDArray
 
 from porphyry_geomodel.application.estimation_models import (
     ELEMENTS,
+    ContactResult,
     EdaResult,
     EstimationRequest,
     EstimationResult,
     FittedVariogram,
+    NeighbourhoodPlan,
     ResourceParams,
     SearchParams,
     SearchRule,
@@ -18,7 +20,8 @@ from porphyry_geomodel.application.estimation_models import (
 from porphyry_geomodel.application.estimation_ports import GradeEstimator
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, WASTE, block_domain_index
-from porphyry_geomodel.domain.resource import classify_blocks
+from porphyry_geomodel.domain.parent_blocks import ParentGrid
+from porphyry_geomodel.domain.resource import classify_blocks, smooth_classes
 
 Array = NDArray[np.float64]
 METHODS = ("ok", "nn", "idw")
@@ -58,11 +61,32 @@ class EstimateGrades:
         blocks: BlockModel,
         eda: EdaResult,
         fits: dict[tuple[str, str], FittedVariogram],
+        plan: NeighbourhoodPlan | None = None,
+        contacts: ContactResult | None = None,
     ) -> EstimationOutcome:
-        """Estimate the blocks and return the model with ``extra`` grade columns."""
+        """Estimate the blocks and return the model with ``extra`` grade columns.
+
+        With a ``plan`` (ADR-0009) every domain is estimated once per parent cell, at parent
+        support and with the plan's discretisation and neighbourhood; the sub-blocks of that
+        domain inside the parent inherit the estimate, so the volume at contacts stays at
+        sub-block resolution. With a soft boundary (``contacts``) a domain also uses the
+        composites of its neighbour that lie within the sharing distance of the contact. Thin
+        domains are estimated in their unfolded frame (ADR-0008).
+        """
         d = blocks.definition
         n = d.n_blocks
-        centroids = d.centroids()
+        size = plan.parent_size if plan is not None else (d.dx, d.dy, d.dz)
+        grid = ParentGrid.of_size(d, size)
+        parent_of = grid.parent_index()
+        parent_centroids = grid.centroids()
+        rule = self._rule
+        if plan is not None:
+            rule = replace(
+                rule,
+                min_samples=plan.min_samples,
+                max_samples=plan.max_samples,
+                discretisation=plan.discretisation,
+            )
         domain_index = block_domain_index(blocks.lithology, blocks.weathering)
         estimates = {m: {e: _nan(n) for e in ELEMENTS} for m in METHODS}
         variance = {e: _nan(n) for e in ELEMENTS}
@@ -70,51 +94,68 @@ class EstimateGrades:
         support = {"n_samples": _nan(n), "n_holes": _nan(n), "hole_distance": _nan(n)}
         searches: dict[tuple[str, str], SearchParams] = {}
         negatives: dict[tuple[str, str], int] = {}
-        for name, ds in eda.samples.items():
+        for name in eda.samples:
             if name == WASTE:
                 continue
-            blocks_here = np.flatnonzero(domain_index == ALL_DOMAINS.index(name))
+            subs = np.flatnonzero(domain_index == ALL_DOMAINS.index(name))
+            parents, inverse = np.unique(parent_of[subs], return_inverse=True)
+            centroids = parent_centroids[parents]
+            xyz, values, holes = _samples(eda, name, contacts)
             for element in ELEMENTS:
                 fit = fits[(name, element)]
-                search = self._rule.params(fit.model)
+                search = rule.params(fit.model)
                 searches[(name, element)] = search
+                sample_xyz, cen = xyz, centroids
+                if fit.frame is not None:
+                    sample_xyz, cen = fit.frame.unfold(xyz), fit.frame.unfold(centroids)
                 request = EstimationRequest(
                     domain=name,
                     element=element,
-                    sample_xyz=ds.xyz,
-                    sample_values=ds.values[element],
-                    sample_holes=ds.hole_index,
-                    centroids=centroids[blocks_here],
-                    block_size=(d.dx, d.dy, d.dz),
+                    sample_xyz=sample_xyz,
+                    sample_values=values[element],
+                    sample_holes=holes,
+                    centroids=cen,
+                    block_size=size,
                     search=search,
                     model=fit.model,
-                    discretisation=self._rule.discretisation,
-                    idw_power=self._rule.idw_power,
+                    discretisation=rule.discretisation,
+                    idw_power=rule.idw_power,
                 )
                 ok = self._estimators["ok"].estimate(request)
                 got = ~np.isnan(ok.estimate)
-                idx = blocks_here[got]
-                estimates["ok"][element][idx] = ok.estimate[got]
-                variance[element][idx] = ok.variance[got]
-                slope[element][idx] = ok.slope[got]
                 negatives[(name, element)] = ok.n_negative
+                # sub-blocks inherit the value of their parent cell
+                rows = got[inverse]
+                idx, src = subs[rows], inverse[rows]
+                estimates["ok"][element][idx] = ok.estimate[src]
+                variance[element][idx] = ok.variance[src]
+                slope[element][idx] = ok.slope[src]
                 if element == "cu":
-                    support["n_samples"][idx] = ok.n_samples[got]
-                    support["n_holes"][idx] = ok.n_holes[got]
-                    support["hole_distance"][idx] = ok.hole_distance[got]
-                sub = replace(request, centroids=centroids[idx])
+                    support["n_samples"][idx] = ok.n_samples[src]
+                    support["n_holes"][idx] = ok.n_holes[src]
+                    support["hole_distance"][idx] = ok.hole_distance[src]
+                estimated_parents = np.flatnonzero(got)
+                sub = replace(request, centroids=cen[estimated_parents])
+                position = np.full(len(parents), -1)
+                position[estimated_parents] = np.arange(estimated_parents.size)
                 for method in ("nn", "idw"):
                     out = self._estimators[method].estimate(sub)
-                    estimates[method][element][idx] = out.estimate
+                    estimates[method][element][idx] = out.estimate[position[src]]
         estimated = ~np.isnan(estimates["ok"]["cu"])
         rules = self._resource.rules
-        klass = classify_blocks(
+        raw_class = classify_blocks(
             np.nan_to_num(support["n_holes"]).astype(np.int64),
             support["hole_distance"],
             slope["cu"],
             estimated,
             rules,
         )
+        # majority filter over three parent cells: classes form contiguous volumes (AC33)
+        klass = smooth_classes(
+            raw_class.reshape(d.nz, d.ny, d.nx),
+            radius=max(grid.factor[0], 1) if self._resource.smooth_classes else 0,
+            passes=self._resource.smoothing_passes,
+        ).ravel()
         density = self._resource.density.of_blocks(blocks.lithology, blocks.weathering)
         result = EstimationResult(
             domain_index=domain_index,
@@ -129,6 +170,9 @@ class EstimateGrades:
             models=fits,
             searches=searches,
             n_negative=negatives,
+            plan=plan,
+            raw_class_code=raw_class,
+            boundary=contacts.choice if contacts is not None else None,
         )
         extra = {
             "cu_ok": estimates["ok"]["cu"],
@@ -144,3 +188,24 @@ class EstimateGrades:
             "est_domain": np.where(domain_index >= 0, domain_index.astype(float), np.nan),
         }
         return EstimationOutcome(replace(blocks, extra={**blocks.extra, **extra}), result)
+
+
+def _samples(
+    eda: EdaResult, name: str, contacts: ContactResult | None
+) -> tuple[Array, dict[str, Array], NDArray[np.int64]]:
+    """Composites of a domain, plus those its soft boundary shares (hole indices made unique)."""
+    ds = eda.samples[name]
+    shared = contacts.shared(name) if contacts is not None else None
+    if shared is None:
+        return ds.xyz, ds.values, ds.hole_index
+    other_name, keep = shared
+    other = eda.samples[other_name]
+    holes = {h: i for i, h in enumerate(ds.hole_ids)}
+    for h in other.hole_ids:
+        holes.setdefault(h, len(holes))
+    other_holes = np.array([holes[other.hole_ids[i]] for i in other.hole_index[keep]], np.int64)
+    return (
+        np.vstack([ds.xyz, other.xyz[keep]]),
+        {e: np.concatenate([ds.values[e], other.values[e][keep]]) for e in ELEMENTS},
+        np.concatenate([ds.hole_index, other_holes]),
+    )

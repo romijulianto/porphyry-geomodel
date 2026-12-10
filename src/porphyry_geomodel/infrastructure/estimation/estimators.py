@@ -5,8 +5,18 @@ from dataclasses import replace
 import numpy as np
 from numpy.typing import NDArray
 
-from porphyry_geomodel.application.estimation_models import EstimationOutput, EstimationRequest
-from porphyry_geomodel.domain.kriging import block_variance, discretisation_offsets, krige_batch
+from porphyry_geomodel.application.estimation_models import (
+    EstimationOutput,
+    EstimationRequest,
+    NeighbourhoodMetrics,
+)
+from porphyry_geomodel.domain.kriging import (
+    block_variance,
+    discretisation_offsets,
+    krige_batch,
+    kriging_efficiency,
+    simple_kriging_mean_weight,
+)
 from porphyry_geomodel.infrastructure.estimation.search import iter_neighbourhoods
 
 Array = NDArray[np.float64]
@@ -63,6 +73,39 @@ class LocalOrdinaryKriging:
             out["estimate"], out["variance"], out["slope"], n_samples, n_holes,
             out["hole_distance"], negative,
         )  # fmt: skip
+
+
+class KrigingNeighbourhoodProbe:
+    """Kriging-neighbourhood analysis metrics of test blocks (same search and kriging as OK)."""
+
+    def __init__(self, chunk: int = 1500) -> None:
+        """``chunk`` is the number of blocks solved together."""
+        self._chunk = chunk
+
+    def evaluate(self, request: EstimationRequest) -> NeighbourhoodMetrics:
+        """Slope, kriging efficiency, weight of the mean and negative weights per block."""
+        if request.model is None:
+            raise ValueError("the neighbourhood analysis needs a variogram model")
+        nb = len(request.centroids)
+        slope, ke, mean_w, neg = (np.full(nb, np.nan) for _ in range(4))
+        n_samples = np.zeros(nb, dtype=np.int64)
+        offsets = discretisation_offsets(request.block_size, request.discretisation)
+        bvar = block_variance(request.model, offsets)
+        for hood in iter_neighbourhoods(request, chunk=self._chunk):
+            r = hood.rows
+            xyz = request.sample_xyz[hood.sample_index]
+            batch = krige_batch(
+                request.model, request.centroids[r], xyz,
+                request.sample_values[hood.sample_index], hood.valid, offsets, bvar,
+            )  # fmt: skip
+            slope[r] = batch.slope
+            ke[r] = kriging_efficiency(bvar, batch.variance)
+            mean_w[r] = simple_kriging_mean_weight(
+                request.model, request.centroids[r], xyz, hood.valid, offsets
+            )
+            neg[r] = np.sum(np.where(hood.valid, np.minimum(batch.weights, 0.0), 0.0), axis=1)
+            n_samples[r] = hood.n_samples
+        return NeighbourhoodMetrics(slope, ke, mean_w, neg, n_samples)
 
 
 class NearestNeighbourEstimator:

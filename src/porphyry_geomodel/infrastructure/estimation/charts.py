@@ -12,13 +12,11 @@ from numpy.typing import NDArray
 from porphyry_geomodel.application.estimation_models import (
     EdaResult,
     EstimationResult,
-    FittedVariogram,
     ResourceResult,
 )
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimate_validation import SwathProfile
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
-from porphyry_geomodel.domain.variography import direction_vector, model_gamma_along
 
 Array = NDArray[np.float64]
 DISCLAIMER = "Synthetic, fictional deposit - illustrative only, not JORC 2012 / KCMI 2017 compliant"
@@ -37,48 +35,6 @@ def _save(fig: plt.Figure, path: Path, dpi: int = 130) -> None:
 
 def _footer(fig: plt.Figure) -> None:
     fig.text(0.5, -0.02, DISCLAIMER, ha="center", va="top", fontsize=7, color=GREY)
-
-
-def plot_variograms(fit: FittedVariogram, path: Path) -> None:
-    """Experimental points (marker area ~ pairs) and the fitted model in the three directions."""
-    m = fit.model
-    az = m.azimuth_deg
-    dirs = {
-        "major": direction_vector(az, 0.0),
-        "semi-major": direction_vector(az + 90.0, 0.0),
-        "vertical": direction_vector(0.0, 90.0),
-    }
-    names = {
-        "major": f"major (N{az % 360:.0f} horizontal)",
-        "semi-major": f"semi-major (N{(az + 90) % 360:.0f} horizontal)",
-        "vertical": "vertical",
-    }
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.6), sharey=True)
-    for ax, e in zip(axes, fit.experimental, strict=True):
-        ok = np.isfinite(e.gamma) & (e.pairs > 0)
-        size = 8 + 60 * e.pairs[ok] / max(e.pairs.max(), 1)
-        ax.scatter(e.lags[ok], e.gamma[ok], s=size, color=BLUE, alpha=0.8, label="experimental")
-        lags = np.linspace(0.5, max(e.lags.max(), 1.0), 120)
-        ax.plot(
-            lags,
-            model_gamma_along(m, dirs[e.direction], lags),
-            color=VERMILION,
-            lw=1.8,
-            label="model",
-        )
-        ax.axhline(fit.sample_variance, color=GREY, ls="--", lw=0.8, label="sample variance")
-        ax.set_title(names[e.direction], fontsize=9)
-        ax.set_xlabel("lag (m)")
-        ax.grid(alpha=0.25)
-    axes[0].set_ylabel(f"semivariogram of {ELEMENT_LABEL.get(m.element, m.element)}")
-    axes[0].legend(fontsize=7, loc="lower right")
-    structs = " + ".join(
-        f"{s.sill:.4g} {s.kind[:3]}({s.ranges[0]:.0f},{s.ranges[1]:.0f},{s.ranges[2]:.0f})"
-        for s in m.structures
-    )
-    fig.suptitle(f"{m.domain} {m.element.upper()}: nugget {m.nugget:.4g} + {structs}", fontsize=10)
-    _footer(fig)
-    _save(fig, path)
 
 
 def plot_declustering(eda: EdaResult, path: Path) -> None:
@@ -104,7 +60,10 @@ def plot_declustering(eda: EdaResult, path: Path) -> None:
 def plot_swaths(
     profiles: dict[str, SwathProfile], title: str, element: str, path: Path, min_count: int = 5
 ) -> None:
-    """Swath plots (mean per slice) along X, Y and Z for ok / nn / composites / truth."""
+    """Swath plots (mean per slice) along X, Y and Z for ok / nn / composites / truth.
+
+    Grey bars: composites per slice (bars scaled to a quarter of the panel height).
+    """
     style = {
         "ok": ("OK blocks", BLUE, "-"),
         "nn": ("NN blocks", ORANGE, "-"),
@@ -119,11 +78,20 @@ def plot_swaths(
                 continue
             y = np.where(prof.counts[key] >= min_count, prof.means[key], np.nan)
             ax.plot(prof.centres, y, color=color, ls=ls, lw=1.6, label=label)
+        if "composites" in prof.counts:
+            bars = ax.twinx()
+            width = float(np.diff(prof.centres).min()) if len(prof.centres) > 1 else 1.0
+            bars.bar(prof.centres, prof.counts["composites"], width=0.8 * width, color=GREY,
+                     alpha=0.2, label="composites per slice")  # fmt: skip
+            bars.set_ylim(0, max(int(prof.counts["composites"].max()), 1) * 4)
+            bars.set_yticks([])
+            ax.set_zorder(bars.get_zorder() + 1)
+            ax.patch.set_visible(False)
         ax.set_xlabel({"x": "easting", "y": "northing", "z": "RL"}[axis] + " (m)")
         ax.grid(alpha=0.25)
     axes[0].set_ylabel(ELEMENT_LABEL[element])
     axes[0].legend(fontsize=7)
-    fig.suptitle(f"Swath plots: {title}", fontsize=10)
+    fig.suptitle(f"Swath plots (informed blocks): {title}", fontsize=10)
     _footer(fig)
     _save(fig, path)
 

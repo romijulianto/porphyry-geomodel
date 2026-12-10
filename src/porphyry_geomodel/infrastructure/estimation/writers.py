@@ -5,6 +5,8 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+import numpy as np
+
 from porphyry_geomodel.application.estimation_models import (
     ELEMENTS,
     UNITS,
@@ -16,7 +18,7 @@ from porphyry_geomodel.application.estimation_models import (
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimation_domains import MAIN_DOMAINS
 from porphyry_geomodel.domain.resource import ResourceRow
-from porphyry_geomodel.infrastructure.estimation import charts
+from porphyry_geomodel.infrastructure.estimation import charts, eda_charts
 from porphyry_geomodel.infrastructure.formatting import significant as _sig
 
 DISCLAIMER = (
@@ -38,14 +40,14 @@ def _f(v: float, nd: int = 3) -> str:
 
 
 class FileEdaWriter:
-    """``domain_statistics.csv``, ``eda_report.md`` and ``declustering.png``."""
+    """``domain_statistics.csv``, ``top_cut.csv``, ``eda_report.md`` and the EDA figures."""
 
     def __init__(self, directory: Path) -> None:
         """Write below ``directory`` (``outputs/estimation``)."""
         self._dir = directory
 
     def write(self, eda: EdaResult) -> None:
-        """Persist tables and chart."""
+        """Persist tables and charts."""
         header = [
             "domain", "element", "n", "n_holes", "cap", "raw_mean", "capped_mean", "capped_std",
             "capped_cv", "capped_max", "declustered_mean", "naive_mean", "cell_size_m",
@@ -54,34 +56,119 @@ class FileEdaWriter:
         for name, d in eda.domains.items():
             for e in ELEMENTS:
                 c, k = d.capped[e], d.decluster[e]
+                cap = d.cap[e]
                 rows.append(
-                    [name, e, d.n, d.n_holes, f"{d.cap[e]:.4f}", f"{d.raw[e].mean:.4f}",
-                     f"{c.mean:.4f}", f"{c.std:.4f}", f"{c.cv:.3f}", f"{c.maximum:.4f}",
-                     f"{k.declustered_mean:.4f}", f"{k.naive_mean:.4f}", f"{k.cell_size_m:g}"]
+                    [name, e, d.n, d.n_holes, "" if cap is None else f"{cap:.4f}",
+                     f"{d.raw[e].mean:.4f}", f"{c.mean:.4f}", f"{c.std:.4f}", f"{c.cv:.3f}",
+                     f"{c.maximum:.4f}", f"{k.declustered_mean:.4f}", f"{k.naive_mean:.4f}",
+                     f"{k.cell_size_m:g}"]
                 )  # fmt: skip
         self._dir.mkdir(parents=True, exist_ok=True)
         with (self._dir / "domain_statistics.csv").open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh, lineterminator="\n")
             w.writerow(header)
             w.writerows(rows)
+        self._top_cut_csv(eda)
+        _w(self._dir / "eda_report.md", self._markdown(eda))
+        charts.plot_declustering(eda, self._dir / "declustering.png")
+        for name, d in eda.domains.items():
+            eda_charts.plot_top_cut(
+                d, eda.samples[name], self._dir / "top_cut" / f"top_cut_{name}.png"
+            )
+        eda_charts.plot_composite_lengths(
+            {n: s.lengths for n, s in eda.samples.items()}, eda.composite_length_m,
+            self._dir / "composite_lengths.png",
+        )  # fmt: skip
+
+    def _top_cut_csv(self, eda: EdaResult) -> None:
+        with (self._dir / "top_cut.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, lineterminator="\n")
+            w.writerow(
+                ["domain", "element", "n", "cv_raw", "top_decile_metal", "top_percentile_metal",
+                 "log_probability_departure", "cap", "samples_cut", "metal_removed_pct",
+                 "cv_capped", "reason"]
+            )  # fmt: skip
+            for name, d in eda.domains.items():
+                for e in ELEMENTS:
+                    t = d.top_cut[e]
+                    w.writerow(
+                        [name, e, t.n, f"{t.cv_raw:.3f}", f"{t.deciles.top_decile_share:.4f}",
+                         f"{t.deciles.top_percentile_share:.4f}", "yes" if t.departure else "no",
+                         "" if t.cap is None else f"{t.cap:.4f}", t.samples_cut,
+                         f"{100 * t.metal_removed:.3f}", f"{t.cv_capped:.3f}", t.reason]
+                    )  # fmt: skip
+
+    @staticmethod
+    def _markdown(eda: EdaResult) -> str:
+        r = eda.top_cut_rules
         lines = [
             "# Estimation domains and composite statistics (synthetic, fictional deposit)",
             "",
-            f"Composites are capped per estimation domain at the {eda.capping_percentiles['cu']:g}th "
-            f"(Cu) and {eda.capping_percentiles['au']:g}th (Au) percentile. {eda.waste_composites} "
-            "composites in the barren dyke (WASTE) are excluded: the dyke is a hard boundary and "
-            "is not estimated.",
+            f"{eda.waste_composites} composites in the barren dyke (WASTE) are excluded: the dyke "
+            "is a hard boundary and is not estimated. Statistics are length-weighted.",
             "",
-            "| Domain | Composites | Holes | Cu cap % | Cu mean | Cu declustered | Cu CV | Au cap g/t | "
-            "Au mean | Au declustered | Au CV | Cell m | Cu-Au r |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "## 1. Composite lengths (AC26)",
+            "",
+            f"Nominal length {eda.composite_length_m:g} m: two whole 2 m samples (no sample is "
+            "split), at most half the 10 m bench and block height (every bench holds two or "
+            "more composites, so the block discretisation in z is informed), and the lag of the "
+            "downhole variogram, whose first lags fix the nugget (ADR-0008). Composites shorter "
+            f"than {eda.min_length_m:g} m (half the nominal length: slivers between two "
+            "contacts) are excluded from estimation; the others carry their length as a weight "
+            "in every statistic and in declustering. Distribution: `composite_lengths.png`.",
+            "",
+            "| Domain | Composites used | Excluded (short) | Min (m) | Median (m) | Max (m) | "
+            "Below nominal |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        for name, d in eda.domains.items():
+            lens = eda.samples[name].lengths
+            short = int((lens < eda.composite_length_m - 1e-6).sum())
+            lines.append(
+                f"| {name} | {d.n} | {d.n_short_excluded} | {lens.min():.1f} | "
+                f"{np.median(lens):.1f} | {lens.max():.1f} | {short} |"
+            )
+        lines += [
+            "",
+            "## 2. Top-cut per domain and element (AC25)",
+            "",
+            "The top-cut is chosen from the log-probability plot (a line fitted to the "
+            f"P{100 * r.main_lower:g}-P{100 * r.main_upper:g} main population; a cap only where "
+            f"the upper tail rises more than {r.departure_log:g} log units above it), the decile "
+            f"analysis (cap if the top percentile holds more than {100 * r.percentile_top:g} % of "
+            f"the metal, or the top decile more than {100 * r.decile_top:g} % with a top "
+            f"percentile above {r.percentile_ratio:g} times the 98-99th) and the cutting curve "
+            "(`top_cut/top_cut_<domain>.png`). It is not a fixed percentile.",
+            "",
+            "| Domain | Element | CV | Top decile metal | Top percentile metal | Tail departure | "
+            "Cap | Samples cut | Metal removed |",
+            "|---|---|---:|---:|---:|:--:|---:|---:|---:|",
+        ]
+        for name, d in eda.domains.items():
+            for e in ELEMENTS:
+                t = d.top_cut[e]
+                lines.append(
+                    f"| {name} | {e.upper()} ({UNITS[e]}) | {t.cv_raw:.2f} | "
+                    f"{100 * t.deciles.top_decile_share:.1f} % | "
+                    f"{100 * t.deciles.top_percentile_share:.1f} % | "
+                    f"{'yes' if t.departure else 'no'} | "
+                    f"{'none' if t.cap is None else f'{t.cap:.3f}'} | {t.samples_cut} | "
+                    f"{100 * t.metal_removed:.2f} % |"
+                )
+        lines += [
+            "",
+            "## 3. Domain statistics",
+            "",
+            "| Domain | Composites | Holes | Cu mean | Cu declustered | Cu CV | Au mean | "
+            "Au declustered | Au CV | Cell m | Cu-Au r |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         for name, d in eda.domains.items():
             cu, au = d.capped["cu"], d.capped["au"]
             lines.append(
-                f"| {name} | {d.n} | {d.n_holes} | {d.cap['cu']:.3f} | {cu.mean:.3f} | "
-                f"{d.decluster['cu'].declustered_mean:.3f} | {cu.cv:.2f} | {d.cap['au']:.3f} | "
-                f"{au.mean:.3f} | {d.decluster['au'].declustered_mean:.3f} | {au.cv:.2f} | "
+                f"| {name} | {d.n} | {d.n_holes} | {cu.mean:.3f} | "
+                f"{d.decluster['cu'].declustered_mean:.3f} | {cu.cv:.2f} | {au.mean:.3f} | "
+                f"{d.decluster['au'].declustered_mean:.3f} | {au.cv:.2f} | "
                 f"{d.decluster['cu'].cell_size_m:g} | {d.correlation:.2f} |"
             )
         lines += [
@@ -90,8 +177,7 @@ class FileEdaWriter:
             "size is the one with the minimum declustered mean (figure `declustering.png`).",
             "",
         ]
-        _w(self._dir / "eda_report.md", "\n".join(lines))
-        charts.plot_declustering(eda, self._dir / "declustering.png")
+        return "\n".join(lines)
 
 
 class FileValidationWriter:
@@ -130,9 +216,14 @@ class FileValidationWriter:
                 {
                     "domain": t.domain,
                     "element": t.element,
+                    "support": t.support,
                     "metrics": {k: asdict(m) for k, m in t.metrics.items()},
                 }
                 for t in v.truth
+            ],
+            "cross_validation": [
+                {"domain": c.domain, "element": c.element, "slope": c.slope, **asdict(c.metrics)}
+                for c in v.cross_validation
             ],
             "ok_beats_nn": v.ok_beats_nn,
             "truth_offset_max_m": v.truth_offset_max_m,
@@ -190,12 +281,13 @@ class FileValidationWriter:
         if v.truth:
             lines += [
                 "",
-                "## 2. Error against the true field at block centres (validation only)",
+                "## 2. Error against the true field at block support (validation only)",
                 "",
-                "The true grade is read at the block centroid (point support) from the generator's "
-                "grid (largest offset between block centre and truth cell centre: "
-                f"{v.truth_offset_max_m:.2f} m). Part of every RMSE is the change of support "
-                "(block average against point value) and is shared by all methods.",
+                "The generator's 10 m true grade is read for every estimated sub-block (largest "
+                "offset between sub-block centre and truth cell centre: "
+                f"{v.truth_offset_max_m:.2f} m) and averaged over the sub-blocks of each parent "
+                "cell and domain, the volume that inherits one estimate; each estimate is "
+                "compared with that average (like-for-like support, ADR-0009).",
                 "",
                 "| Domain | Element | n | OK RMSE | NN RMSE | IDW RMSE | OK bias | NN bias | IDW bias | OK r | OK < NN |",
                 "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|:--:|",
@@ -207,9 +299,39 @@ class FileValidationWriter:
                     f"{n.rmse:.4f} | {i.rmse:.4f} | {o.bias:+.4f} | {n.bias:+.4f} | {i.bias:+.4f} | "
                     f"{_f(o.correlation, 2)} | {'yes' if o.rmse < n.rmse else 'no'} |"
                 )
+        if v.cross_validation:
+            lines += [
+                "",
+                "## 3. Leave-one-hole-out cross-validation",
+                "",
+                "Each hole is removed in turn and its composites are re-estimated by ordinary "
+                "kriging (point support, same model and search) from the other holes of the "
+                "domain. Slope: regression of the composite grade on its estimate (1 = no "
+                "conditional bias).",
+                "",
+                "| Domain | Element | n | Mean error | RMSE | r | Slope |",
+                "|---|---|---:|---:|---:|---:|---:|",
+            ]
+            for c in v.cross_validation:
+                m = c.metrics
+                lines.append(
+                    f"| {c.domain} | {c.element.upper()} ({UNITS[c.element]}) | {m.n} | "
+                    f"{m.bias:+.4f} | {m.rmse:.4f} | {_f(m.correlation, 2)} | {_f(c.slope, 2)} |"
+                )
+        if est.plan is not None:
+            pl = est.plan
+            lines += [
+                "",
+                f"Estimation support: parent cells {'x'.join(f'{v:g}' for v in pl.parent_size)} m "
+                f"(discretisation {'x'.join(map(str, pl.discretisation))}, {pl.min_samples} to "
+                f"{pl.max_samples} composites, `kna_report.md`); sub-blocks inherit the estimate "
+                "of their parent cell and domain.",
+            ]
+        if est.boundary is not None:
+            lines += ["", f"Contact {est.boundary.kind} boundary: {est.boundary.reason}."]
         lines += [
             "",
-            "## 3. Search and kriging parameters",
+            "## 4. Search and kriging parameters",
             "",
             "| Domain | Element | Search radii major / semi-major / vertical (m) | Negative estimates set to 0 |",
             "|---|---|---|---:|",
@@ -219,7 +341,14 @@ class FileValidationWriter:
                 f"| {dom} | {element.upper()} | {s.radii[0]:.0f} / {s.radii[1]:.0f} / {s.radii[2]:.0f} "
                 f"(N{s.azimuth_deg % 360:.0f}) | {est.n_negative.get((dom, element), 0)} |"
             )
-        lines += ["", "## 4. Figures", ""]
+        lines += [
+            "",
+            "## 5. Figures",
+            "",
+            "Swath plots show informed blocks only (Inferred or better), the nearest-neighbour "
+            "(polygonal, declustered) reference and the composite counts per slice as bars.",
+            "",
+        ]
         for dom in ("all", *[d.lower() for d in MAIN_DOMAINS]):
             for e in ELEMENTS:
                 if any(k[0].lower() == dom and k[1] == e for k in v.swaths):
@@ -295,6 +424,18 @@ class FileResourceWriter:
                 strict=True,
             ):
                 w.writerow([f"{c:.2f}", f"{t:.0f}", _f(float(cu), 4), _f(float(au), 4)])
+        with (self._dir / "resource_statement.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, lineterminator="\n")
+            w.writerow(
+                ["met_domain", "class", "tonnes", "cu_pct", "au_gpt", "cueq_pct", "nsr_usd_t",
+                 "cu_kt", "au_koz"]
+            )  # fmt: skip
+            for st in resource.statement:
+                w.writerow(
+                    [st.met_domain, st.resource_class, f"{st.tonnes:.0f}", _f(st.cu_pct, 4),
+                     _f(st.au_gpt, 4), _f(st.cueq_pct, 4), _f(st.nsr_usd_t, 2),
+                     f"{st.cu_kt:.3f}", f"{st.au_koz:.3f}"]
+                )  # fmt: skip
         charts.plot_grade_tonnage(resource, self._dir / "grade_tonnage_curve.png")
         ofr_note = self._ofr_chart(resource)
         _w(self._dir / "resource_report.md", self._markdown(resource, ofr_note))
@@ -331,7 +472,11 @@ class FileResourceWriter:
             "",
             f"> {DISCLAIMER}",
             "",
-            "## 1. Headline (Indicated + Inferred, all domains)",
+            *self._statement_section(res),
+            "## 2. Unconstrained sensitivity by Cu cut-off (Indicated + Inferred, all domains)",
+            "",
+            "Every classified block, without the pit shell or the NSR cut-off: a sensitivity, not "
+            "the statement.",
             "",
             "| Cu cut-off (%) | Tonnes (Mt) | Cu (%) | Au (g/t) | CuEq (%) | Contained Cu (kt) | Contained Au (koz) |",
             "|---:|---:|---:|---:|---:|---:|---:|",
@@ -358,7 +503,7 @@ class FileResourceWriter:
             "two decimals (`resource_table.csv` keeps the unrounded values). The precision of the "
             "inputs does not support more.",
             "",
-            "## 2. By domain, class and Cu cut-off",
+            "### By domain, class and Cu cut-off (unconstrained)",
             "",
             "| Domain | Class | Cu cut-off (%) | Tonnes (Mt) | Cu (%) | Au (g/t) | CuEq (%) | Cu (kt) | Au (koz) |",
             "|---|---|---:|---:|---:|---:|---:|---:|---:|",
@@ -372,8 +517,12 @@ class FileResourceWriter:
             "",
             "## 3. Method and assumptions",
             "",
-            "- Grades: local ordinary kriging of Cu (%) and Au (g/t) from 4 m capped composites, per "
-            "estimation domain with hard boundaries; the barren dyke is waste and is not estimated.",
+            "- Grades: local ordinary kriging of Cu (%) and Au (g/t) from 4 m composites (top-cut "
+            "where the log-probability plot shows an outlier population), per estimation domain, "
+            "once per parent cell (size from the kriging neighbourhood analysis, `kna_report.md`); "
+            "sub-blocks inherit the parent estimate of their domain, so the volume at contacts is "
+            "resolved at sub-block size. The POR / HALO boundary is hard or soft as the contact "
+            "analysis decides (`contact_report.md`); the barren dyke is waste and is not estimated.",
             f"- Tonnage: block volume x in-situ density: leached cap {p.density.weathered['LCH']}, oxide "
             f"{p.density.weathered['OXD']}, supergene {p.density.weathered['SUP']} t/m3; hypogene by "
             f"lithology: andesite {p.density.hypogene['AND']}, volcaniclastics {p.density.hypogene['VCL']}, "
@@ -383,15 +532,18 @@ class FileResourceWriter:
             f"sample of each of its three nearest holes) and the Cu slope of regression is at least "
             f"{rules.indicated_min_slope:g}; **Inferred** if at least {rules.inferred_min_holes} holes lie "
             f"within {rules.inferred_max_distance_m:g} m; otherwise unclassified and not reported. "
-            "**Measured** is not assigned: the drilling (about 90 m pads) does not support it.",
+            "**Measured** is not assigned: the drilling (about 90 m pads) does not support it. The "
+            "classes are then smoothed by a majority filter over three parent cells per bench, so "
+            "they form contiguous volumes instead of isolated blocks.",
             f"- CuEq % = Cu % + Au g/t x (Au price per g x Au recovery) / (Cu price per % x Cu recovery) "
             f"with Cu US${p.prices.cu_usd_per_t:,.0f}/t, Au US${p.prices.au_usd_per_oz:,.0f}/oz, recoveries "
             f"{p.prices.cu_recovery:.0%} (Cu) and {p.prices.au_recovery:.0%} (Au). Assumed round numbers, "
             "not market quotes.",
             "- Contained Au in koz uses 31.1035 g/oz.",
-            "- Reasonable prospects for eventual economic extraction (RPEEE): the illustrative "
-            "resource is **not** constrained by a pit shell or any other RPEEE test. Pit "
-            "optimisation is deferred (TD-001).",
+            "- RPEEE: the statement in section 1 is the classified material inside an illustrative "
+            "ultimate pit shell (maximum-value closure, ADR-0010) above the marginal NSR cut-off. "
+            "The shell is a test of reasonable prospects, not a mine plan: no schedule, no "
+            "discounting, no dilution or mining recovery.",
             "",
             "## 4. Classification and waste",
             "",
@@ -419,8 +571,55 @@ class FileResourceWriter:
         return "\n".join(lines)
 
     @staticmethod
+    def _statement_section(res: ResourceResult) -> list[str]:
+        econ = res.params.pit
+        lines = ["## 1. Statement: inside the illustrative pit shell, above the NSR cut-off", ""]
+        if res.pit is None or not res.statement:
+            return [*lines, "No pit shell was computed (no solver wired).", ""]
+        pit = res.pit
+        lines += [
+            "| Metallurgical domain | Class | Tonnes (Mt) | Cu (%) | Au (g/t) | CuEq (%) | NSR (US$/t) | Cu (kt) | Au (koz) |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for r in res.statement:
+            lines.append(
+                f"| {r.met_domain} | {r.resource_class} | {_sig(r.tonnes / 1e6, 2)} | "
+                f"{_f(r.cu_pct, 2)} | {_f(r.au_gpt, 2)} | {_f(r.cueq_pct, 2)} | "
+                f"{_sig(r.nsr_usd_t, 2)} | {_sig(r.cu_kt, 2)} | {_sig(r.au_koz, 2)} |"
+            )
+        rec = "; ".join(
+            f"{name} Cu {r.cu:.0%}, Au {r.au:.0%}" for name, r in econ.recoveries.items()
+        )
+        lines += [
+            "",
+            "Rounded to two significant figures (tonnes, NSR, metal) and two decimals (grades): "
+            "the precision of an illustrative estimate on synthetic data supports no more. "
+            "Unrounded values: `resource_statement.csv`.",
+            "",
+            f"Pit shell: {_sig(pit.total_tonnes / 1e6, 2)} Mt in-ground inside the shell, of which "
+            f"{_sig(pit.ore_tonnes / 1e6, 2)} Mt is reported (strip ratio "
+            f"{_sig(pit.strip_ratio, 2)}); {pit.n_cells} cells of "
+            f"{'x'.join(f'{v:g}' for v in pit.cell_size_m)} m; undiscounted value "
+            f"US${_sig(pit.value_usd / 1e6, 2)} M (illustrative).",
+            "",
+            "**Illustrative economics (assumed round numbers, not a study):** "
+            f"Cu US${econ.cu_usd_per_t:,.0f}/t, Au US${econ.au_usd_per_oz:,.0f}/oz, payable "
+            f"{econ.payable:.0%} after treatment, refining and freight; mining "
+            f"US${econ.mining_usd_per_t:g}/t, processing US${econ.processing_usd_per_t:g}/t, "
+            f"G&A US${econ.ga_usd_per_t:g}/t; overall slope {econ.slope_deg:g} degrees. "
+            f"Flotation recoveries by metallurgical domain: {rec}. NSR cut-off "
+            f"US${econ.cutoff_nsr:g}/t (processing + G&A). Oxide and leached material get no "
+            "flotation recovery, so they carry no NSR and are not reported (a heap-leach route "
+            "would need its own test work); supergene is reported separately from hypogene. "
+            "Unclassified material is treated as waste by the shell.",
+            "",
+        ]
+        return lines
+
+    @staticmethod
     def _quality_section(v: dict[str, object]) -> list[str]:
         lines = ["## 5. Estimate quality (validation against the true synthetic field)", ""]
+        lines += ["Errors at block support (parent cells), `validation_report.md`.", ""]
         truth = [t for t in v["truth"] if t["domain"] == "ALL"]  # type: ignore[attr-defined,union-attr]
         if truth:
             lines += [

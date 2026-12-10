@@ -190,3 +190,93 @@ def grade_tonnage_curve(
         cu_out.append(np.average(cu[sel], weights=t) if t.sum() > 0 else np.nan)
         au_out.append(np.average(au[sel], weights=t) if t.sum() > 0 else np.nan)
     return np.array(t_out), np.array(cu_out), np.array(au_out)
+
+
+def smooth_classes(codes: Array, radius: int, passes: int = 1) -> Array:
+    """Majority filter of class codes, bench by bench, over a ``2 radius + 1`` square window.
+
+    ``codes`` is ``(nz, ny, nx)`` with ``nan`` for blocks that are not estimated; they keep
+    ``nan`` and do not vote. A block takes the most frequent class of its window; a tie keeps
+    its own class. This removes isolated blocks of another class (the "spotted dog" pattern)
+    so the classes form contiguous volumes.
+    """
+    out = np.array(codes, dtype=float, copy=True)
+    if radius < 1:
+        return out
+    estimated = np.isfinite(out)
+    classes = np.unique(out[estimated])
+    for _ in range(max(passes, 0)):
+        counts = np.stack([_window_sum((out == c).astype(float), radius) for c in classes])
+        own = np.zeros(out.shape)
+        for i, c in enumerate(classes):
+            own = np.where(out == c, counts[i], own)
+        best = counts.max(axis=0)
+        winner = classes[np.argmax(counts, axis=0)]
+        change = estimated & (best > own)
+        out = np.where(change, winner, out)
+    return out
+
+
+def _window_sum(a: Array, r: int) -> Array:
+    """Sum over a ``(2r+1)^2`` square window in the last two axes (zero padding)."""
+    padded = np.pad(a, ((0, 0), (r + 1, r), (r + 1, r)))
+    c = padded.cumsum(axis=1).cumsum(axis=2)
+    k = 2 * r + 1
+    return c[:, k:, k:] - c[:, :-k, k:] - c[:, k:, :-k] + c[:, :-k, :-k]
+
+
+@dataclass(frozen=True)
+class StatementRow:
+    """One line of the RPEEE statement: a metallurgical domain and class above the NSR cut-off."""
+
+    met_domain: str
+    resource_class: str
+    tonnes: float
+    cu_pct: float
+    au_gpt: float
+    cueq_pct: float
+    nsr_usd_t: float
+    cu_kt: float
+    au_koz: float
+
+
+def statement_rows(
+    tonnes: Array,
+    cu: Array,
+    au: Array,
+    nsr: Array,
+    cueq: Array,
+    met_domain: NDArray[np.str_],
+    resource_class: NDArray[np.str_],
+) -> list[StatementRow]:
+    """Rows per metallurgical domain and class, a ``Total`` per domain and an ``All`` total.
+
+    The caller passes only the blocks that are reported (inside the shell, classified, above
+    the cut-off).
+    """
+    rows: list[StatementRow] = []
+    classes = [c for c in ("Measured", "Indicated", "Inferred") if (resource_class == c).any()]
+    for met in [*sorted({str(m) for m in met_domain}), "All"]:
+        in_met = np.ones(len(tonnes), bool) if met == "All" else met_domain == met
+        for cls in [*classes, "Total"]:
+            sel = in_met & (np.ones(len(tonnes), bool) if cls == "Total" else resource_class == cls)
+            t = tonnes[sel]
+            total = float(t.sum())
+            if total <= 0:
+                continue
+            cu_m = float(np.average(cu[sel], weights=t))
+            au_m = float(np.average(au[sel], weights=t))
+            rows.append(
+                StatementRow(
+                    met,
+                    cls,
+                    total,
+                    cu_m,
+                    au_m,
+                    float(np.average(cueq[sel], weights=t)),
+                    float(np.average(nsr[sel], weights=t)),
+                    total * cu_m / 100.0 / 1000.0,
+                    total * au_m * OZ_PER_GRAM / 1000.0,
+                )
+            )
+    return rows

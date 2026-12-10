@@ -17,6 +17,8 @@ DEFAULT_CONFIG = Path("configs/default.yaml")
 #: Figures copied to ``docs/figures`` (``est_`` prefix): after ``estimate``, then after ``report``.
 CURATED_ESTIMATE = (
     "variograms/variogram_POR_HYP_cu.png",
+    "kna.png",
+    "contact_profile.png",
     "swaths/swath_all_cu.png",
     "visual_check_section.png",
     "truth_scatter.png",
@@ -55,9 +57,21 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
             f"  variogram {domain} {element}: nugget {m.nugget:.4g}, sill {m.total_sill:.4g}, "
             f"ranges {r[0]:.0f}/{r[1]:.0f}/{r[2]:.0f} m{tag}"
         )
+    contacts = ec.build_contact_analysis(s).execute(eda)
+    if contacts is not None:
+        c = contacts.choice
+        typer.echo(f"  contact {' / '.join(contacts.params.pair)}: {c.kind} boundary ({c.reason})")
     store = ec.build_grade_store(s)
     blocks = store.load()
-    outcome = ec.build_estimator(s).execute(blocks, eda, fits)
+    kna = ec.build_neighbourhood_analysis(s)
+    plan = kna.execute(blocks, eda, fits).plan if kna is not None else None
+    if plan is not None:
+        typer.echo(
+            f"  neighbourhood: parent {'x'.join(f'{v:g}' for v in plan.parent_size)} m, "
+            f"discretisation {'x'.join(map(str, plan.discretisation))}, "
+            f"{plan.min_samples}-{plan.max_samples} composites"
+        )
+    outcome = ec.build_estimator(s).execute(blocks, eda, fits, plan, contacts)
     est = outcome.result
     typer.echo(
         f"  kriged {int(est.estimated('cu').sum())} blocks ({time.perf_counter() - started:.0f} s)"
@@ -79,7 +93,14 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
                 f"{t.metrics['nn'].rmse:.4f}, IDW {t.metrics['idw'].rmse:.4f}; bias OK "
                 f"{t.metrics['ok'].bias:+.4f}, NN {t.metrics['nn'].bias:+.4f}"
             )
-    store.save(outcome.blocks)
+    d = blocks.definition
+    notes: dict[str, object] = {"sub_block_size_m": [d.dx, d.dy, d.dz]}
+    if plan is not None:
+        notes["parent_block_size_m"] = list(plan.parent_size)
+        notes["estimation_support"] = (
+            "grades estimated per parent cell and domain at parent support; sub-blocks inherit"
+        )
+    store.save(outcome.blocks, notes)
     _curate(s, CURATED_ESTIMATE)
     typer.echo(f"estimate: done in {time.perf_counter() - started:.0f} s -> {ec.estimation_dir(s)}")
     if validation.truth and not all(validation.ok_beats_nn.values()):
