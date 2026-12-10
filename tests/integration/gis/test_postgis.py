@@ -123,7 +123,8 @@ def test_new_constraints_reject_bad_rows(postgis_loaded: PostgisLoader) -> None:
         pytest.raises(IntegrityError, match="ex_density_no_overlap"),
         postgis_loaded.engine.begin() as con,
     ):
-        con.execute(insert, {"h": hole, "f": float(lo), "t": float(hi), "m": "ARCH"})
+        # a different start than the primary key row, so the exclusion constraint is the one that fires
+        con.execute(insert, {"h": hole, "f": float(lo) + 0.01, "t": float(hi) + 0.5, "m": "ARCH"})
     with pytest.raises(IntegrityError, match="method"), postgis_loaded.engine.begin() as con:
         con.execute(insert, {"h": hole, "f": 900.0, "t": 900.5, "m": "GUESS"})
     bad_flag = text(
