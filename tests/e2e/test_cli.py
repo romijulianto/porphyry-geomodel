@@ -59,6 +59,18 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     from porphyry_geomodel.infrastructure.postgis_layers import LOAD_ORDER, SKIPPED_LAYERS
 
     assert "geol_stock_tin_pl3d" in layers
+    # spec 004: the TIN that composites_near_stock measures against is the stock contact of the
+    # geological model this run built, with a fault interpreted from the data (AC73), not a plane
+    # or a dome taken from the generator
+    import numpy as np
+
+    model_dir = tmp_path / "outputs" / "model"
+    fault = json.loads((model_dir / "model_validation.json").read_text("utf-8"))["fault"]
+    assert fault["method"] == "derived"
+    with np.load(model_dir / "surfaces" / "stock_contact.npz") as z:
+        n_faces = len(z["faces"])
+    tin = pyogrio.read_dataframe(gpkg, layer="geol_stock_tin_pl3d")
+    assert 0.9 * n_faces <= len(tin) <= n_faces  # degenerate triangles only are dropped
     assert {"dh_crm_tbl", "dh_qc_tbl", "dh_query_tbl", "dh_extract_tbl"} <= layers
     assert layers - {"meta_layer"} <= set(LOAD_ORDER) | set(SKIPPED_LAYERS), sorted(
         layers - set(LOAD_ORDER) - set(SKIPPED_LAYERS)
