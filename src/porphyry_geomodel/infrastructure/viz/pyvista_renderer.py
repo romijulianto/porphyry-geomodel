@@ -107,7 +107,7 @@ class PyVistaRenderer:
             annotations=dict(enumerate(labels)),
             nan_color="lightgrey",
             scalar_bar_args={
-                "title": "Cu (%)",
+                "title": " ",
                 "n_labels": 0,
                 "color": "black",
                 "vertical": True,
@@ -116,6 +116,10 @@ class PyVistaRenderer:
                 "height": 0.5,
                 "width": 0.06,
             },
+        )
+        width, height = plotter.window_size
+        plotter.add_text(
+            "Cu (%)", position=(int(0.885 * width), int(0.80 * height)), font_size=12, color="black"
         )
 
     # -- figures -------------------------------------------------------------------------

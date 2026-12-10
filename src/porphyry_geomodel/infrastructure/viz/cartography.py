@@ -97,7 +97,7 @@ def annotate_3d(
     bar.lines = np.array([2, 0, 1, 2, 2, 3, 2, 4, 5])
     plotter.add_mesh(bar, color="black", line_width=7, name="scale_bar", lighting=False)
     plotter.add_point_labels(
-        np.array([(pa + pb) / 2 + np.array([0.0, 0.0, 3.0 * tick])]),
+        np.array([(pa + pb) / 2 + np.array([0.0, out_y * 0.05 * dy, -4.0 * tick])]),
         [f"{length:g} m (along X)"],
         font_size=15,
         text_color="black",
@@ -108,11 +108,11 @@ def annotate_3d(
     )
     # north arrow: mine-grid +Y, beside the near x edge
     arrow_len = 0.25 * dy
-    start = np.array([near_x + out_x * 0.12 * dx, y0, z0])
+    start = np.array([near_x + out_x * 0.12 * dx, y0, z0 - 0.04 * (z1 - z0)])
     arrow = pv.Arrow(start=start, direction=(0.0, 1.0, 0.0), scale=arrow_len)
     plotter.add_mesh(arrow, color="black", name="north_arrow", lighting=False)
     plotter.add_point_labels(
-        np.array([start + np.array([0.0, arrow_len * 1.35, 0.0])]),
+        np.array([start + np.array([0.0, arrow_len * 1.12, 0.0])]),
         ["N (mine grid)"],
         font_size=15,
         text_color="black",
