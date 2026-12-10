@@ -58,17 +58,24 @@ def qgis_hectares(csv_path: Path) -> dict[str, float]:
         return {r["code"]: float(r["overlap_ha"]) for r in csv.DictReader(fh)}
 
 
-def pipeline_hectares(gpkg: Path) -> dict[tuple[str, str], float]:
-    """``{(category, class_code): hectares}`` from ``permit_overlap_tbl``."""
+def pipeline_hectares(gpkg: Path) -> dict[tuple[str, str], tuple[str, float]]:
+    """``{(category, class_code): (status, hectares)}`` from ``permit_overlap_tbl``.
+
+    The status is the pipeline's permit rule for the class (for example ``OPEN_PIT_PROHIBITED``
+    for protection forest); the Processing model measures area only, so it is shown, not compared.
+    """
     with sqlite3.connect(gpkg) as db:
-        rows = db.execute("select category, class_code, overlap_ha from permit_overlap_tbl")
-        return {(c, k): float(h) for c, k, h in rows}
+        rows = db.execute("select category, class_code, status, overlap_ha from permit_overlap_tbl")
+        return {(c, k): (s or "", float(h)) for c, k, s, h in rows}
 
 
-def compare(gpkg: Path, qgis: Path) -> tuple[list[tuple[str, str, float, float]], list[str]]:
-    """Rows ``(category, code, pipeline_ha, qgis_ha)`` and the classes without a counterpart."""
+Row = tuple[str, str, str, float, float]
+
+
+def compare(gpkg: Path, qgis: Path) -> tuple[list[Row], list[str]]:
+    """Rows ``(category, code, status, pipeline_ha, qgis_ha)`` and the unmatched classes."""
     pipe = pipeline_hectares(gpkg)
-    rows: list[tuple[str, str, float, float]] = []
+    rows: list[Row] = []
     seen: set[tuple[str, str]] = set()
     with tempfile.TemporaryDirectory() as tmp:
         for layer, category in OVERLAYS.items():
@@ -76,15 +83,16 @@ def compare(gpkg: Path, qgis: Path) -> tuple[list[tuple[str, str, float, float]]
             run_model(qgis, gpkg, layer, out)
             for code, ha in sorted(qgis_hectares(out).items()):
                 key = (category, code)
-                rows.append((category, code, pipe.get(key, float("nan")), ha))
+                status, pipe_ha = pipe.get(key, ("", float("nan")))
+                rows.append((category, code, status, pipe_ha, ha))
                 seen.add(key)
     missing = [f"{c}/{k}" for (c, k) in sorted(pipe) if (c, k) not in seen]
     return rows, missing
 
 
-def report(gpkg: Path, rows: list[tuple[str, str, float, float]], missing: list[str]) -> str:
+def report(gpkg: Path, rows: list[Row], missing: list[str]) -> str:
     """Markdown comparison."""
-    worst = max(abs(p - q) for _, _, p, q in rows)
+    worst = max(abs(p - q) for _, _, _, p, q in rows)
     lines = [
         "# QGIS Processing model against the pipeline: permit overlap in hectares",
         "",
@@ -93,10 +101,12 @@ def report(gpkg: Path, rows: list[tuple[str, str, float, float]], missing: list[
         f"on `{gpkg.relative_to(ROOT).as_posix() if gpkg.is_relative_to(ROOT) else gpkg}` "
         f"on {date.today().isoformat()}. Synthetic data.",
         "",
-        "| category | class | pipeline (ha) | QGIS (ha) | difference (ha) |",
-        "|---|---|---|---|---|",
+        "| category | class | status | pipeline (ha) | QGIS (ha) | difference (ha) |",
+        "|---|---|---|---|---|---|",
     ]
-    lines += [f"| {c} | {k} | {p:.3f} | {q:.3f} | {q - p:+.4f} |" for c, k, p, q in rows]
+    lines += [
+        f"| {c} | {k} | {s or '-'} | {p:.3f} | {q:.3f} | {q - p:+.4f} |" for c, k, s, p, q in rows
+    ]
     lines += [
         "",
         f"Largest absolute difference: **{worst:.4f} ha** "
@@ -122,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     text = report(gpkg, rows, missing)
     args.out.write_text(text, encoding="utf-8", newline="\n")
     print(text)
-    return 0 if max(abs(p - q) for _, _, p, q in rows) <= TOLERANCE_HA else 1
+    return 0 if max(abs(p - q) for _, _, _, p, q in rows) <= TOLERANCE_HA else 1
 
 
 if __name__ == "__main__":

@@ -168,3 +168,13 @@ def test_the_protection_forest_class_says_open_pit_mining_is_prohibited(
     labels = {c.get("value"): c.get("label", "") for c in forest.iter("category")}
     assert "open-pit mining prohibited" in labels["HL"]
     assert "no mining" not in " ".join(labels.values())
+
+
+def test_the_overlap_comparison_is_within_tolerance_and_names_the_forest_rule() -> None:
+    """AC78 with AC68: the committed comparison carries the pipeline's permit status per class."""
+    text = (QGIS_DIR / "overlap_comparison.md").read_text(encoding="utf-8")
+    assert "| category | class | status | pipeline (ha) | QGIS (ha) | difference (ha) |" in text
+    hl = next(line for line in text.splitlines() if line.startswith("| forest_area | HL |"))
+    assert "| OPEN_PIT_PROHIBITED |" in hl
+    assert "NOT_PERMITTED" not in text
+    assert "(within the 0.01 ha tolerance)" in text
