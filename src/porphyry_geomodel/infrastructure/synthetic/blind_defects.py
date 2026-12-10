@@ -353,7 +353,7 @@ CATALOGUE: tuple[BlindSpec, ...] = (
     ),
     BlindSpec(
         "collar_elevation_feet",
-        "collar RL entered in feet",
+        "collar height entered in feet (the ellipsoidal height of a delivered fix)",
         "hole",
         _collar_elevation_feet,
         "collar_elevation_outlier",
@@ -361,7 +361,7 @@ CATALOGUE: tuple[BlindSpec, ...] = (
     ),
     BlindSpec(
         "collar_xy_swapped",
-        "collar easting and northing exchanged",
+        "collar easting and northing exchanged (the SRGI2013 fix of a delivered collar)",
         "hole",
         _collar_xy_swapped,
         None,

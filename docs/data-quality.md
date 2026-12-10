@@ -38,22 +38,28 @@ kinds nobody wrote a rule for?
 
 **Method.**
 
-1. `infrastructure/synthetic/blind_defects.py` has its own catalogue of 22 defect types, seeded
+1. `infrastructure/synthetic/blind_defects.py` has its own catalogue of 23 defect types, seeded
    separately (`validation.blind.seed`, default 4410271; it shares nothing with `synth.seed` or
-   with `defects.py`). It starts from the clean dataset, never from the original defective one.
+   with `defects.py`). It starts from the clean dataset, never from the original defective one,
+   in the schema the surveyors deliver (spec 004, AC64 and AC65): the collar defects change the
+   SRGI2013 fix and the ellipsoidal height, the survey defects change the reading in its own north
+   reference, and the validator sees them after the conversion to the mine grid on load.
 2. Each defect goes to its own hole, or to its own batch for a laboratory-level change, so that an
    issue can be attributed to one defect. The injector records what it did (type, table, hole,
    keys); that record is the answer key.
-3. 4 defects of each hole-level type and 3 of each batch-level type are injected: 83 in all.
+3. 4 defects of each hole-level type and 3 of each batch-level type are injected: 87 in all.
 4. The validator runs on the result (`pgm blind`). An injected defect is **detected** when at least
    one issue falls on its hole (or its keys). An issue on no injected defect is a **false
    positive**. The same validator is also run on the clean data before injection: **baseline 0 issues**.
 5. The set is written to `data/blind/` (git-ignored); `outputs/blind/` holds the recall table,
    `blind_recall.json` and the issue list. The rules were not changed after the run.
 
-Of the 22 types, 6 are variants of the original ones (a swapped from/to, a duplicated assay row,
-a collar elevation in feet, a negative grade, a station beyond the hole, a whitespace in the hole
-id), 9 are new types for which a rule exists, and 7 are types for which no rule exists.
+Of the 23 types, 6 are variants of the original ones (a swapped from/to, a duplicated assay row,
+a collar height in feet, a negative grade, a station beyond the hole, a whitespace in the hole
+id), 9 are new types for which a rule exists, and 8 are types for which no rule was written. One
+of those 8 came with the delivered schema at integration (ADR-0026): `height_without_geoid`, an
+orthometric height delivered in the ellipsoidal-height column, the usual GNSS height mistake; it
+lowers the collar by the geoid undulation (about 48 m at the site).
 
 **Result** (default seed, default configuration; `pgm blind`):
 
@@ -66,6 +72,7 @@ id), 9 are new types for which a rule exists, and 7 are types for which no rule 
 | survey_beyond_hole | 4 | 4 | 100 % | `survey_beyond_depth` |
 | hole_id_whitespace | 4 | 4 | 100 % | `orphan_record`, `interval_gap` |
 | collar_xy_swapped | 4 | 4 | 100 % | `collar_outside_permit`, `collar_elevation_outlier` |
+| height_without_geoid (no rule written for it) | 4 | 4 | 100 % | `collar_elevation_outlier` |
 | dip_sign_flip | 4 | 4 | 100 % | `dip_outside_envelope`, `dogleg_severity` |
 | azimuth_reversed | 4 | 4 | 100 % | `azimuth_jump`, `dogleg_severity` |
 | density_decimal_slip | 4 | 4 | 100 % | `density_out_of_bounds` |
@@ -81,16 +88,20 @@ id), 9 are new types for which a rule exists, and 7 are types for which no rule 
 | **status_value_conflict** (NS with values) | 4 | **0** | **0 %** | no rule |
 | **batch_lab_method_changed** | 3 | **0** | **0 %** | no rule |
 | **duplicate_certificate_no** | 3 | **0** | **0 %** | no rule |
-| **all** | **83** | **57** | **69 %** | |
+| **all** | **87** | **61** | **70 %** | |
 
-Issues raised: 322; **false positives: 0**; baseline on the clean data: 0. A second seed (91) gives
-the same split: 57 of 83, 0 false positives (362 issues).
+Issues raised: 328; **false positives: 0**; baseline on the clean data: 0, although the clean data
+now hold 47 magnetite-disturbed magnetic stations (their azimuths stay inside the jump and dogleg
+limits once converted to the mine grid). A second seed (91) gives the same split: 61 of 87, 0
+false positives (367 issues). Measured on the merged phase-3 data (2026-12-11); WS-D measured
+57 of 83 on the earlier schema, without the new type.
 
 **How to read this.**
 
-- The overall 69 % is not a general recall of the validator. It is the share of this catalogue that
-  has a rule. The 15 types with a rule are found every time (57 of 57) and the 7 types without one
-  are never found (0 of 26). The first number says the rules work; it does not say they generalise.
+- The overall 70 % is not a general recall of the validator. It is the share of this catalogue that
+  a rule reaches. The 15 types with a rule are found every time (57 of 57); of the 8 types without
+  one, the height mistake is found by the collar-elevation rule (4 of 4) because a 48 m drop is far
+  outside its 10 m limit, and the other 7 are never found (0 of 26). The first number says the rules work; it does not say they generalise.
   The second says where the coverage ends. The injector and the rules have one author, so the set
   is blind only to the extent that types were added for which no rule existed.
 - Two of the misses (`lith_code_typo`, `hole_type_typo`) are caught elsewhere: `pgm standards check`
