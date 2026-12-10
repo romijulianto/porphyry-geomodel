@@ -60,7 +60,10 @@ def plot_declustering(eda: EdaResult, path: Path) -> None:
 def plot_swaths(
     profiles: dict[str, SwathProfile], title: str, element: str, path: Path, min_count: int = 5
 ) -> None:
-    """Swath plots (mean per slice) along X, Y and Z for ok / nn / composites / truth."""
+    """Swath plots (mean per slice) along X, Y and Z for ok / nn / composites / truth.
+
+    Grey bars: composites per slice (bars scaled to a quarter of the panel height).
+    """
     style = {
         "ok": ("OK blocks", BLUE, "-"),
         "nn": ("NN blocks", ORANGE, "-"),
@@ -75,11 +78,20 @@ def plot_swaths(
                 continue
             y = np.where(prof.counts[key] >= min_count, prof.means[key], np.nan)
             ax.plot(prof.centres, y, color=color, ls=ls, lw=1.6, label=label)
+        if "composites" in prof.counts:
+            bars = ax.twinx()
+            width = float(np.diff(prof.centres).min()) if len(prof.centres) > 1 else 1.0
+            bars.bar(prof.centres, prof.counts["composites"], width=0.8 * width, color=GREY,
+                     alpha=0.2, label="composites per slice")  # fmt: skip
+            bars.set_ylim(0, max(int(prof.counts["composites"].max()), 1) * 4)
+            bars.set_yticks([])
+            ax.set_zorder(bars.get_zorder() + 1)
+            ax.patch.set_visible(False)
         ax.set_xlabel({"x": "easting", "y": "northing", "z": "RL"}[axis] + " (m)")
         ax.grid(alpha=0.25)
     axes[0].set_ylabel(ELEMENT_LABEL[element])
     axes[0].legend(fontsize=7)
-    fig.suptitle(f"Swath plots: {title}", fontsize=10)
+    fig.suptitle(f"Swath plots (informed blocks): {title}", fontsize=10)
     _footer(fig)
     _save(fig, path)
 

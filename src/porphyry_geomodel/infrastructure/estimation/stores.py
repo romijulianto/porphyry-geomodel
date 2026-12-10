@@ -37,7 +37,7 @@ class FileGradeBlockStore:
             raise FileNotFoundError(f"{path} not found; run 'pgm blockmodel' first")
         return read_block_csv(path)
 
-    def save(self, model: BlockModel) -> None:
+    def save(self, model: BlockModel, notes: dict[str, object] | None = None) -> None:
         """Rewrite the CSV with the ``extra`` columns and extend the JSON metadata."""
         write_block_csv(model, self._dir / "block_model.csv")
         meta_path = self._dir / "block_model.json"
@@ -46,6 +46,7 @@ class FileGradeBlockStore:
         meta["columns"] = ",".join([base, *model.extra])
         meta["estimate_columns"] = ESTIMATE_COLUMNS
         meta["class_legend"] = CLASS_LEGEND
+        meta.update(notes or {})
         meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 

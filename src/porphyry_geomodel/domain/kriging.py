@@ -96,3 +96,38 @@ def krige_batch(
     slope[empty] = np.nan
     mu[empty] = np.nan
     return KrigingBatch(est, var, mu, slope, w)
+
+
+def kriging_efficiency(bvar: float, kvar: Array) -> Array:
+    """Kriging efficiency ``(BV - KV) / BV`` (Krige 1996): 1 is perfect, below 0 is poor."""
+    if bvar <= 0:
+        return np.full(np.shape(kvar), np.nan)
+    return (bvar - np.asarray(kvar, dtype=float)) / bvar
+
+
+def simple_kriging_mean_weight(
+    model: VariogramModel,
+    centroids: Array,
+    sample_xyz: Array,
+    valid: NDArray[np.bool_],
+    offsets: Array,
+) -> Array:
+    """Weight that simple kriging gives to the (known) mean: ``1 - sum of the SK weights``.
+
+    Near 0, the data dominate; near 1, the estimate falls back on the mean, a sign that the
+    neighbourhood or the block is too small for the data spacing (Rivoirard 1987).
+    """
+    k = valid.shape[1]
+    rel = sample_xyz - centroids[:, None, :]
+    pair = rel[:, :, None, :] - rel[:, None, :, :]
+    cmat = model.structural_covariance(pair)
+    diag = np.arange(k)
+    cmat[:, diag, diag] += model.nugget + 1e-10 * max(model.total_sill, 1e-12)
+    cvec = model.structural_covariance(rel[:, :, None, :] - offsets[None, None, :, :]).mean(axis=2)
+    vmask = valid.astype(np.float64)
+    a = cmat * (vmask[:, :, None] * vmask[:, None, :])
+    a[:, diag, diag] = np.where(valid, a[:, diag, diag], 1.0)
+    w = np.linalg.solve(a, (cvec * vmask)[..., None])[..., 0]
+    out = 1.0 - np.sum(w * vmask, axis=1)
+    out[~valid.any(axis=1)] = np.nan
+    return out

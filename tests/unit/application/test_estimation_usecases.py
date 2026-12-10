@@ -1,19 +1,28 @@
 """Estimation use cases wired to in-memory fakes."""
 
 from dataclasses import replace
+from typing import ClassVar
 
 import numpy as np
 import pytest
 
+from porphyry_geomodel.application.analyse_contacts import AnalyseContacts
 from porphyry_geomodel.application.analyse_domains import AnalyseDomains
+from porphyry_geomodel.application.analyse_neighbourhood import AnalyseNeighbourhood
 from porphyry_geomodel.application.estimate_grades import EstimateGrades
 from porphyry_geomodel.application.estimation_models import (
+    ContactParams,
+    ContactResult,
     DuplicatePairs,
     EdaParams,
     EdaResult,
     EstimationOutput,
     EstimationRequest,
     FittedVariogram,
+    KnaParams,
+    KnaResult,
+    NeighbourhoodMetrics,
+    NeighbourhoodPlan,
     ResourceParams,
     SearchRule,
     ValidationParams,
@@ -26,7 +35,10 @@ from porphyry_geomodel.application.validate_estimate import ValidateEstimate
 from porphyry_geomodel.domain.block_model import BlockModelDefinition
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.composite import Composite
+from porphyry_geomodel.domain.contact import BoundaryChoice
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
+from porphyry_geomodel.domain.parent_blocks import ParentGrid
+from porphyry_geomodel.domain.pit import PitEconomics
 from porphyry_geomodel.domain.top_cut import TopCutRules
 from porphyry_geomodel.domain.variography import Structure, VariogramModel
 
@@ -246,7 +258,7 @@ class MemoryStore:
     def load(self) -> BlockModel:
         return self.blocks
 
-    def save(self, model: BlockModel) -> None:
+    def save(self, model: BlockModel, notes: dict[str, object] | None = None) -> None:
         self.blocks = model
 
 
@@ -390,3 +402,204 @@ def test_fit_variograms_unfolds_thin_domains_reuses_the_cu_orientation_and_floor
     assert by_key[("POR_HYP", "au")].orientation == (120.0, 60.0, 30.0)
     assert por.orientation is None
     assert len(por.hole_index) == por.xyz.shape[0] == len(por.along_m)
+
+
+class FakeProbe:
+    """Metrics that depend on the candidate in a known way."""
+
+    KE: ClassVar[dict[float, float]] = {
+        10.0: 0.83,
+        20.0: 0.85,
+        30.0: 0.860,
+        40.0: 0.862,
+        50.0: 0.858,
+        60.0: 0.84,
+    }
+    SLOPE: ClassVar[dict[int, float]] = {8: 0.91, 12: 0.948, 16: 0.958, 24: 0.960, 32: 0.960}
+    COVER: ClassVar[dict[int, float]] = {2: 1.0, 4: 1.0, 6: 0.97, 8: 0.96, 10: 0.8}
+
+    def __init__(self) -> None:
+        self.requests: list[EstimationRequest] = []
+
+    def evaluate(self, request: EstimationRequest) -> NeighbourhoodMetrics:
+        self.requests.append(request)
+        n = len(request.centroids)
+        slope = np.full(n, self.SLOPE[request.search.max_samples])
+        slope[: round(n * (1 - self.COVER[request.search.min_samples]))] = np.nan
+        ke = np.full(n, self.KE[request.block_size[0]])
+        z = np.zeros(n)
+        return NeighbourhoodMetrics(slope, ke, z + 0.05, z - 0.01, np.full(n, 8, np.int64))
+
+
+def test_neighbourhood_analysis_chooses_parent_block_neighbourhood_and_discretisation() -> None:
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    fits = fitted(eda)
+    probe = FakeProbe()
+    written: list[KnaResult] = []
+
+    class Writer:
+        def write(self, result: KnaResult) -> None:
+            written.append(result)
+
+    params = KnaParams(
+        n_test=40, informed_m=30.0, parent_sizes=(*KnaParams().parent_sizes, (25.0, 25.0, 10.0))
+    )
+    result = AnalyseNeighbourhood(probe, SearchRule(), params, Writer()).execute(
+        small_blocks(), eda, fits
+    )
+    plan = result.plan
+    assert plan.parent_size == (30.0, 30.0, 10.0)  # within 0.005 of the best KE, and smaller
+    assert plan.max_samples == 16  # within 0.005 of the best slope with fewer samples
+    assert plan.min_samples == 8  # the largest that still estimates 95 % of the test blocks
+    finest = next(
+        r for r in result.rows if r.stage == "discretisation" and r.discretisation == (8, 8, 4)
+    )
+    chosen = next(r for r in result.rows if r.stage == "discretisation" and r.chosen)
+    assert chosen.discretisation == plan.discretisation
+    assert abs(chosen.block_variance_change) <= 0.01
+    assert np.isnan(finest.block_variance_change) or finest.block_variance_change == 0.0
+    assert any("25" in reason for reason in result.reasons)  # the non-multiple is skipped
+    assert {r.domain for r in probe.requests} == {"POR_HYP", "HALO_HYP"}
+    assert written == [result]
+
+
+def test_contact_analysis_profiles_the_grade_and_marks_the_shared_composites() -> None:
+    out = []
+    for h in range(4):
+        for i in range(30):  # POR above, HALO below, contact at 60 m: a smooth decrease
+            domain = "POR-HYP" if i < 15 else "VCL-HYP"
+            out.append(comp(f"H{h}", i, domain, 0.8 - 0.02 * i, 0.3, 10.0 * h))
+    eda = AnalyseDomains(
+        Loader(out), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    result = AnalyseContacts(ContactParams(bin_m=8.0, max_m=24.0)).execute(eda)
+    assert result is not None
+    assert result.choice.kind == "soft"
+    por = result.distance["POR_HYP"]
+    assert np.nanmax(por) < 0 < np.nanmin(result.distance["HALO_HYP"])
+    other, shared = result.shared("POR_HYP")  # type: ignore[misc]
+    assert other == "HALO_HYP"
+    assert shared.any()
+    assert not shared.all()
+    hard = AnalyseContacts(ContactParams(mode="hard")).execute(eda)
+    assert hard is not None
+    assert hard.shared("POR_HYP") is None
+
+
+def test_estimate_grades_on_parent_cells_with_inheritance_and_a_soft_boundary() -> None:
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    fits = fitted(eda)
+    blocks = small_blocks()
+    est = estimators()
+    plan = NeighbourhoodPlan((20.0, 20.0, 10.0), (3, 3, 1), 3, 12)
+    por_d = np.full(eda.samples["POR_HYP"].n, -50.0)
+    halo_d = np.full(eda.samples["HALO_HYP"].n, 200.0)
+    halo_d[:7] = 10.0  # seven HALO composites lie 10 m from the contact
+    contacts = ContactResult(
+        ContactParams(),
+        {},
+        BoundaryChoice("soft", 20.0, 0.0, -0.3, "test"),
+        {"POR_HYP": por_d, "HALO_HYP": halo_d},
+    )
+    out = EstimateGrades(est, SearchRule(), ResourceParams()).execute(
+        blocks, eda, fits, plan, contacts
+    )  # type: ignore[arg-type]
+    grid = ParentGrid.of_size(blocks.definition, plan.parent_size)
+    por = out.result.domain_index == ALL_DOMAINS.index("POR_HYP")
+    first = est["ok"].requests[0]
+    assert first.domain == "POR_HYP"
+    assert first.block_size == plan.parent_size
+    assert first.discretisation == plan.discretisation
+    assert (first.search.min_samples, first.search.max_samples) == (3, 12)
+    assert len(first.centroids) == len(np.unique(grid.parent_index()[por]))
+    assert len(first.sample_xyz) == 160 + 7  # its own composites and the shared HALO ones
+    # every POR sub-block of an estimated parent inherits the parent value
+    cu = out.result.estimates["ok"]["cu"]
+    assert np.nanmax(cu[por]) == pytest.approx(0.45)
+    assert out.result.plan == plan
+
+
+class GradientTruth:
+    """True Cu rises 0.01 % per metre east; Au is flat."""
+
+    def at(self, xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
+        return 0.4 + 0.01 * xyz[:, 0], np.full(len(xyz), 0.3), 0.0
+
+
+def test_validation_at_parent_support_informed_swaths_and_leave_one_hole_out() -> None:
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    plan = NeighbourhoodPlan((20.0, 20.0, 10.0), (2, 2, 1), 1, 12)
+    blocks = small_blocks()
+    out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
+        blocks, eda, fitted(eda), plan
+    )  # type: ignore[arg-type]
+    loho = FakeEstimator("ok", 0.5)
+    v = ValidateEstimate(GradientTruth(), ValidationParams(swath_width_m=20.0), None, loho).execute(
+        out.blocks, eda, out.result
+    )
+    # truth averaged over the sub-blocks of each parent cell and domain, then compared
+    grid = ParentGrid.of_size(blocks.definition, plan.parent_size)
+    est = out.result
+    sel = est.estimated("cu") & (est.domain_index == ALL_DOMAINS.index("POR_HYP"))
+    keys = grid.parent_index()[sel]
+    x = blocks.definition.centroids()[sel, 0]
+    truth = np.array([np.mean(0.4 + 0.01 * x[keys == k]) for k in np.unique(keys)])
+    por = next(t for t in v.truth if t.domain == "POR_HYP" and t.element == "cu")
+    assert por.support == "parent"
+    assert por.metrics["ok"].n == len(truth)
+    assert por.metrics["ok"].rmse == pytest.approx(float(np.sqrt(np.mean((0.45 - truth) ** 2))))
+    # swaths count informed blocks only and keep the composite counts for the bars
+    swath = v.swaths[("ALL", "cu", "x")]
+    informed = est.estimated("cu") & (est.class_code >= 1)
+    assert swath.counts["ok"].sum() == int(informed.sum())
+    assert swath.counts["composites"].sum() > 0
+    # leave-one-hole-out: each hole re-estimated from the others at point support
+    requests = [r for r in loho.requests if r.domain == "POR_HYP" and r.element == "cu"]
+    assert len(requests) == 4
+    assert all(len(r.sample_xyz) == 120 and len(r.centroids) == 40 for r in requests)
+    assert all(r.discretisation == (1, 1, 1) for r in requests)
+    cv = next(c for c in v.cross_validation if c.domain == "POR_HYP" and c.element == "cu")
+    assert cv.metrics.n > 0
+    # the fake returns 0.5 below 80 m elevation, where the POR composites average 0.62 % Cu
+    assert cv.metrics.bias == pytest.approx(0.5 - 0.62)
+
+
+class EverythingSolver:
+    def __init__(self) -> None:
+        self.values: np.ndarray | None = None
+
+    def solve(self, values: np.ndarray, arcs: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
+        self.values = values
+        return values > 0  # the test only needs a deterministic selection
+
+
+def test_resource_statement_inside_the_pit_by_metallurgical_domain_and_nsr() -> None:
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
+        small_blocks(), eda, fitted(eda)
+    )  # type: ignore[arg-type]
+    solver = EverythingSolver()
+    params = ResourceParams(pit=PitEconomics(), pit_cell_m=(20.0, 20.0, 10.0))
+    result = ReportResources(MemoryStore(out.blocks), params, None, solver).execute()
+    assert solver.values is not None
+    assert (
+        len(solver.values)
+        == ParentGrid.of_size(out.blocks.definition, (20.0, 20.0, 10.0)).n_parents
+    )
+    hyp = [r for r in result.statement if r.met_domain == "hypogene"]
+    assert {r.resource_class for r in hyp} >= {"Indicated", "Total"}
+    total = next(r for r in hyp if r.resource_class == "Total")
+    # every estimated block has 0.45 % Cu and 0.3 g/t Au: NSR well above the cut-off
+    assert total.cu_pct == pytest.approx(0.45)
+    assert total.nsr_usd_t > params.pit.cutoff_nsr
+    assert result.pit is not None
+    assert result.pit.ore_tonnes == pytest.approx(total.tonnes)
+    assert result.pit.total_tonnes >= result.pit.ore_tonnes

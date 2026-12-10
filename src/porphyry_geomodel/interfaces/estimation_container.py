@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
+from porphyry_geomodel.application.analyse_contacts import AnalyseContacts
 from porphyry_geomodel.application.analyse_domains import AnalyseDomains
+from porphyry_geomodel.application.analyse_neighbourhood import AnalyseNeighbourhood
 from porphyry_geomodel.application.estimate_grades import EstimateGrades
 from porphyry_geomodel.application.fit_variograms import FitVariograms
 from porphyry_geomodel.application.report_resources import ReportResources
@@ -10,8 +12,14 @@ from porphyry_geomodel.application.validate_estimate import ValidateEstimate
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.estimation.estimators import (
     InverseDistanceEstimator,
+    KrigingNeighbourhoodProbe,
     LocalOrdinaryKriging,
     NearestNeighbourEstimator,
+)
+from porphyry_geomodel.infrastructure.estimation.pit_solver import MaxFlowClosureSolver
+from porphyry_geomodel.infrastructure.estimation.plan_writers import (
+    FileContactWriter,
+    FileKnaWriter,
 )
 from porphyry_geomodel.infrastructure.estimation.stores import (
     CsvDuplicateSource,
@@ -56,6 +64,26 @@ def build_variogram_fit(settings: Settings) -> FitVariograms:
     )
 
 
+def build_contact_analysis(settings: Settings) -> AnalyseContacts:
+    """Grade against distance to the POR / HALO contact; hard or soft boundary."""
+    return AnalyseContacts(
+        settings.estimation.contact_params(), FileContactWriter(estimation_dir(settings))
+    )
+
+
+def build_neighbourhood_analysis(settings: Settings) -> AnalyseNeighbourhood | None:
+    """Kriging neighbourhood analysis (``None`` when disabled)."""
+    e = settings.estimation
+    if not e.kna.enabled:
+        return None
+    return AnalyseNeighbourhood(
+        KrigingNeighbourhoodProbe(),
+        e.search_rule(),
+        e.kna_params(settings.synth.seed),
+        FileKnaWriter(estimation_dir(settings)),
+    )
+
+
 def build_grade_store(settings: Settings) -> FileGradeBlockStore:
     """The block model with grade columns."""
     return FileGradeBlockStore(model_dir(settings))
@@ -83,6 +111,7 @@ def build_validation(settings: Settings) -> ValidateEstimate:
         NpzTruthSource(truth_path) if truth_path.exists() else None,
         e.validation_params(),
         FileValidationWriter(estimation_dir(settings), e.validation.min_swath_count),
+        LocalOrdinaryKriging(),
     )
 
 
@@ -94,4 +123,5 @@ def build_resource_report(settings: Settings) -> ReportResources:
         build_grade_store(settings),
         e.resource_params(),
         FileResourceWriter(out, out / "validation.json", e.ofr_file),
+        MaxFlowClosureSolver(),
     )

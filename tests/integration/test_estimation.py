@@ -324,8 +324,15 @@ def test_estimate_and_report_commands_on_a_fabricated_deposit(tmp_path: Path) ->
     )
     assert "no Competent Person has signed it" in text
     assert "USGS OFR 2008-1155 file is not present" in text
-    for name in ("resource_table.csv", "grade_tonnage.csv", "grade_tonnage_curve.png"):
-        assert (out / name).exists()
+    for name in ("resource_table.csv", "grade_tonnage.csv", "grade_tonnage_curve.png",
+                 "resource_statement.csv", "kna_report.md", "kna.csv", "contact_report.md"):  # fmt: skip
+        assert (out / name).exists(), name
+    assert "inside the illustrative pit shell" in text
+    meta = json.loads((tmp_path / "outputs" / "model" / "block_model.json").read_text(encoding="utf-8"))
+    assert "sub_block_size_m" in meta
+    summary_cv = json.loads((out / "validation.json").read_text(encoding="utf-8"))
+    assert summary_cv["cross_validation"]
+    assert summary_cv["truth"][0]["support"] == "parent"
     with (out / "resource_table.csv").open(encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     cutoffs = {float(r["cutoff_cu_pct"]) for r in rows}
@@ -372,3 +379,24 @@ def test_search_rule_carries_plunge_and_rotation() -> None:
     s = SearchRule(min_radius_m=50.0, max_radius_m=300.0).params(model)
     assert (s.azimuth_deg, s.plunge_deg, s.rotation_deg) == (120.0, 30.0, 10.0)
     assert s.radii == (200.0, 100.0, 300.0)  # an infinite (zonal) range takes the largest radius
+
+
+def test_max_flow_pit_matches_brute_force_on_small_instances() -> None:
+    from itertools import product
+
+    from porphyry_geomodel.domain.pit import is_closed, precedence_arcs
+    from porphyry_geomodel.infrastructure.estimation.pit_solver import MaxFlowClosureSolver
+
+    shape, size = (4, 1, 3), (10.0, 10.0, 10.0)
+    arcs = precedence_arcs(shape, size, 45.0)
+    rng = np.random.default_rng(3)
+    for _ in range(5):
+        values = rng.normal(-1.0, 3.0, 12)
+        pit = MaxFlowClosureSolver().solve(values, arcs)
+        assert is_closed(pit, arcs)
+        best = max(
+            float(values[np.array(sel, dtype=bool)].sum())
+            for sel in product((0, 1), repeat=12)
+            if is_closed(np.array(sel, dtype=bool), arcs)
+        )
+        assert float(values[pit].sum()) == pytest.approx(best, abs=1e-6 * np.abs(values).sum())

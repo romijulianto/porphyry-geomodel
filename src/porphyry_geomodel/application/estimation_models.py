@@ -5,13 +5,16 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
+from porphyry_geomodel.domain.contact import BoundaryChoice, ContactProfile
 from porphyry_geomodel.domain.declustering import DeclusterResult
 from porphyry_geomodel.domain.estimate_validation import ErrorMetrics, SwathProfile
+from porphyry_geomodel.domain.pit import PitEconomics
 from porphyry_geomodel.domain.resource import (
     ClassificationRules,
     DensityTable,
     MetalPrices,
     ResourceRow,
+    StatementRow,
 )
 from porphyry_geomodel.domain.statistics import Summary
 from porphyry_geomodel.domain.top_cut import TopCutChoice, TopCutRules
@@ -155,6 +158,117 @@ class SearchRule:
 
 
 @dataclass(frozen=True)
+class KnaParams:
+    """Candidates and decision rules of the kriging neighbourhood analysis (ADR-0009).
+
+    Block size and largest neighbourhood are judged on ``n_test`` well-informed test positions
+    per domain (sub-blocks within ``informed_m`` of a composite); the smallest neighbourhood on
+    test positions anywhere in the domain (coverage).
+    """
+
+    parent_sizes: tuple[tuple[float, float, float], ...] = (
+        (10.0, 10.0, 10.0),
+        (20.0, 20.0, 10.0),
+        (30.0, 30.0, 10.0),
+        (40.0, 40.0, 10.0),
+        (50.0, 50.0, 10.0),
+        (60.0, 60.0, 10.0),
+    )
+    max_samples: tuple[int, ...] = (8, 12, 16, 24, 32)
+    min_samples: tuple[int, ...] = (2, 4, 6, 8, 10)
+    discretisations: tuple[tuple[int, int, int], ...] = (
+        (2, 2, 1),
+        (3, 3, 1),
+        (4, 4, 2),
+        (5, 5, 2),
+        (6, 6, 3),
+        (8, 8, 4),
+    )
+    domains: tuple[str, ...] = ("POR_HYP", "HALO_HYP")
+    element: str = "cu"
+    n_test: int = 500
+    informed_m: float = 30.0
+    efficiency_tolerance: float = 0.005
+    slope_tolerance: float = 0.005
+    min_slope: float = 0.9
+    min_coverage: float = 0.95
+    variance_tolerance: float = 0.01
+    seed: int = 20261210
+
+
+@dataclass(frozen=True)
+class NeighbourhoodPlan:
+    """Parent block, discretisation and neighbourhood used by the estimate."""
+
+    parent_size: tuple[float, float, float]
+    discretisation: tuple[int, int, int]
+    min_samples: int
+    max_samples: int
+
+
+@dataclass(frozen=True)
+class KnaRow:
+    """Pooled metrics of one candidate of the kriging neighbourhood analysis."""
+
+    stage: str  # "parent size", "max samples", "min samples" or "discretisation"
+    parent_size: tuple[float, float, float]
+    discretisation: tuple[int, int, int]
+    min_samples: int
+    max_samples: int
+    n_test: int
+    n_estimated: int
+    slope_mean: float
+    slope_median: float
+    efficiency_mean: float
+    mean_weight_mean: float
+    negative_weight_mean: float
+    block_variance_change: float = float("nan")  # discretisation stage: vs the finest
+    chosen: bool = False
+
+
+@dataclass(frozen=True)
+class KnaResult:
+    """Every candidate tried, the plan chosen and why."""
+
+    rows: tuple[KnaRow, ...]
+    plan: NeighbourhoodPlan
+    reasons: tuple[str, ...]
+    params: KnaParams
+
+
+@dataclass(frozen=True)
+class ContactParams:
+    """Contact analysis between two domains; ``mode`` "auto" lets the profile decide."""
+
+    pair: tuple[str, str] = ("POR_HYP", "HALO_HYP")
+    element: str = "cu"
+    bin_m: float = 8.0
+    max_m: float = 80.0
+    jump_ratio: float = 0.5
+    mode: str = "auto"  # "auto", "hard" or "soft"
+    soft_distance_m: float = 40.0  # used when mode is "soft"
+
+
+@dataclass(frozen=True)
+class ContactResult:
+    """Grade profiles across the contact, the boundary used and each composite's distance."""
+
+    params: ContactParams
+    profiles: dict[str, ContactProfile]
+    choice: BoundaryChoice
+    distance: dict[str, Array]  # signed along-hole distance per composite of each domain
+
+    def shared(self, domain: str) -> tuple[str, NDArray[np.bool_]] | None:
+        """The neighbour domain and which of its composites ``domain`` borrows (soft only)."""
+        a, b = self.params.pair
+        if self.choice.kind != "soft" or domain not in (a, b):
+            return None
+        other = b if domain == a else a
+        d = self.distance[other]
+        return other, np.isfinite(d) & (np.abs(d) <= self.choice.distance_m)
+
+
+@dataclass(frozen=True)
 class ValidationParams:
     """Acceptance thresholds and swath slicing."""
 
@@ -173,6 +287,10 @@ class ResourceParams:
     cutoffs_cu_pct: tuple[float, ...] = (0.2, 0.3, 0.4)
     curve_max_cu_pct: float = 1.0
     curve_step_cu_pct: float = 0.05
+    smooth_classes: bool = True
+    smoothing_passes: int = 2
+    pit: PitEconomics = field(default_factory=PitEconomics)
+    pit_cell_m: tuple[float, float, float] = (30.0, 30.0, 10.0)
 
 
 @dataclass(frozen=True)
@@ -308,6 +426,27 @@ class FittedVariogram:
 
 
 @dataclass(frozen=True)
+class NeighbourhoodMetrics:
+    """Kriging-neighbourhood metrics of test blocks (``nan`` where a block is not estimated).
+
+    ``slope``: slope of regression of the true on the estimated grade; ``efficiency``: kriging
+    efficiency ``(BV - KV) / BV``; ``mean_weight``: weight simple kriging gives to the mean;
+    ``negative_weight``: sum of the negative ordinary-kriging weights (``<= 0``).
+    """
+
+    slope: Array
+    efficiency: Array
+    mean_weight: Array
+    negative_weight: Array
+    n_samples: NDArray[np.int64]
+
+    @property
+    def estimated(self) -> NDArray[np.bool_]:
+        """Blocks with an estimate."""
+        return np.isfinite(self.slope)
+
+
+@dataclass(frozen=True)
 class EstimationRequest:
     """One domain, one element: the samples, the blocks and the rules."""
 
@@ -353,6 +492,9 @@ class EstimationResult:
     models: dict[tuple[str, str], FittedVariogram]
     searches: dict[tuple[str, str], SearchParams]
     n_negative: dict[tuple[str, str], int]
+    plan: NeighbourhoodPlan | None = None
+    raw_class_code: Array | None = None  # before the smoothing of the classes
+    boundary: BoundaryChoice | None = None
 
     def estimated(self, element: str = "cu") -> NDArray[np.bool_]:
         """Blocks with an ordinary kriging estimate of the element."""
@@ -395,11 +537,30 @@ class MeanCheck:
 
 @dataclass(frozen=True)
 class TruthComparison:
-    """Errors of each method against the true field at block centres."""
+    """Errors of each method against the true field at the support of the estimate.
+
+    ``support`` "parent": the truth is averaged over the sub-blocks of each parent cell and
+    domain (the volume that inherits one estimate) and compared with that estimate.
+    """
 
     domain: str
     element: str
     metrics: dict[str, ErrorMetrics]  # method -> metrics
+    support: str = "parent"
+
+
+@dataclass(frozen=True)
+class CrossValidation:
+    """Leave-one-hole-out errors of ordinary kriging at the composites of one domain.
+
+    ``slope`` is the regression slope of the composite grade on its cross-validated estimate
+    (1 means no conditional bias).
+    """
+
+    domain: str
+    element: str
+    metrics: ErrorMetrics
+    slope: float
 
 
 @dataclass(frozen=True)
@@ -412,6 +573,29 @@ class ValidationResult:
     truth_offset_max_m: float
     ok_beats_nn: dict[str, bool]
     truth_values: dict[str, Array] = field(default_factory=dict)  # block-aligned true grades
+    cross_validation: tuple[CrossValidation, ...] = ()
+
+
+@dataclass(frozen=True)
+class PitSummary:
+    """The illustrative RPEEE pit shell (ADR-0010)."""
+
+    cell_size_m: tuple[float, float, float]
+    n_cells: int
+    total_tonnes: float  # in-ground tonnes inside the shell
+    ore_tonnes: float  # reported material (classified, NSR at or above the cut-off)
+    value_usd: float  # undiscounted, illustrative
+    slope_deg: float
+    cutoff_nsr: float
+
+    @property
+    def strip_ratio(self) -> float:
+        """Waste tonnes per tonne of reported material."""
+        return (
+            (self.total_tonnes - self.ore_tonnes) / self.ore_tonnes
+            if self.ore_tonnes
+            else float("nan")
+        )
 
 
 @dataclass(frozen=True)
@@ -427,3 +611,5 @@ class ResourceResult:
     unclassified_tonnes: float
     classification: dict[str, float]  # class name -> tonnes
     params: ResourceParams
+    statement: tuple[StatementRow, ...] = ()
+    pit: PitSummary | None = None

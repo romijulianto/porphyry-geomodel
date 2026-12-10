@@ -6,12 +6,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 from porphyry_geomodel.application.estimation_models import (
+    ContactResult,
     DuplicatePairs,
     EdaResult,
     EstimationOutput,
     EstimationRequest,
     EstimationResult,
     FittedVariogram,
+    KnaResult,
+    NeighbourhoodMetrics,
     ResourceResult,
     ValidationResult,
     VariogramRequest,
@@ -33,6 +36,40 @@ class DuplicateSource(Protocol):
 
     def load(self) -> DuplicatePairs:
         """Every duplicate pair."""
+        ...
+
+
+class NeighbourhoodProbe(Protocol):
+    """Kriging-neighbourhood metrics of test blocks."""
+
+    def evaluate(self, request: EstimationRequest) -> NeighbourhoodMetrics:
+        """Slope, kriging efficiency, weight of the mean and negative weights per block."""
+        ...
+
+
+class KnaWriter(Protocol):
+    """Persists the kriging neighbourhood analysis."""
+
+    def write(self, result: KnaResult) -> None:
+        """Write the table, the figure and the report."""
+        ...
+
+
+class ContactWriter(Protocol):
+    """Persists the contact analysis."""
+
+    def write(self, result: ContactResult) -> None:
+        """Write the profile table, the figure and the decision."""
+        ...
+
+
+class ClosureSolver(Protocol):
+    """Maximum-value closure of blocks under precedence arcs (the ultimate pit)."""
+
+    def solve(
+        self, values: NDArray[np.float64], arcs: tuple[NDArray[np.int64], NDArray[np.int64]]
+    ) -> NDArray[np.bool_]:
+        """Blocks of the closure; ``arcs`` are (block, block that must be mined before it)."""
         ...
 
 
@@ -61,8 +98,8 @@ class BlockGradeStore(Protocol):
         """The block model of the model step."""
         ...
 
-    def save(self, model: BlockModel) -> None:
-        """Persist the model with its ``extra`` columns."""
+    def save(self, model: BlockModel, notes: dict[str, object] | None = None) -> None:
+        """Persist the block model with its grade columns (``notes`` go to the metadata)."""
         ...
 
 
