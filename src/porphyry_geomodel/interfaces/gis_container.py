@@ -29,6 +29,7 @@ from porphyry_geomodel.application.import_field_data import ImportFieldData
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
 from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
 from porphyry_geomodel.domain.geodesy import from_dms
+from porphyry_geomodel.domain.geomagnetic import FieldValue
 from porphyry_geomodel.domain.plate_motion import EulerPole
 from porphyry_geomodel.domain.transverse_mercator import utm
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
@@ -80,7 +81,9 @@ from porphyry_geomodel.interfaces.georeference import (
     build_crs_chain,
     build_fit,
     build_geoid,
+    build_site_georeference,
     build_transform,
+    geomagnetic_reference,
     raw_repository,
 )
 from porphyry_geomodel.interfaces.settings import Settings
@@ -171,8 +174,16 @@ def gpkg_path(settings: Settings) -> Path:
 
 
 def build_surface_generator(settings: Settings) -> SurfaceSurveyGenerator:
-    """Synthetic soil, rock-chip and magnetic surveys consistent with the deposit."""
-    return SurfaceSurveyGenerator(settings.synth, settings.gis.surface)
+    """Synthetic soil, rock-chip and magnetic surveys consistent with the deposit.
+
+    The magnetic forward model runs in the field of the WMM-2025 query (``gis.azimuth``) on its
+    date, with the declination reduced to UTM grid north by the meridian convergence.
+    """
+    reference = geomagnetic_reference(settings)
+    wmm = reference.at(reference.epoch)
+    gamma = build_site_georeference(settings).chain.convergence_deg
+    field = FieldValue(wmm.declination_deg - gamma, wmm.inclination_deg, wmm.total_field_nt)
+    return SurfaceSurveyGenerator(settings.synth, settings.gis.surface, field)
 
 
 def mag_continuation_m(settings: Settings) -> float:
