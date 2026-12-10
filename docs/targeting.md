@@ -64,32 +64,33 @@ prospectivity does not change when the truth file changes. Metric: ROC AUC (Mann
 rank form, own implementation) over all grid cells covered by the truth grid; the acceptance
 threshold is 0.80 (AC19).
 
-Result on the default configuration: ROC AUC = **0.982** (64 footprint cells, 4.0 ha, of 2,308
+Result on the default configuration: ROC AUC = **0.977** (18 footprint cells, 1.1 ha, of 2,308
 evaluated cells); the ci-small configuration passes the same threshold in the tests.
 
 ### Does the drilling-derived contact layer contribute?
 
 The contact layer is built from the drilled intrusive outline, so the headline AUC is partly
-circular. The AUC of the same score **without** it is 0.978, so the layer adds **+0.003**. It is
+circular. The AUC of the same score **without** it is 0.973, so the layer adds **+0.004**. It is
 not useless on its own (AUC 0.986, the best single layer) but it is **redundant**: it correlates
 +0.90 with the geochemical layer, and the other layers already rank the footprint. An earlier
 version of this page gave 0.990 both with and without the layer.
 
 | Layer | AUC alone | AUC of the model without it |
 |---|---|---|
-| geochemical index | 0.962 | 0.983 |
-| magnetic analytic signal | 0.980 | 0.979 |
-| contact | 0.986 | 0.978 |
-| dyke trend | 0.759 | 0.984 |
+| geochemical index | 0.953 | 0.979 |
+| magnetic analytic signal | 0.973 | 0.978 |
+| contact | 0.986 | 0.973 |
+| dyke trend | 0.789 | 0.979 |
 
 The dyke trend lowers the AUC slightly (the dyke is barren, and the low weight 0.10 keeps the
-cost small). With the old TMI ramp instead of the analytic signal the magnetic layer scores 0.559
-alone and the model 0.957: a raw total-field ramp is a poor proxy at low magnetic latitude.
+cost small). With the old TMI ramp instead of the analytic signal
+(`gis.targeting.magnetic_evidence: tmi`) the magnetic layer scores 0.519 alone and the model 0.953:
+a raw total-field ramp is a poor proxy at low magnetic latitude.
 
 ### Success-rate curve
 
-The share of the true footprint inside the highest-scored share of the area: 83 % in the top 5 %
-of the area (74 % without the contact layer) and 100 % in the top 10 %. The full curve is in
+The share of the true footprint inside the highest-scored share of the area: 94 % in the top 5 %
+of the area (89 % without the contact layer) and 100 % in the top 10 %. The full curve is in
 `outputs/targets/success_rate.csv`.
 
 ### Blocked spatial cross-validation
@@ -102,17 +103,15 @@ other squares (with and without the contact layer) and scored on the same ones.
 
 | Method | Mean AUC over 4 folds (sd) |
 |---|---|
-| expert weights | 0.981 (0.019) |
-| expert weights, no contact | 0.977 (0.020) |
-| logistic, fitted on the other blocks | 0.988 (0.010) |
-| logistic, no contact | 0.981 (0.016) |
+| expert weights | 0.983 (0.011) |
+| expert weights, no contact | 0.979 (0.013) |
+| logistic, fitted on the other blocks | 0.983 (0.012) |
+| logistic, no contact | 0.977 (0.012) |
 
-The spread between folds (0.95 to 0.99) is the honest uncertainty of the headline figure. Block
-size matters with a 4 ha footprint: with a one-block buffer, 250 m squares leave no fold with a
-positive cell in training and 100 m squares leave one scored fold, so the default is 100 m and no
-buffer (`gis.targeting.cv_*`); 50 m squares with a one-block buffer scored all four folds
-(expert weights 0.982). The buffer is available for larger
-footprints. The logistic coefficients are not interpreted: with collinear layers (geochemistry and
+The spread between folds (0.97 to 0.99 for the expert weights) is the honest uncertainty of the
+headline figure. Block size matters with a 1.1 ha footprint: with a one-block buffer, squares of
+50, 100 or 250 m leave no fold with a positive cell in training, so the default is 100 m and no
+buffer (`gis.targeting.cv_*`). The buffer is available for larger footprints. The logistic coefficients are not interpreted: with collinear layers (geochemistry and
 contact) they are unstable.
 
 ## Limits
@@ -120,8 +119,8 @@ contact) they are unstable.
 - The surface data were generated with the same stock geometry as the truth field, so a high AUC
   shows that the method recovers a footprint from consistent data; it is not evidence that it
   would find a blind deposit under real, noisier conditions.
-- The footprint is small (4 ha) against the survey (144 ha), so AUC is dominated by
-  true negatives; the ranked target (about 19 ha) is larger than the footprint by design (it is
+- The footprint is small (1.1 ha) against the survey (144 ha), so AUC is dominated by
+  true negatives; the ranked target (about 20 ha) is larger than the footprint by design (it is
   a drill-target envelope, not a resource outline).
 - There is one deposit, so there is one dominant target. The ranking logic is tested on
   synthetic grids with several regions (`tests/unit/domain/test_targeting_maths.py`).
