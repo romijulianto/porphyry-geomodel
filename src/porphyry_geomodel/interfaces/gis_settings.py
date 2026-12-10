@@ -22,7 +22,11 @@ class ControlPointSettings(_Model):
 
 
 def _default_control_points() -> list[ControlPointSettings]:
-    """Five synthetic stations (design: rotation 27 deg, ground scale 1.0001775, sigma 1-2 cm)."""
+    """Five synthetic stations, generated with rotation 27 deg, scale 1.0001775 and 1-2 cm noise.
+
+    The least-squares fit recovers scale 1.0001765 +/- 4.1 ppm (1 sigma), so the generating scale
+    and the PROJ combined factor (1.0001764 at the mean collar height) both lie within it.
+    """
     rows = [
         ("CP01", 9099.999, 19199.995, 268834.700, 9779695.765),
         ("CP02", 10850.004, 19250.019, 270416.919, 9778945.674),
@@ -99,8 +103,27 @@ class CrsSettings(_Model):
     geocentric_epsg: int = 9468
     compound_epsg: int | None = 20043  # SRGI2013 + INAGeoid2020 v2 height (national compound CRS)
     control_points: list[ControlPointSettings] = Field(default_factory=_default_control_points)
+    utm_zone: int = 50  # the zone of utm_epsg, for the hand-coded projection check
+    utm_south: bool = True
     observation_epoch: float = 2026.94  # decimal year of the GNSS survey (the report date)
-    plate_rate_m_per_yr: float = 0.030  # Sundaland drift in ITRF, order of magnitude (verify)
+    datum_definition: str = (
+        "Peraturan BIG 13/2021, Pasal 1 angka 5: SRGI2013 uses the global reference frame ITRF "
+        "2008, with coordinates computed at reference epoch 2012.0 or their updates "
+        "(https://peraturan.bpk.go.id/Download/211445/Peraturan%20BIG%20Nomor%2013%20Tahun%202021.pdf"
+        ", read 2026-12-10)."
+    )
+    # Rotation pole of the Sunda plate, Cartesian, milliarcseconds per year (ITRF2008-PMM)
+    plate_pole_mas_per_yr: tuple[float, float, float] = (0.047, -1.000, 0.975)
+    plate_model: str = "ITRF2008 plate motion model (ITRF2008-PMM), Sunda plate (SUND)"
+    plate_source: str = (
+        "Altamimi, Metivier and Collilieux (2012), ITRF2008 plate motion model, J. Geophys. Res. "
+        "117, B07402, doi:10.1029/2011JB008930, as distributed in PROJ's data file ITRF2008 "
+        "(https://raw.githubusercontent.com/OSGeo/PROJ/master/data/ITRF2008, line <SUND>, read "
+        "2026-12-11); the paper's table itself was not re-read (the publisher and archive copies "
+        "refused automated access). BIG publishes its deformation model as a method and a tool, "
+        "with no velocity values in text (https://srgi.big.go.id/page/model-deformasi, read "
+        "2026-12-11)"
+    )
     legacy_geographic_epsg: int = 4238  # ID74
     legacy_projected_epsg: int = 23890  # ID74 / UTM zone 50S
     legacy_operation_name: str = "ID74 to DGN95 (1)"

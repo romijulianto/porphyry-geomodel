@@ -29,6 +29,8 @@ from porphyry_geomodel.application.import_field_data import ImportFieldData
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
 from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
 from porphyry_geomodel.domain.geodesy import from_dms
+from porphyry_geomodel.domain.plate_motion import EulerPole
+from porphyry_geomodel.domain.transverse_mercator import utm
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.contours import ContourpyTracer
 from porphyry_geomodel.infrastructure.csv_repository import CuratedCsvRepository
@@ -138,15 +140,21 @@ def build_geodesy_report(settings: Settings) -> ReportGeodesy:
             source=a.source,
             verified=a.verified,
             inclination_deg=a.inclination_deg,
-            inclination_note=a.field_source,
+            total_field_nt=a.total_field_nt,
+            field_source=a.field_source,
         ),
         GeodesyParams(
             observation_epoch=c.observation_epoch,
-            plate_rate_m_per_yr=c.plate_rate_m_per_yr,
+            plate_pole=EulerPole(*c.plate_pole_mas_per_yr),
+            plate_model=c.plate_model,
+            plate_source=c.plate_source,
+            datum_definition=c.datum_definition,
             rl_offset=g.rl_offset,
             national_geoid_model=settings.gis.vertical.national_model,
             national_geoid_status=settings.gis.vertical.national_model_status,
             example_reading_deg=a.example_reading_deg,
+            check_points=tuple((p.point_id, p.utm_e, p.utm_n) for p in c.control_points),
+            independent_tm=utm(c.utm_zone, south=c.utm_south),
         ),
         DirectoryReportSink(settings.paths.outputs_dir / "crs"),
     )

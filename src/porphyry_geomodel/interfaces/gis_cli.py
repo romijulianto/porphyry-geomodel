@@ -34,21 +34,29 @@ def crs(config: ConfigOption = DEFAULT_CONFIG) -> None:
     op = report.operation
     typer.echo(
         f"crs: round trip max error {report.roundtrip_max_error_m * 1000:.6f} mm "
-        f"over {report.n_points} collars"
+        f"over {report.n_points} collars (a consistency check, not an accuracy check)"
     )
     typer.echo(f"  legacy operation: {op.name} ({op.authority_code}), accuracy {op.accuracy_m:g} m")
-    lo, hi = report.datum_shift_range_m
-    typer.echo(f"  datum shift ignored would misplace collars by {lo:.1f}-{hi:.1f} m")
+    typer.echo(f"  datum shift ignored would misplace collars by {report.datum_shift_text}")
     geo = gc.build_geodesy_report(s).execute()
+    w = geo.wgs84
+    accuracy = f"{w.accuracy_m:g} m" if w.accuracy_m is not None else "unknown"
     typer.echo(
-        f"  SRGI2013 vs WGS 84 at the site: {geo.wgs84.horizontal_m:.3f} m; geoid N "
-        f"{geo.geoid.undulation_m:+.2f} m ({geo.geoid.model}); combined scale factor "
-        f"{geo.combined_factor:.7f} ({geo.effect_per_km_m(geo.combined_factor) * 100:+.1f} cm/km)"
+        f"  PROJ route WGS 84 -> SRGI2013: {w.horizontal_m:.3f} m, route accuracy {accuracy} "
+        f"(a routing artefact when a step is null); plate motion since the datum epoch: "
+        f"{geo.epoch_drift_m:.3f} m"
     )
     typer.echo(
-        f"  mine grid: Helmert fit of {len(geo.fit.residuals)} control points, RMS "
-        f"{geo.fit.rms_m * 1000:.1f} mm, rotation {geo.fit.rotation_deg:.4f} deg, scale "
-        f"{geo.fit.scale:.7f}; convergence {geo.factors.convergence_deg:+.4f} deg"
+        f"  geoid N {geo.geoid.undulation_m:+.2f} m ({geo.geoid.model}); combined scale factor "
+        f"{geo.combined_factor:.7f} ({geo.effect_per_km_m(geo.combined_factor) * 100:+.1f} cm/km)"
+    )
+    f = geo.fit
+    scale_sd = f"{f.scale_sd * 1e6:.1f} ppm" if f.scale_sd is not None else "n/a"
+    rot_sd = f"{f.rotation_sd_deg * 3600:.2f} arcsec" if f.rotation_sd_deg is not None else "n/a"
+    typer.echo(
+        f"  mine grid: Helmert fit of {len(f.residuals)} control points, RMS "
+        f"{f.rms_m * 1000:.1f} mm, rotation {f.rotation_deg:.5f} deg +/- {rot_sd}, scale "
+        f"{f.scale:.7f} +/- {scale_sd}; convergence {geo.factors.convergence_deg:+.4f} deg"
     )
     if report.roundtrip_max_error_m > s.gis.crs.roundtrip_tolerance_m:
         raise typer.Exit(code=1)

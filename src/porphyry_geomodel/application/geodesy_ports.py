@@ -66,13 +66,24 @@ class HorizontalDatumInfo:
 
 
 @dataclass(frozen=True)
+class OperationStep:
+    """One step of a PROJ operation route; ``is_null`` when all its parameters are zero."""
+
+    name: str
+    method: str
+    accuracy_m: float | None
+    is_null: bool
+
+
+@dataclass(frozen=True)
 class Wgs84Difference:
-    """SRGI2013 minus WGS 84 at the site, through the named EPSG operation."""
+    """SRGI2013 minus WGS 84 at the site, through the named EPSG operation and its steps."""
 
     operation: str
     accuracy_m: float | None
     d_easting_m: float
     d_northing_m: float
+    steps: tuple[OperationStep, ...] = ()
 
     @property
     def horizontal_m(self) -> float:

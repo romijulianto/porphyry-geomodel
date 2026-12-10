@@ -17,6 +17,7 @@ from porphyry_geomodel.application.geodesy_ports import (
     CrsIdentity,
     HorizontalDatumInfo,
     LegacyCase,
+    OperationStep,
     Wgs84Difference,
 )
 from porphyry_geomodel.infrastructure.proj_ops import authority, clean_name, is_ballpark
@@ -54,6 +55,25 @@ class _Step:
     accuracy: float | None
     area: str
     bbox_contains_site: bool
+
+
+def _steps(transformer: Transformer) -> tuple[OperationStep, ...]:
+    """The datum steps of a pipeline (conversions such as projections and axis-order changes
+    skipped), each tested for nullity."""
+    out = []
+    for op in transformer.operations or ():
+        if op.type_name != "Transformation":
+            continue
+        values = [p.value for p in op.params or () if isinstance(p.value, (int, float))]
+        out.append(
+            OperationStep(
+                name=op.name,
+                method=op.method_name,
+                accuracy_m=float(op.accuracy) if op.accuracy >= 0.0 else None,
+                is_null=bool(values) and all(v == 0.0 for v in values),
+            )
+        )
+    return tuple(out)
 
 
 def _identity(epsg: int) -> CrsIdentity:
@@ -134,6 +154,7 @@ class PyprojDatumCatalogue:
             accuracy_m=step.accuracy,
             d_easting_m=float(e_srgi - e_read),
             d_northing_m=float(n_srgi - n_read),
+            steps=_steps(step.transformer),
         )
 
     def legacy_cases(self, lon: float, lat: float) -> list[LegacyCase]:

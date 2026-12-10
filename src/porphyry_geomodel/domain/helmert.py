@@ -8,6 +8,12 @@ Model, with ``a = s cos t`` and ``b = s sin t`` (the convention of ``MineGridTra
 The system is linear in ``(a, b, tx, ty)``; the solution is the ordinary least-squares one. The
 mine-grid coordinates are treated as error free: all misclosure lands on the UTM side, which is
 the usual way a mine grid is tied to a national grid from a handful of surveyed control points.
+
+Standard errors: on centred coordinates the normal matrix of ``(a, b)`` is ``S I`` with
+``S = sum((x - mean x)^2 + (y - mean y)^2)``, so ``var(a) = var(b) = sigma0^2 / S`` and, through
+the Jacobian of ``s = hypot(a, b)`` and ``t = atan2(b, a)``, ``sd(s) = sigma0 / sqrt(S)`` and
+``sd(t) = sigma0 / (s sqrt(S))`` radians. They describe the fit to the control points only: a
+systematic error common to all control points does not show in them.
 """
 
 import math
@@ -53,6 +59,7 @@ class HelmertFit:
     ty: float
     residuals: tuple[ControlResidual, ...]
     n_observations: int
+    centred_spread_m2: float = 0.0  # S = sum of squared mine-grid distances from the centroid
 
     @property
     def degrees_of_freedom(self) -> int:
@@ -72,6 +79,19 @@ class HelmertFit:
             return None
         sq = sum(r.d_easting**2 + r.d_northing**2 for r in self.residuals)
         return math.sqrt(sq / self.degrees_of_freedom)
+
+    @property
+    def scale_sd(self) -> float | None:
+        """Standard error of the scale, ``sigma0 / sqrt(S)`` (needs redundancy)."""
+        if self.sigma0_m is None or self.centred_spread_m2 <= 0.0:
+            return None
+        return self.sigma0_m / math.sqrt(self.centred_spread_m2)
+
+    @property
+    def rotation_sd_deg(self) -> float | None:
+        """Standard error of the rotation, ``sigma0 / (s sqrt(S))``, in degrees."""
+        sd = self.scale_sd
+        return None if sd is None else math.degrees(sd / self.scale)
 
     def to_transform(
         self, mine_e0: float, mine_n0: float, rl_offset: float = 1000.0
@@ -126,4 +146,5 @@ def fit_helmert_2d(points: list[ControlPoint] | tuple[ControlPoint, ...]) -> Hel
         ty=ty,
         residuals=residuals,
         n_observations=2 * k,
+        centred_spread_m2=float(np.sum(xc * xc + yc * yc)),
     )

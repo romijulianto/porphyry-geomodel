@@ -1,5 +1,6 @@
 """Geodesy report use case with fake ports: the arithmetic and what the markdown states."""
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.drillhole import Collar
 from porphyry_geomodel.domain.helmert import ControlPoint, fit_helmert_2d
+from porphyry_geomodel.domain.plate_motion import EulerPole, displacement_m, site_velocity
 from tests.unit.application.test_crs_report import FakeConverter, MemorySink
 
 
@@ -58,9 +60,12 @@ class Catalogue:
         return [
             LegacyCase(
                 "id74", "role", CrsIdentity(4238, "ID74"), CrsIdentity(23890, "ID74 / UTM zone 50S"),
-                "op", "EPSG:1", 3.2, "Indonesia - onshore", True, 29.0, 1.00025, "",
+                "op", "EPSG:1", 3.2, "Indonesia - onshore.", True, 29.0, 1.00025, "",
             )
         ]  # fmt: skip
+
+
+SUNDA = EulerPole(0.047, -1.000, 0.975)
 
 
 def _points() -> list[ControlPoint]:
@@ -84,8 +89,14 @@ def _run(sink: MemorySink) -> "object":
         Grid(),
         Geoid(),
         Catalogue(),
-        DeclinationInput(0.286, 0.293, -0.0105, "2026-12-10", "WMM-2025", "calculator", True, -26.0, "illustrative"),
-        GeodesyParams(2026.94, 0.03, 1000.0, "INAGeoid2020 v2", "verify", 315.0),
+        DeclinationInput(
+            0.286, 0.293, -0.0105, "2026-12-10", "WMM-2025", "calculator", True,
+            -18.999, 42080.0, "BGS web service",
+        ),
+        GeodesyParams(
+            2026.94, SUNDA, "ITRF2008-PMM", "plate source", "datum definition",
+            1000.0, "INAGeoid2020 v2", "verify", 315.0,
+        ),
         sink,
     ).execute()  # fmt: skip
 
@@ -100,7 +111,11 @@ def test_heights_scale_and_azimuths_are_derived_from_the_ports() -> None:
     )
     assert r.chain.convergence_deg == pytest.approx(0.0718)  # type: ignore[attr-defined]
     assert r.chain.mine_rotation_deg == pytest.approx(27.0)  # type: ignore[attr-defined]
-    assert r.epoch_drift_m == pytest.approx(0.03 * (2026.94 - 2012.0))  # type: ignore[attr-defined]
+    # FakeConverter places the reference point at lon 27, lat 9.78 (E / 1e4, N / 1e6)
+    v = site_velocity(SUNDA, 27.0, 9.78, 491.5)
+    de, dn = displacement_m(v, 2012.0, 2026.94)
+    assert r.epoch_drift_m == pytest.approx(math.hypot(de, dn))  # type: ignore[attr-defined]
+    assert r.tm_check.rows == ()  # type: ignore[attr-defined]
     assert r.fit.rms_m < 1e-6  # type: ignore[attr-defined]
 
 
@@ -116,6 +131,9 @@ def test_the_report_states_datum_vertical_scale_fit_and_azimuth_numbers() -> Non
         "ground-scaled",
         "Residual RMS",
         "Declination +0.286 deg east",
+        "-18.999",
+        "42080 nT",
+        "ITRF2008-PMM",
         "WMM-2025",
         "read from the official calculator",
         "gyro",
@@ -124,3 +142,9 @@ def test_the_report_states_datum_vertical_scale_fit_and_azimuth_numbers() -> Non
     ):
         assert needle in text, needle
     assert Path("geodesy_report.md") in [Path(k) for k in sink.files]
+
+
+def test_text_taken_from_the_epsg_database_does_not_double_its_full_stop() -> None:
+    sink = MemorySink()
+    _run(sink)
+    assert "onshore.." not in sink.files["geodesy_report.md"]

@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from porphyry_geomodel.application.crs_report import ReportCrsChain
+from porphyry_geomodel.application.crs_report import CrsReport, LegacyCollar, ReportCrsChain
 from porphyry_geomodel.application.gis_ports import LegacyOperation
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.database import DrillholeDatabase
@@ -78,3 +78,27 @@ def test_report_has_exact_round_trip_and_shift() -> None:
     assert "fake op" in text
     assert "FICTIONAL" in text
     assert "3 m" in text
+
+
+def _report(shifts: list[float]) -> CrsReport:
+    legacy = tuple(
+        LegacyCollar(f"H{i}", 0.0, 0.0, 0.0, 0.0, 114.9, -2.0, s, 0.0) for i, s in enumerate(shifts)
+    )
+    op = LegacyOperation("fake op", "TEST:1", 3.0, "legacy", "WGS 84")
+    return CrsReport(9490, 114.9, -2.0, 27.0, 10, 1e-9, op, legacy)
+
+
+def test_an_equal_shift_range_prints_one_value_not_a_degenerate_range() -> None:
+    text = _report([30.0412, 30.0438]).to_markdown()
+    assert "30.0-30.0" not in text
+    assert "30.04 m at every legacy collar" in text
+
+
+def test_a_real_shift_range_prints_both_ends() -> None:
+    assert _report([29.91, 30.12]).datum_shift_text == "29.91-30.12 m"
+
+
+def test_the_round_trip_is_described_as_a_consistency_check() -> None:
+    text = _report([30.0]).to_markdown()
+    assert "consistency check" in text
+    assert "not an accuracy check" in text

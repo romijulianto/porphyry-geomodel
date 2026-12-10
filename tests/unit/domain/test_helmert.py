@@ -75,3 +75,41 @@ def test_collinear_control_is_rejected() -> None:
     ]
     with pytest.raises(ValueError, match="collinear"):
         fit_helmert_2d(line)
+
+
+def _covariance_by_brute_force(points: list[ControlPoint], sigma0: float) -> np.ndarray:
+    """Covariance of (a, b, tx, ty) from the full, uncentred design (an independent route)."""
+    rows = []
+    for p in points:
+        rows.append([p.mine_x, p.mine_y, 1.0, 0.0])
+    for p in points:
+        rows.append([p.mine_y, -p.mine_x, 0.0, 1.0])
+    a = np.array(rows)
+    return np.asarray(sigma0**2 * np.linalg.inv(a.T @ a))
+
+
+def test_scale_and_rotation_carry_standard_errors_from_the_adjustment() -> None:
+    points = _points(0.01, seed=3)
+    fit = fit_helmert_2d(points)
+    cov = _covariance_by_brute_force(points, fit.sigma0_m or 0.0)
+    t = np.radians(fit.rotation_deg)
+    a, b = fit.scale * np.cos(t), fit.scale * np.sin(t)
+    # s = hypot(a, b), t = atan2(b, a): first-order propagation through the Jacobian
+    jac = np.array([[a / fit.scale, b / fit.scale], [-b / fit.scale**2, a / fit.scale**2]])
+    st = jac @ cov[:2, :2] @ jac.T
+    assert fit.scale_sd == pytest.approx(np.sqrt(st[0, 0]), rel=1e-9)
+    assert fit.rotation_sd_deg == pytest.approx(np.degrees(np.sqrt(st[1, 1])), rel=1e-9)
+    assert fit.scale_sd > 0.0
+
+
+def test_noise_free_fit_has_zero_standard_errors() -> None:
+    fit = fit_helmert_2d(_points(0.0))
+    assert fit.scale_sd == pytest.approx(0.0, abs=1e-12)
+    assert fit.rotation_sd_deg == pytest.approx(0.0, abs=1e-9)
+
+
+def test_three_points_leave_two_degrees_of_freedom_for_the_standard_errors() -> None:
+    fit = fit_helmert_2d(_points(0.01)[:3])
+    assert fit.degrees_of_freedom == 2
+    assert fit.scale_sd is not None
+    assert fit.rotation_sd_deg is not None
