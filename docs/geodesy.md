@@ -223,6 +223,15 @@ in quadrature. The shift is the error made by reading legacy numbers as SRGI2013
   are quoted in TM-3 and reprojected to SRGI2013 / UTM (`gis.overlays.parcel_epsg`).
 - The legacy coordinates in the tests are synthetic, generated with the inverse of the same
   operation: they prove wiring and sign (a consistency check), not the accuracy.
+- **Two ID74 shifts, two quantities.** The table above is the *datum* shift: the site's ID74
+  latitude and longitude read as SRGI2013, both positions projected on the same WGS 84 UTM grid
+  (29.04 m). The collar table of `crs_report.md` is the *grid* shift: ID74 / UTM 50S grid numbers
+  read as SRGI2013 / UTM 50S grid numbers (29.96 m). ID74 / UTM 50S is projected on the Indonesian
+  National Spheroid (a = 6,378,160 m, 23 m larger than WGS 84), and at about 230 km west of the
+  central meridian the same latitude and longitude land about 1.1 m apart on the two grids
+  (-0.83 m easting, -0.74 m northing, checked with pyproj). That vector adds to the datum vector
+  (-28.85 m, -3.27 m) and gives the 29.96 m. Both numbers are right for what they measure; a
+  legacy *map* read off its grid is misplaced by the grid shift.
 
 ## 8. Permit polygon (WIUP/IUP practice)
 

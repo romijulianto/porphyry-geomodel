@@ -102,3 +102,18 @@ def test_the_round_trip_is_described_as_a_consistency_check() -> None:
     text = _report([30.0]).to_markdown()
     assert "consistency check" in text
     assert "not an accuracy check" in text
+
+
+def test_the_legacy_shift_is_named_as_a_grid_shift_not_the_datum_shift_alone() -> None:
+    """The collar table compares legacy *grid* numbers with SRGI2013 grid numbers.
+
+    That shift holds the datum shift plus the grid difference from the legacy ellipsoid (ID74 /
+    UTM 50S is projected on the Indonesian National Spheroid, not on WGS 84), so it differs from
+    the datum-only shift of the geodesy report (29.96 m against 29.04 m at the site). The report
+    must say which one it is and not call it a WGS 84 reading.
+    """
+    text = _report([29.96]).to_markdown()
+    assert "as WGS 84 (no datum shift)" not in text
+    assert "grid numbers" in text
+    assert "ellipsoid" in text
+    assert "geodesy_report.md" in text.split("## Legacy datum", 1)[1]

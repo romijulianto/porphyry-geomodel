@@ -37,7 +37,9 @@ def crs(config: ConfigOption = DEFAULT_CONFIG) -> None:
         f"over {report.n_points} collars (a consistency check, not an accuracy check)"
     )
     typer.echo(f"  legacy operation: {op.name} ({op.authority_code}), accuracy {op.accuracy_m:g} m")
-    typer.echo(f"  datum shift ignored would misplace collars by {report.datum_shift_text}")
+    typer.echo(
+        f"  legacy grid numbers read as SRGI2013 would misplace collars by {report.datum_shift_text}"
+    )
     geo = gc.build_geodesy_report(s).execute()
     w = geo.wgs84
     accuracy = f"{w.accuracy_m:g} m" if w.accuracy_m is not None else "unknown"

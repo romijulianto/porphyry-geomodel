@@ -82,8 +82,12 @@ class CrsReport:
             f"- Operation: {self.operation.name} ({self.operation.authority_code})",
             f"- Stated accuracy: {self.operation.accuracy_m:g} m",
             f"- From {self.operation.source_crs} to {self.operation.target_crs}",
-            f"- Treating legacy numbers as WGS 84 (no datum shift) would misplace collars by "
-            f"{self.datum_shift_text}.",
+            f"- Reading the legacy grid numbers as SRGI2013 / UTM grid numbers (no datum "
+            f"transformation) would misplace collars by {self.datum_shift_text}. This grid shift "
+            "holds the datum shift plus the grid difference that comes from projecting on the "
+            "legacy ellipsoid instead of WGS 84, so it is larger than the datum-only shift of the "
+            "same datum in geodesy_report.md (geographic coordinates read as SRGI2013, both "
+            "projected on WGS 84).",
             "- Legacy coordinates here are synthetic: generated with the inverse of the same",
             "  operation, so the residual proves wiring and sign, not the operation's accuracy;",
             f"  the real uncertainty is the stated {self.operation.accuracy_m:g} m.",
