@@ -39,6 +39,7 @@ from porphyry_geomodel.domain.contact import BoundaryChoice
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
 from porphyry_geomodel.domain.pit import PitEconomics
+from porphyry_geomodel.domain.resource import INDICATED, INFERRED, ClassificationRules
 from porphyry_geomodel.domain.top_cut import TopCutRules
 from porphyry_geomodel.domain.variography import (
     FitAssessment,
@@ -199,6 +200,29 @@ def test_estimate_grades_restricts_to_domain_blocks_and_adds_extra_columns() -> 
     assert np.nanmax(res.class_code) == 2.0  # 4 holes at 40 m with slope 0.9: Indicated
     assert res.estimated("cu").sum() == (~np.isnan(cu)).sum()
     assert (res.density[res.estimated("cu")] > 2.0).all()
+
+
+def test_class_smoothing_never_lifts_a_block_near_a_low_confidence_hole_above_inferred() -> None:
+    # H0 runs down x = 0, y = 0; with a 6 m radius only that column of blocks is near it, so in
+    # every bench it is one Inferred block among Indicated neighbours that the majority filter
+    # would vote back to Indicated. The cap (WS-C) must hold after the smoothing (WS-A).
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    resource = ResourceParams(rules=ClassificationRules(low_confidence_radius_m=6.0))
+    out = EstimateGrades(
+        estimators(), SearchRule(), resource, low_confidence_holes=frozenset({"H0"})
+    ).execute(small_blocks(), eda, fitted(eda))  # type: ignore[arg-type]
+    res = out.result
+    cen = small_blocks().definition.centroids()
+    estimated = ~np.isnan(res.class_code)
+    near = (np.hypot(cen[:, 0], cen[:, 1]) < 1.0) & estimated
+    assert near.sum() >= 3
+    assert res.raw_class_code is not None
+    assert (res.raw_class_code[near] == INFERRED).all()
+    assert (res.class_code[near] == INFERRED).all()
+    assert (res.class_code[estimated & ~near] == INDICATED).all()
+    assert (out.blocks.extra["class_code"][near] == INFERRED).all()
 
 
 def test_estimate_grades_requires_all_estimators() -> None:

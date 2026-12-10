@@ -102,8 +102,17 @@ def classify_blocks(
     code[indicated] = INDICATED
     code[measured] = MEASURED
     if low_confidence is not None:
-        code = np.where(low_confidence, np.minimum(code, float(rules.low_confidence_cap)), code)
+        code = cap_classes(code, low_confidence, rules.low_confidence_cap)
     return np.where(estimated, code, np.nan)
+
+
+def cap_classes(codes: Array, mask: NDArray[np.bool_], cap: int) -> Array:
+    """Class codes with the ``mask`` blocks lowered to at most ``cap`` (``nan`` stays ``nan``).
+
+    Applied again after :func:`smooth_classes`, so a majority filter cannot lift a block near a
+    low-confidence hole back above its cap.
+    """
+    return np.where(mask & ~np.isnan(codes), np.minimum(codes, float(cap)), codes)
 
 
 @dataclass(frozen=True)

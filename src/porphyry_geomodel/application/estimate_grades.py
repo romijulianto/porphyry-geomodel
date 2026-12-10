@@ -21,7 +21,7 @@ from porphyry_geomodel.application.estimation_ports import GradeEstimator
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, WASTE, block_domain_index
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
-from porphyry_geomodel.domain.resource import classify_blocks, smooth_classes
+from porphyry_geomodel.domain.resource import cap_classes, classify_blocks, smooth_classes
 
 Array = NDArray[np.float64]
 METHODS = ("ok", "nn", "idw")
@@ -149,20 +149,23 @@ class EstimateGrades:
                     estimates[method][element][idx] = out.estimate[position[src]]
         estimated = ~np.isnan(estimates["ok"]["cu"])
         rules = self._resource.rules
+        near_low = self._near_low_confidence(d.centroids(), eda, rules.low_confidence_radius_m)
         raw_class = classify_blocks(
             np.nan_to_num(support["n_holes"]).astype(np.int64),
             support["hole_distance"],
             slope["cu"],
             estimated,
             rules,
-            self._near_low_confidence(d.centroids(), eda, rules.low_confidence_radius_m),
+            near_low,
         )
         # majority filter over three parent cells: classes form contiguous volumes (AC33)
-        klass = smooth_classes(
+        smoothed = smooth_classes(
             raw_class.reshape(d.nz, d.ny, d.nx),
             radius=max(grid.factor[0], 1) if self._resource.smooth_classes else 0,
             passes=self._resource.smoothing_passes,
         ).ravel()
+        # the low-confidence cap (AC50) holds after the smoothing: no vote lifts it
+        klass = cap_classes(smoothed, near_low, rules.low_confidence_cap)
         density = self._resource.density.of_blocks(blocks.lithology, blocks.weathering)
         result = EstimationResult(
             domain_index=domain_index,

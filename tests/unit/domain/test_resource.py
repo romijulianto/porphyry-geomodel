@@ -16,6 +16,7 @@ from porphyry_geomodel.domain.resource import (
     DensityTable,
     MetalPrices,
     ResourceRow,
+    cap_classes,
     classify_blocks,
     grade_tonnage_curve,
     resource_table,
@@ -43,6 +44,14 @@ def test_a_low_confidence_hole_caps_the_class_at_inferred() -> None:
     flagged = np.array([False, True, True])
     code = classify_blocks(*args, estimated, ClassificationRules(), low_confidence=flagged)
     assert code.tolist() == [INDICATED, INFERRED, UNCLASSIFIED]  # a cap never raises a class
+
+
+def test_cap_classes_lowers_only_the_masked_estimated_blocks() -> None:
+    codes = np.array([INDICATED, INDICATED, np.nan, UNCLASSIFIED, INFERRED])
+    mask = np.array([True, False, True, True, True])
+    out = cap_classes(codes, mask, INFERRED)
+    assert out[[0, 1, 3, 4]].tolist() == [INFERRED, INDICATED, UNCLASSIFIED, INFERRED]
+    assert np.isnan(out[2])
 
 
 def test_measured_is_off_by_default_and_needs_all_tests_when_on() -> None:
