@@ -10,6 +10,11 @@ from numpy.typing import NDArray
 from porphyry_geomodel.domain.validation import DefectType
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.infrastructure.synthetic.defects import inject_defects
+from porphyry_geomodel.infrastructure.synthetic.delivery import (
+    DeliveryFrame,
+    deliver_collars,
+    deliver_surveys,
+)
 from porphyry_geomodel.infrastructure.synthetic.drilling import plan_holes
 from porphyry_geomodel.infrastructure.synthetic.geology import (
     OXD,
@@ -64,10 +69,17 @@ def _fmt(values: pd.Series, decimals: int) -> pd.Series:
 
 
 class SyntheticPorphyryGenerator:
-    """Seeded, config-driven generator. The same config always yields the same dataset."""
+    """Seeded, config-driven generator. The same config always yields the same dataset.
 
-    def __init__(self, config: SyntheticConfig) -> None:
+    With a ``frame`` (site georeference and geomagnetic reference) the collar and survey tables are
+    written as the surveyors deliver them: SRGI2013 / UTM 50S fixes with ellipsoidal heights, and
+    readings in each instrument's own north reference (``delivery``). Without it they are written
+    straight in the mine grid (``north_ref = MINE``), as an already reduced export.
+    """
+
+    def __init__(self, config: SyntheticConfig, frame: DeliveryFrame | None = None) -> None:
         self.config = config
+        self.frame = frame
         self.geology = GeologyModel(config)
         self.field = GradeField(config, self.geology)
 
@@ -164,6 +176,16 @@ class SyntheticPorphyryGenerator:
             "qc": qc.assign(cu_pct=_fmt(qc["cu_pct"], 4), au_ppm=_fmt(qc["au_ppm"], 3)),
             "crm": crm_table(cfg),
         }
+        disturbance: list[dict[str, Any]] = []
+        instruments: dict[str, str] = {}
+        if self.frame is not None:
+            d = cfg.delivery
+            tables["collar"] = deliver_collars(holes, self.frame, d)
+            surveyed = deliver_surveys(
+                holes, self.frame, d, self.geology, np.random.default_rng(cfg.seed + 11)
+            )
+            tables["survey"] = surveyed.table
+            disturbance, instruments = surveyed.disturbance, surveyed.instruments
         details: dict[str, list[dict[str, Any]]] = {}
         if defects:
             details = inject_defects(
@@ -188,6 +210,13 @@ class SyntheticPorphyryGenerator:
             "counts": {k: len(v) for k, v in sorted(details.items())},
             "details": dict(sorted(details.items())),
         }
+        if self.frame is not None:
+            methods = tables["collar"]["survey_method"].value_counts()
+            manifest["collar_methods"] = {str(k): int(v) for k, v in sorted(methods.items())}
+            kinds = pd.Series(instruments).value_counts()
+            manifest["survey_instruments"] = {str(k): int(v) for k, v in sorted(kinds.items())}
+            manifest["survey_disturbance"] = disturbance
+            manifest["n_survey_disturbance_detectable"] = sum(x["detectable"] for x in disturbance)
         dataset = SyntheticDataset(tables=tables, manifest=manifest)
         dataset.truth_tables = {"true_log": logged.true_log}
         if truth:

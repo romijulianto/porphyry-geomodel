@@ -1,10 +1,20 @@
-"""Reads the six drillhole CSV tables into the domain database (``DrillholeRepository``)."""
+"""Reads the drillhole CSV tables into the domain database (``DrillholeRepository``).
 
+Raw tables as ``pgm synth`` writes them are the deliveries of the field (spec 004): collars on
+SRGI2013 / UTM 50S with ellipsoidal heights, downhole readings in the north reference of their
+instrument. They are converted to the mine grid on load through a ``RawGeoreference``, so every
+use case downstream receives mine-grid positions, reduced levels and mine-grid azimuths. Curated
+tables (and older files) are already on the mine grid and need no georeference.
+"""
+
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
+from porphyry_geomodel.application.geodesy_ports import RawGeoreference
+from porphyry_geomodel.domain.azimuth import NorthReference
 from porphyry_geomodel.domain.core_records import (
     AlterationInterval,
     CoreRun,
@@ -20,9 +30,14 @@ from porphyry_geomodel.domain.drillhole import (
     SurveyStation,
     ValueFlag,
 )
+from porphyry_geomodel.domain.georeference import CollarPosition
 from porphyry_geomodel.domain.qc_records import Crm, QcSample, QcType
 
 SENTINELS = {-99.0, -999.0, -9999.0}
+
+
+class GeoreferenceMissingError(ValueError):
+    """Delivered (not mine-grid) tables were read without the site georeference."""
 
 
 def parse_assay_cell(raw: str) -> tuple[float | None, ValueFlag]:
@@ -65,6 +80,36 @@ def _float_or_none(text: str) -> float | None:
     return float(text) if text.strip() else None
 
 
+def _collar(r: dict[str, str], position: CollarPosition | None) -> Collar:
+    """One collar row; ``position`` is the mine-grid position derived from a delivered fix."""
+    if position is None:
+        x, y, z = float(r["x_mine"]), float(r["y_mine"]), float(r["z_rl"])
+        undulation = _float_or_none(_opt(r, "geoid_n_m"))
+    else:
+        x, y, z, undulation = position.x, position.y, position.rl, position.undulation_m
+    return Collar(
+        hole_id=r["hole_id"],
+        x=x,
+        y=y,
+        z=z,
+        max_depth=float(r["max_depth"]),
+        hole_type=r["hole_type"],
+        drilled_on=_date(r["drilled_on"]),
+        precollar_m=float(_opt(r, "precollar_m", "0") or 0.0),
+        plan_azimuth=_float_or_none(_opt(r, "plan_azimuth")),
+        plan_dip=_float_or_none(_opt(r, "plan_dip")),
+        survey_confidence=_opt(r, "survey_confidence", "HIGH") or "HIGH",
+        survey_method=_opt(r, "survey_method"),
+        easting=_float_or_none(_opt(r, "easting")),
+        northing=_float_or_none(_opt(r, "northing")),
+        ellipsoidal_height_m=_float_or_none(_opt(r, "ellipsoidal_height_m")),
+        geoid_undulation_m=undulation,
+        survey_epoch=_float_or_none(_opt(r, "epoch")),
+        accuracy_m=_float_or_none(_opt(r, "accuracy_m")),
+        accuracy_v_m=_float_or_none(_opt(r, "accuracy_v_m")),
+    )
+
+
 def _assay_value(raw: str, flag: str | None) -> tuple[float | None, ValueFlag]:
     """One assay cell; an explicit flag column (curated tables) wins over the cell syntax."""
     value, parsed = parse_assay_cell(raw)
@@ -83,38 +128,70 @@ class CsvDrillholeRepository:
     columns (RC pre-collar, planned orientation, laboratory fields) may be missing from older files.
     """
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, georeference: RawGeoreference | None = None) -> None:
+        """``georeference`` converts delivered collars and readings; mine-grid files need none."""
         self._dir = directory
+        self._georef = georeference
+
+    def _require_georeference(self, table: str) -> RawGeoreference:
+        if self._georef is None:
+            raise GeoreferenceMissingError(
+                f"{table}.csv in {self._dir} is not on the mine grid (delivered collars or "
+                "readings in their own north reference): load it with the site georeference"
+            )
+        return self._georef
+
+    def _collars(self) -> tuple[Collar, ...]:
+        rows: list[dict[str, str]] = _read(self._dir / "collar.csv").to_dict("records")
+        positions: Sequence[CollarPosition | None]
+        if rows and "x_mine" not in rows[0]:
+            georef = self._require_georeference("collar")
+            positions = georef.collars_to_mine(
+                [float(r["easting"]) for r in rows],
+                [float(r["northing"]) for r in rows],
+                [float(r["ellipsoidal_height_m"]) for r in rows],
+            )
+        else:
+            positions = [None] * len(rows)
+        return tuple(_collar(r, p) for r, p in zip(rows, positions, strict=True))
+
+    def _surveys(self) -> tuple[SurveyStation, ...]:
+        out: list[SurveyStation] = []
+        for r in _read(self._dir / "survey.csv").to_dict("records"):
+            reading = float(r["azimuth"])
+            ref = NorthReference(_opt(r, "north_ref", "MINE") or "MINE")
+            declination = _float_or_none(_opt(r, "declination_applied"))
+            if ref is NorthReference.MINE:
+                azimuth = reading
+                raw = _float_or_none(_opt(r, "azimuth_raw"))
+                raw_ref = _opt(r, "north_ref_raw") or "MINE"
+            else:
+                georef = self._require_georeference("survey")
+                azimuth = georef.azimuth_to_mine(reading, ref, declination)
+                raw, raw_ref = reading, ref.value
+            out.append(
+                SurveyStation(
+                    r["hole_id"],
+                    float(r["depth"]),
+                    azimuth,
+                    float(r["dip"]),
+                    _opt(r, "source", "measured") or "measured",
+                    instrument=_opt(r, "instrument"),
+                    north_ref_raw=raw_ref,
+                    azimuth_raw=reading if raw is None else raw,
+                    survey_date=_date(_opt(r, "survey_date")),
+                    declination_applied=declination,
+                    mag_field_nt=_float_or_none(_opt(r, "mag_field_nt")),
+                    mag_dip_deg=_float_or_none(_opt(r, "mag_dip_deg")),
+                )
+            )
+        return tuple(out)
 
     def load(self) -> DrillholeDatabase:
         """Read every table without assuming integrity."""
         d = self._dir
-        collars = tuple(
-            Collar(
-                hole_id=r["hole_id"],
-                x=float(r["x_mine"]),
-                y=float(r["y_mine"]),
-                z=float(r["z_rl"]),
-                max_depth=float(r["max_depth"]),
-                hole_type=r["hole_type"],
-                drilled_on=_date(r["drilled_on"]),
-                precollar_m=float(_opt(r, "precollar_m", "0") or 0.0),
-                plan_azimuth=_float_or_none(_opt(r, "plan_azimuth")),
-                plan_dip=_float_or_none(_opt(r, "plan_dip")),
-                survey_confidence=_opt(r, "survey_confidence", "HIGH") or "HIGH",
-            )
-            for r in _read(d / "collar.csv").to_dict("records")
-        )
-        surveys = tuple(
-            SurveyStation(
-                r["hole_id"],
-                float(r["depth"]),
-                float(r["azimuth"]),
-                float(r["dip"]),
-                _opt(r, "source", "measured") or "measured",
-            )
-            for r in _read(d / "survey.csv").to_dict("records")
-        )
+        collars = self._collars()
+        surveys = self._surveys()
         assays: list[Assay] = []
         assay_table = _read(d / "assay.csv")
         flagged = {"cu_flag", "au_flag"} <= set(assay_table.columns)
@@ -261,7 +338,7 @@ class CuratedCsvRepository(CsvDrillholeRepository):
 
     def __init__(self, directory: Path) -> None:
         """``directory`` is the folder that ``CsvCurationStore`` writes the curated tables to."""
-        super().__init__(directory)
+        super().__init__(directory, None)
         self._directory = directory
 
     def load(self) -> DrillholeDatabase:

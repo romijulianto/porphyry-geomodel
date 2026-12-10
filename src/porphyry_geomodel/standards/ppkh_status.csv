@@ -1,5 +1,5 @@
 code,description
-NOT_REQUIRED,No borrow-use approval needed
-REQUIRED_NOT_HELD,Borrow-use approval (PPKH) needed and not held
-APPROVED_SYNTHETIC,Borrow-use approval held (synthetic case)
-NOT_PERMITTED,Mining not permitted in the synthetic case
+NOT_REQUIRED,No forest-area use approval needed
+REQUIRED_NOT_HELD,Forest-area use approval (PPKH) needed and not held
+APPROVED_SYNTHETIC,Forest-area use approval (PPKH) held (synthetic case)
+OPEN_PIT_PROHIBITED,"Protection forest: open-pit mining prohibited (UU 41/1999 Pasal 38(4), as amended by UU 6/2023); underground mining only, under a PPKH (PP 23/2021 Pasal 92 and 94)"

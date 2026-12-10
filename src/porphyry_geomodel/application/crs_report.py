@@ -52,9 +52,14 @@ class CrsReport:
         shifts = [c.datum_shift_m for c in self.legacy_collars]
         return (min(shifts), max(shifts)) if shifts else (0.0, 0.0)
 
+    @property
+    def datum_shift_text(self) -> str:
+        """The shift range at centimetre resolution, one value when both ends round alike."""
+        lo, hi = (f"{v:.2f}" for v in self.datum_shift_range_m)
+        return f"{lo} m at every legacy collar" if lo == hi else f"{lo}-{hi} m"
+
     def to_markdown(self) -> str:
         """Human-readable report (synthetic, fictional location)."""
-        lo, hi = self.datum_shift_range_m
         lines = [
             "# CRS chain report",
             "",
@@ -68,7 +73,9 @@ class CrsReport:
             f"- Reference point (SRGI2013): lon {to_dms(self.reference_lon, is_latitude=False)}, "
             f"lat {to_dms(self.reference_lat, is_latitude=True)}",
             f"- Round trip mine -> UTM -> WGS 84 -> UTM -> mine over {self.n_points} collars: "
-            f"max error {self.roundtrip_max_error_m * 1000:.6f} mm (limit 1 mm)",
+            f"max error {self.roundtrip_max_error_m * 1000:.6f} mm (limit 1 mm). A consistency "
+            "check of the code path (the inverse undoes the forward), not an accuracy check: "
+            "accuracy comes from the survey and from the stated accuracy of each operation",
             "",
             "## Legacy datum",
             "",
@@ -76,7 +83,7 @@ class CrsReport:
             f"- Stated accuracy: {self.operation.accuracy_m:g} m",
             f"- From {self.operation.source_crs} to {self.operation.target_crs}",
             f"- Treating legacy numbers as WGS 84 (no datum shift) would misplace collars by "
-            f"{lo:.1f}-{hi:.1f} m.",
+            f"{self.datum_shift_text}.",
             "- Legacy coordinates here are synthetic: generated with the inverse of the same",
             "  operation, so the residual proves wiring and sign, not the operation's accuracy;",
             f"  the real uncertainty is the stated {self.operation.accuracy_m:g} m.",

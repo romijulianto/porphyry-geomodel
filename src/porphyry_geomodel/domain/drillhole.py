@@ -41,6 +41,16 @@ class Collar:
     plan_azimuth: float | None = None  # planned orientation, used when no survey exists
     plan_dip: float | None = None
     survey_confidence: str = "HIGH"  # ``LOW`` when the orientation is the plan, not a survey
+    # The collar pickup as the surveyor delivered it (spec 004, AC65). ``x``, ``y`` and ``z`` are
+    # derived from it on load; files without these fields leave them empty.
+    survey_method: str = ""  # e.g. RTK_GNSS, DGPS
+    easting: float | None = None  # SRGI2013 / UTM zone 50S (EPSG:9490): the primary position
+    northing: float | None = None
+    ellipsoidal_height_m: float | None = None  # h above the ellipsoid (GNSS)
+    geoid_undulation_m: float | None = None  # N used for RL = h - N + rl offset
+    survey_epoch: float | None = None  # decimal year of the pickup
+    accuracy_m: float | None = None  # stated horizontal accuracy (1 sigma)
+    accuracy_v_m: float | None = None  # stated vertical accuracy (1 sigma)
 
 
 @dataclass(frozen=True)
@@ -51,7 +61,17 @@ class SurveyStation:
     depth: float
     azimuth: float
     dip: float
-    source: str = "measured"  # ``planned`` for a station built from the planned orientation
+    source: str = "measured"  # ``planned``; ``azimuth_interpolated`` (disturbed magnetic reading)
+    # The reading as the survey contractor delivered it (spec 004, AC64). ``azimuth`` is always the
+    # mine-grid azimuth; ``azimuth_raw`` is the reading in its own north reference ``north_ref_raw``
+    # (``MAG``, ``TRUE``, ``GRID`` or ``MINE``).
+    instrument: str = ""  # e.g. MAG_SS (magnetic single-shot), GYRO_NS (north-seeking gyro)
+    north_ref_raw: str = "MINE"
+    azimuth_raw: float | None = None
+    survey_date: date | None = None
+    declination_applied: float | None = None  # deg east, magnetic -> true (MAG readings only)
+    mag_field_nt: float | None = None  # total field the magnetic tool measured
+    mag_dip_deg: float | None = None  # dip of the field the magnetic tool measured
 
 
 @dataclass(frozen=True)

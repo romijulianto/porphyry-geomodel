@@ -16,6 +16,16 @@ Tables = dict[str, pd.DataFrame]
 Details = dict[str, list[dict[str, Any]]]
 
 
+def _shift(frame: pd.DataFrame, rows: pd.Index | int, column: str, delta: float) -> None:
+    """Add ``delta`` to numeric cells, whether stored as numbers or as formatted strings."""
+    if pd.api.types.is_numeric_dtype(frame[column]):
+        frame.loc[rows, column] = frame.loc[rows, column] + delta
+        return
+    index = rows if isinstance(rows, pd.Index) else pd.Index([rows])
+    for row in index:
+        frame.loc[row, column] = f"{float(frame.loc[row, column]) + delta:.3f}"
+
+
 def _take(pool: list[str], n: int, label: str) -> list[str]:
     if len(pool) < n:
         raise ValueError(f"not enough holes left to inject {n} x {label}")
@@ -68,14 +78,17 @@ def inject_defects(
     for hole in _take(pool, counts.missing_survey, "missing survey"):
         tables["survey"] = survey = survey[survey["hole_id"] != hole]
         details.setdefault(DefectType.MISSING_SURVEY, []).append({"hole_id": hole})
+    # A delivered collar table holds the surveyed fix (easting, ellipsoidal height); an export
+    # already reduced to the mine grid holds x_mine and z_rl. The defect moves the same field.
+    east, height = ("x_mine", "z_rl") if "x_mine" in collar else ("easting", "ellipsoidal_height_m")
     for hole in _take(pool, counts.duplicate_collar, "duplicate collar"):
         dup = collar[collar["hole_id"] == hole].copy()
-        dup["x_mine"] = dup["x_mine"] + 0.8
+        _shift(dup, dup.index, east, 0.8)
         collar = pd.concat([collar, dup], ignore_index=True)
         details.setdefault(DefectType.DUPLICATE_COLLAR, []).append({"hole_id": hole})
     for hole in _take(pool, counts.collar_elevation_outlier, "elevation outlier"):
         idx = collar.index[collar["hole_id"] == hole][0]
-        collar.loc[idx, "z_rl"] += counts.elevation_shift_m
+        _shift(collar, idx, height, counts.elevation_shift_m)
         details.setdefault(DefectType.COLLAR_ELEVATION_OUTLIER, []).append({"hole_id": hole})
     tables["collar"] = collar
 

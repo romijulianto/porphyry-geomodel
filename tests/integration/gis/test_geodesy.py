@@ -34,11 +34,67 @@ def test_srgi2013_epsg_codes_come_from_the_database(report: GeodesyReport) -> No
     assert "INAGeoid2020" in d.compound.name
 
 
-def test_wgs84_differs_from_srgi2013_by_about_eighteen_centimetres(report: GeodesyReport) -> None:
-    assert report.wgs84.horizontal_m == pytest.approx(0.183, abs=0.02)
-    assert report.wgs84.accuracy_m == pytest.approx(1.2)
-    # the epoch drift is the larger part and is stated separately
-    assert 0.3 < report.epoch_drift_m < 0.6
+def test_the_static_wgs84_figure_is_a_routing_artefact_inside_its_own_accuracy(
+    report: GeodesyReport,
+) -> None:
+    w = report.wgs84
+    assert w.horizontal_m == pytest.approx(0.183, abs=0.02)
+    assert w.accuracy_m == pytest.approx(1.2)
+    assert any(step.is_null for step in w.steps)
+    assert w.horizontal_m < (w.accuracy_m or 0.0)
+
+
+def test_the_physical_difference_is_sunda_plate_motion_since_2012(report: GeodesyReport) -> None:
+    v = report.plate_velocity
+    assert v.speed_m_per_yr == pytest.approx(0.0314, abs=0.0005)
+    assert v.azimuth_deg == pytest.approx(111.9, abs=0.5)
+    de, dn = report.plate_displacement_m
+    assert math.hypot(de, dn) == pytest.approx(0.469, abs=0.005)
+    assert report.epoch_drift_m == pytest.approx(math.hypot(de, dn))
+
+
+def test_the_report_never_adds_the_artefact_to_the_physical_effect(
+    gis_workspace: GisWorkspace, report: GeodesyReport
+) -> None:
+    text = (gis_workspace.settings.paths.outputs_dir / "crs" / "geodesy_report.md").read_text(
+        encoding="utf-8"
+    )
+    total = report.wgs84.horizontal_m + report.epoch_drift_m
+    assert f"{total:.2f} m" not in text
+    assert "0.63" not in text
+    assert "null" in text
+    assert "ITRF2008" in text
+    assert "2012.0" in text
+    assert "Peraturan BIG" in text
+
+
+def test_fitted_scale_and_rotation_carry_standard_errors(
+    gis_workspace: GisWorkspace, report: GeodesyReport
+) -> None:
+    fit = report.fit
+    assert fit.scale_sd == pytest.approx(4.1e-6, abs=0.2e-6)
+    assert fit.rotation_sd_deg == pytest.approx(0.000235, abs=0.00002)
+    # the fitted scale is the PROJ combined factor within its standard error
+    assert abs(report.fitted_vs_computed_scale_ppm) < fit.scale_sd * 1e6
+    text = (gis_workspace.settings.paths.outputs_dir / "crs" / "geodesy_report.md").read_text(
+        encoding="utf-8"
+    )
+    assert "+/- 4.1 ppm" in text
+
+
+def test_hand_coded_transverse_mercator_reproduces_proj_at_the_control_points(
+    report: GeodesyReport,
+) -> None:
+    check = report.tm_check
+    assert len(check.rows) == len(report.fit.residuals) + 1  # control points and reference point
+    assert check.max_position_m < 1e-6
+    assert check.max_scale_difference < 1e-9
+
+
+def test_the_magnetic_reference_is_the_same_wmm_query(report: GeodesyReport) -> None:
+    d = report.declination
+    assert (d.inclination_deg, d.total_field_nt) == (-18.999, 42080.0)
+    assert "WMM-2025" in d.field_source
 
 
 def test_geoid_undulation_is_egm2008_through_proj_and_nonzero() -> None:

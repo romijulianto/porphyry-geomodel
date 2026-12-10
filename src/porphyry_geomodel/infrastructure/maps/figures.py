@@ -34,7 +34,7 @@ DIAGRAM_RECT = (RIGHT, 0.128, RIGHT_W, 0.150)  # declination and convergence dia
 FOREST_STYLES = (
     ("HPT", "#b5d99c", "", "Limited production forest, PPKH needed (synthetic)"),
     ("HP", "#6fb36f", "//", "Production forest, PPKH held (synthetic)"),
-    ("HL", "#2e7d32", "xx", "Protection forest, no mining (synthetic)"),
+    ("HL", "#2e7d32", "xx", "Protection forest, open-pit mining prohibited (synthetic)"),
 )
 PLAN_STYLES = (
     ("MIN", "#c76a00", "Spatial plan: mining zone (synthetic)"),

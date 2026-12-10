@@ -12,6 +12,10 @@ Sign conventions (all azimuths clockwise from north, degrees):
 A gyro tool north-seeks true north: it needs no declination. A magnetic tool (compass, magnetic
 single-shot, fluxgate) needs the declination of the survey date, and in magnetite-rich rock the
 local field is distorted well beyond the model value: gyro is preferred there.
+
+A delivered survey reading names its north reference (``NorthReference``): ``MAG`` needs the
+declination of the survey date, ``TRUE`` (a north-seeking gyro) needs none, ``GRID`` is already on
+the UTM grid and ``MINE`` on the mine grid.
 """
 
 from dataclasses import dataclass
@@ -23,6 +27,15 @@ class InstrumentKind(StrEnum):
 
     MAGNETIC = "magnetic"
     GYRO = "gyro"
+
+
+class NorthReference(StrEnum):
+    """North that a delivered azimuth refers to (the ``north_ref`` code of the survey table)."""
+
+    MAG = "MAG"
+    TRUE = "TRUE"
+    GRID = "GRID"
+    MINE = "MINE"
 
 
 def normalize_azimuth(value: float) -> float:
@@ -61,3 +74,34 @@ class AzimuthChain:
         true = normalize_azimuth(grid + self.convergence_deg)
         offset = self.declination_deg if kind is InstrumentKind.MAGNETIC else 0.0
         return normalize_azimuth(true - offset)
+
+    def _offset_to_mine(self, ref: NorthReference, declination_deg: float | None) -> float:
+        """Angle added to a reading in ``ref`` to give the mine-grid azimuth."""
+        if ref is NorthReference.MINE:
+            return 0.0
+        offset = -self.mine_rotation_deg
+        if ref is NorthReference.GRID:
+            return offset
+        offset -= self.convergence_deg
+        if ref is NorthReference.TRUE:
+            return offset
+        if declination_deg is None:
+            raise ValueError("a magnetic (MAG) reading needs the declination of its survey date")
+        return offset + declination_deg
+
+    def reference_to_mine(
+        self, reading_deg: float, ref: NorthReference, declination_deg: float | None = None
+    ) -> float:
+        """A delivered reading in its own north reference to the mine grid.
+
+        ``declination_deg`` is the declination of the survey date (east positive); it is required
+        for ``MAG`` and ignored otherwise. The chain's own declination is not used here, because a
+        reading carries the declination of its own date.
+        """
+        return normalize_azimuth(reading_deg + self._offset_to_mine(ref, declination_deg))
+
+    def mine_to_reference(
+        self, mine_deg: float, ref: NorthReference, declination_deg: float | None = None
+    ) -> float:
+        """Inverse of ``reference_to_mine``: what a tool referenced to ``ref`` would read."""
+        return normalize_azimuth(mine_deg - self._offset_to_mine(ref, declination_deg))

@@ -13,16 +13,29 @@ Layer naming and metadata rules are in `data-standards.md`.
 | Table | Field | Type | Unit | Description |
 |---|---|---|---|---|
 | `collar` | `hole_id` | text | | Hole identifier (`BH001`...) |
-| | `x_mine`, `y_mine` | number | m | Mine-grid easting and northing |
-| | `z_rl` | number | m | Collar reduced level (elevation + 1000) |
+| | `survey_method` | code | | How the collar was picked up, code list `survey_method` (the generator writes `RTK_GNSS` and `DGPS`) |
+| | `easting`, `northing` | number | m | **Primary position**: SRGI2013 / UTM zone 50S (EPSG:9490), as the surveyor delivers it |
+| | `ellipsoidal_height_m` | number | m | GNSS height above the ellipsoid (h), not an elevation |
+| | `epoch` | number | decimal year | Observation epoch of the pickup |
+| | `accuracy_m`, `accuracy_v_m` | number | m | Stated horizontal and vertical accuracy of the method (RTK 0.02/0.03, DGPS 0.5/1.0); metadata, no error is simulated (TD-020) |
 | | `max_depth` | number | m | Hole length |
 | | `hole_type` | code | | `DD` diamond core, `RCD` RC pre-collar with a diamond tail |
 | | `drilled_on` | date | | Start date |
 | | `precollar_m` | number | m | RC pre-collar depth (0 for a fully cored hole); no core, recovery or density exists above it |
 | | `plan_azimuth`, `plan_dip` | number | deg | Planned orientation; used only when a hole has no survey (curation then flags it `survey_confidence = LOW`) |
 | `survey` | `hole_id`, `depth` | text, number | m | Downhole station |
-| | `azimuth` | number | deg | Clockwise from mine-grid north |
+| | `azimuth` | number | deg | Reading clockwise from the instrument's north, `north_ref` |
 | | `dip` | number | deg | Negative downward (-90 vertical down) |
+| | `instrument` | code | | `MAG_SS` magnetic single-shot, `MAG_MS` magnetic multishot, `GYRO_NS` north-seeking gyro (code list `survey_instrument`) |
+| | `north_ref` | code | | North of the reading: `MAG` magnetic, `TRUE`, `GRID` (UTM), `MINE` (code list `north_ref`) |
+| | `survey_date` | date | | Date of the reading (sets the WMM field and declination of a magnetic reading) |
+| | `declination_applied` | number | deg | WMM declination of the survey date, east positive, for `MAG` readings; empty otherwise |
+| | `mag_field_nt`, `mag_dip_deg` | number | nT, deg | Total field and field dip the magnetic tool saw (the disturbance QC compares them with WMM); empty for a gyro |
+
+On load, `CsvDrillholeRepository` derives the mine-grid collar (`x_mine`, `y_mine` through the
+fitted Helmert transformation; `z_rl = (h - N) + 1000` with N from EGM2008) and converts every
+azimuth to the mine grid through the azimuth chain (`docs/geodesy.md`, section 6; ADR-0021). The
+processed and curated tables carry those mine-grid values next to the delivered ones.
 | `assay` | `sample_id` | text | | Unique sample number |
 | | `hole_id`, `from_m`, `to_m` | | m | Interval (2 m) |
 | | `cu_pct`, `au_ppm` | number | %, g/t | Assay; may hold the injected defects (strings such as `<0.005`, sentinels such as `-99`); empty for an unsampled interval |
@@ -64,7 +77,7 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 
 | File | Fields |
 |---|---|
-| `curated/*.csv` | The **frozen modelling extract**: the tables above after curation, plus `extract_manifest.json` (extract name `BH-extract-<date>-v<n>-<hash>`, cut-off date, SHA-256 of every table, query counts). `assay.csv` gains `cu_flag, au_flag` (`ok`, `below_detection`, `missing`, `sentinel`, `quarantined`) because a curated below-detection value (half the limit) is no longer distinguishable from a measured one, and `qc_status` (`accepted`, `failed_batch`, `blank_adjacent`); `collar.csv` gains `survey_confidence` (`HIGH`, `LOW`) and `survey.csv` gains `source` (`measured`, `planned`). Sampled intervals are never trimmed or merged and no value is interpolated. This is the database that `pgm gis` publishes |
+| `curated/*.csv` | The **frozen modelling extract**: the tables above after curation, plus `extract_manifest.json` (extract name `BH-extract-<date>-v<n>-<hash>`, cut-off date, SHA-256 of every table, query counts). `assay.csv` gains `cu_flag, au_flag` (`ok`, `below_detection`, `missing`, `sentinel`, `quarantined`) because a curated below-detection value (half the limit) is no longer distinguishable from a measured one, and `qc_status` (`accepted`, `failed_batch`, `blank_adjacent`); `collar.csv` holds the derived `x_mine, y_mine, z_rl` next to the delivered position, the geoid undulation `geoid_n_m` and `survey_confidence` (`HIGH`, `LOW`); `survey.csv` holds the mine-grid `azimuth`, the reading as delivered (`azimuth_raw`, `north_ref_raw`) and `source` (`measured`, `planned`). Sampled intervals are never trimmed or merged and no value is interpolated. This is the database that `pgm gis` publishes |
 | `composites.csv` | `hole_id, from_m, to_m` (4 m), `domain` (`<LITH>-<WEATH>`), `x, y, z` (mine grid, interval midpoint), `cu_pct, au_ppm` (length-weighted; below-detection at half the limit), `cu_capped_pct, au_capped_ppm` (99.5th-percentile display caps, not used by the estimate), `cu_length_m, au_length_m` (assayed length) |
 | `cap_thresholds.csv` | Display cap per composite domain and element (99.5th percentile) behind `cu_capped_pct` and `au_capped_ppm`. The estimate does **not** use it: `pgm estimate` applies its own evidence-based top-cut per estimation domain (`estimation/top_cut.csv`; TD-016) |
 | `composite_rejected_holes.csv` | Holes that could not be composited and why |
@@ -127,13 +140,13 @@ with an instruction to run `pgm curate` when that folder is missing.
 
 | Layer | Geometry | EPSG | Fields |
 |---|---|---:|---|
-| `dh_collar_pt3d` | Point Z | 9490 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on, precollar_m, plan_azimuth_deg, plan_dip_deg, survey_confidence` |
+| `dh_collar_pt3d` | Point Z | 9490 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on, precollar_m, plan_azimuth_deg, plan_dip_deg, survey_confidence, survey_method, easting, northing, ellipsoidal_height_m, geoid_n_m, epoch, accuracy_m, accuracy_v_m`; X and Y are the delivered SRGI2013 position, Z is `elevation_m` (orthometric height above EGM2008, after curation) |
 | `dh_trace_ln3d` | LineString Z | 9490 | `hole_id, max_depth_m, n_assays` |
 | `dh_composite_pt3d` | Point Z | 9490 | `hole_id, from_m, to_m, domain, cu_pct, au_ppm, cu_capped_pct, au_capped_ppm` |
 | `dh_legacycollar_pt` | Point | 9490 | `hole_id, easting_legacy, northing_legacy, datum_shift_m, operation, operation_accuracy_m` |
 | `dh_assay_tbl` | table | | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id, lab_method, certificate_no, received_on, reported_on, sample_status, qc_status, cu_dl_pct, au_dl_ppm, cu_unit, au_unit, laboratory` (`flag`: `ok`, `below_detection`, `sentinel`, `missing`, `quarantined`). **Assumed values (the generator writes none of them):** `cu_dl_pct` and `au_dl_ppm` are the detection limits the curation step applies (`qaqc.detection_limits`, 0.001 % Cu and 0.005 g/t Au by default), the same for every row; `cu_unit` is `pct` and `au_unit` is `ppm` (the domain convention: Cu in percent, Au in g/t, which is ppm); `laboratory` is the text before the first dash of `certificate_no` (the generator writes `LFN-<year>-<n>`, so `LFN`), empty when the certificate number is empty. A real database stores the laboratory's own limit and unit per result |
 | `dh_lithology_tbl` | table | | `hole_id, from_m, to_m, lith_code, weathering` |
-| `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg, dip_deg, source` |
+| `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg` (mine grid), `dip_deg, source, instrument, north_ref, azimuth_raw_deg` (as read), `survey_date, declination_deg, mag_field_nt, mag_dip_deg` |
 | `dh_alteration_tbl` | table | | `hole_id, from_m, to_m, alt_code` |
 | `dh_recovery_tbl` | table | | `hole_id, from_m, to_m, recovery_pct, rqd_pct` |
 | `dh_density_tbl` | table | | `hole_id, from_m, to_m, density_t_m3, method`. Used for tonnage: each measurement takes the estimation domain of the logged interval at its midpoint, and the mean per domain replaces the assumed density where the domain has at least `estimation.resource.density_min_measurements` (default 30) measurements (`domain/density.py`) |
@@ -146,7 +159,7 @@ with an instruction to run `pgm curate` when that folder is missing.
 | `dh_extract_table_tbl` | table | | `extract_name, table_file, sha256`: the SHA-256 of every table file of the extract |
 | `geochem_soil_pt` | Point | 9490 | `sample_id, sample_type, collected_on, x_mine, y_mine, elevation_m, cu_ppm, au_ppb, mo_ppm, as_ppm, pb_ppm, zn_ppm` |
 | `geochem_rockchip_pt` | Point | 9490 | as soil plus `lith_code, alteration, weathering` |
-| `geophys_mag_pt` | Point | 9490 | `line_id, station_id, x_mine, y_mine, tmi_nt` (synthetic residual total field, forward-modelled for induced magnetisation at the site's low magnetic latitude: a dipole, not reduced to the pole) |
+| `geophys_mag_pt` | Point | 9490 | `line_id, station_id, x_mine, y_mine, tmi_nt` (synthetic residual total field, forward-modelled for induced magnetisation in the site's WMM-2025 field, inclination -18.999 deg and 42080 nT: a dipole, not reduced to the pole) |
 | `bm_block_pt3d` | Point Z | 9490 | `block_id, x_mine, y_mine, rl_m, lith, weath, domain, cu_ok_pct, au_ok_ppm, class_name`: classified blocks with Cu >= 0.1 %, every second block along each axis (a 20 m grid), Z = elevation |
 | `bm_cu_contour_ln` | LineString | 9490 | `level_pct` (0.2, 0.3, 0.4), `elevation_m, rl_m`: contours of the kriged Cu on horizontal slices every 100 m |
 | `geol_section_ln` | LineString | 9490 | `section_id, length_m`: three section lines perpendicular to the stock elongation |
@@ -156,7 +169,7 @@ with an instruction to run `pgm curate` when that folder is missing.
 | `target_drill_pl` | Polygon | 9490 | `target_id, rank, score, max_score, area_ha, rationale` |
 | `permit_boundary_pl` | Polygon | 9490 | `permit_id, n_vertices, area_ha_geodesic, area_ha_planar, perimeter_m` |
 | `permit_vertex_pt` | Point | 9490 | `permit_id, vertex_no, easting_utm, northing_utm, lon_dms, lat_dms` |
-| `land_forest_pl` | Polygon | 9490 | `zone_id, code, name, area_ha, overlap_ha_permit, ppkh_status`: synthetic forest-area status with a borrow-use approval case |
+| `land_forest_pl` | Polygon | 9490 | `zone_id, code, name, area_ha, overlap_ha_permit, ppkh_status`: synthetic forest-area status with a forest-area use approval (PPKH) case; protection forest coded `OPEN_PIT_PROHIBITED` |
 | `land_spatialplan_pl` | Polygon | 9490 | `zone_id, code, name, area_ha, overlap_ha_permit`: synthetic spatial-plan (RTRW-style) zoning |
 | `land_neighbourpermit_pl` | Polygon | 9490 | `zone_id, code, name, area_ha, overlap_ha_permit`: synthetic neighbouring permit |
 | `land_parcel_pl` | Polygon | 9490 | `zone_id, code, name, holder_type, source_epsg, area_ha, overlap_ha_permit`: synthetic parcels quoted on TM-3 (EPSG:23837), reprojected |
@@ -183,7 +196,10 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 | hole type | `DD`, `RC`, `RCD` (RC pre-collar with a diamond tail) |
 | confidence | `HIGH`, `MED`, `LOW` |
 | forest function | `HK`, `HL`, `HPT`, `HP`, `HPK`, `APL` |
-| borrow-use approval status | `NOT_REQUIRED`, `REQUIRED_NOT_HELD`, `APPROVED_SYNTHETIC`, `NOT_PERMITTED` |
+| forest-area use approval (PPKH) status | `NOT_REQUIRED`, `REQUIRED_NOT_HELD`, `APPROVED_SYNTHETIC`, `OPEN_PIT_PROHIBITED` (protection forest: UU 41/1999 Pasal 38(4); underground mining only, under a PPKH) |
+| collar survey method | `RTK_GNSS`, `DGPS`, `STATIC_GNSS`, `TOTAL_STATION`, `HANDHELD_GPS` (the generator writes the first two) |
+| downhole survey instrument | `MAG_SS`, `MAG_MS`, `GYRO_NS`, `PLAN` (planned orientation, no instrument) |
+| north reference | `MAG`, `TRUE`, `GRID`, `MINE` |
 | spatial-plan zone | `MIN`, `PLANT`, `PROT`, `SETTLE` |
 | parcel holder | `COMMUNITY`, `PLANTATION_LEASE` |
 | estimation domain | `POR_HYP`, `HALO_HYP`, `SUPERGENE`, `OXIDE`, `LEACHED`, `WASTE` (dyke, not estimated) |

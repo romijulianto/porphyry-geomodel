@@ -12,17 +12,14 @@ from porphyry_geomodel.application.validate_database import ValidateDatabase
 from porphyry_geomodel.application.validation import default_rules
 from porphyry_geomodel.domain.drillhole import ValueFlag
 from porphyry_geomodel.domain.validation import DefectType
-from porphyry_geomodel.infrastructure.csv_repository import (
-    CsvDrillholeRepository,
-    parse_assay_cell,
-)
+from porphyry_geomodel.infrastructure.csv_repository import parse_assay_cell
 from porphyry_geomodel.infrastructure.qaqc_charts import MatplotlibQaqcCharts
 from porphyry_geomodel.infrastructure.reports import FileValidationReportWriter
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.infrastructure.synthetic.dtm import SyntheticDtm
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
-from tests.conftest import small_config
+from tests.conftest import small_config, small_frame, small_raw_repository
 
 VALIDATOR_TYPES = [
     DefectType.OVERLAPPING_INTERVAL,
@@ -43,7 +40,7 @@ def _hashes(directory: Path) -> dict[str, str]:
 
 
 def _generate(seed: int, out: Path) -> dict[str, str]:
-    dataset = SyntheticPorphyryGenerator(small_config(seed)).generate(truth=False)
+    dataset = SyntheticPorphyryGenerator(small_config(seed), small_frame()).generate(truth=False)
     write_dataset(dataset, out, None)
     return _hashes(out)
 
@@ -85,7 +82,7 @@ def test_true_field_is_deterministic_and_masks_air() -> None:
 def test_ac3_validator_counts_match_the_manifest(defective_dir, tmp_path: Path) -> None:
     directory, dataset = defective_dir
     report = ValidateDatabase(
-        CsvDrillholeRepository(directory),
+        small_raw_repository(directory),
         FileValidationReportWriter(tmp_path),
         default_rules(SyntheticDtm(small_config()), 10.0),  # collar RLs are checked against the DTM
     ).execute()
@@ -103,7 +100,7 @@ def test_ac3_validator_counts_match_the_manifest(defective_dir, tmp_path: Path) 
 
 def test_ac3_defect_free_variant_has_zero_issues(clean_dir, tmp_path: Path) -> None:
     report = ValidateDatabase(
-        CsvDrillholeRepository(clean_dir), FileValidationReportWriter(tmp_path)
+        small_raw_repository(clean_dir), FileValidationReportWriter(tmp_path)
     ).execute()
     assert report.error_count == 0
     assert report.is_clean
@@ -115,7 +112,7 @@ def test_ac4_biased_batch_and_blank_contamination_are_flagged(
 ) -> None:
     directory, dataset = defective_dir
     charts = MatplotlibQaqcCharts(tmp_path)
-    review = ReviewQaqc(CsvDrillholeRepository(directory), charts, QaqcThresholds()).execute()
+    review = ReviewQaqc(small_raw_repository(directory), charts, QaqcThresholds()).execute()
     manifest = dataset.manifest["details"]
     biased = {d["batch_id"] for d in manifest[DefectType.BIASED_CRM_BATCH.value]}
     contaminated = {d["sample_id"] for d in manifest[DefectType.BLANK_CONTAMINATION.value]}
@@ -133,7 +130,7 @@ def test_ac4_biased_batch_and_blank_contamination_are_flagged(
 
 
 def test_ac4_clean_variant_has_no_flags(clean_dir, tmp_path: Path) -> None:
-    review = ReviewQaqc(CsvDrillholeRepository(clean_dir), MatplotlibQaqcCharts(tmp_path)).execute()
+    review = ReviewQaqc(small_raw_repository(clean_dir), MatplotlibQaqcCharts(tmp_path)).execute()
     assert review.flagged_batches == ()
     assert review.contaminated_blanks == ()
     assert all(p < 0.15 for p in review.hard_p90.values())
@@ -141,7 +138,7 @@ def test_ac4_clean_variant_has_no_flags(clean_dir, tmp_path: Path) -> None:
 
 def test_repository_parses_cells_and_loads_all_tables(defective_dir) -> None:
     directory, dataset = defective_dir
-    db = CsvDrillholeRepository(directory).load()
+    db = small_raw_repository(directory).load()
     # the assay table also carries the intervals that were not sampled (core loss, status NS)
     assert (
         len(db.assays) == dataset.manifest["n_samples"] + dataset.manifest["n_unsampled_intervals"]
@@ -184,12 +181,14 @@ def test_committed_dataset_matches_its_manifest(tmp_path: Path) -> None:
     """The synthetic CSVs shipped in data/raw validate to exactly the manifest counts."""
     import json
 
+    from porphyry_geomodel.interfaces.georeference import raw_repository
+    from porphyry_geomodel.interfaces.settings import Settings
     from tests.conftest import ROOT
 
     raw = ROOT / "data" / "raw"
     manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
     report = ValidateDatabase(
-        CsvDrillholeRepository(raw),
+        raw_repository(Settings.from_yaml(ROOT / "configs" / "default.yaml"), raw),
         FileValidationReportWriter(tmp_path),
         default_rules(SyntheticDtm(SyntheticConfig()), 10.0),
     ).execute()
@@ -202,7 +201,7 @@ def test_certified_reference_values_survive_write_and_read_unchanged(tmp_path: P
     """The CRM table keeps its certified values and SDs exactly (the other tables stay at 2 dp)."""
     cfg = small_config(1)
     write_dataset(SyntheticPorphyryGenerator(cfg).generate(truth=False), tmp_path, None)
-    loaded = {c.crm_id: c for c in CsvDrillholeRepository(tmp_path).load().crms}
+    loaded = {c.crm_id: c for c in small_raw_repository(tmp_path).load().crms}
     assert set(loaded) == {c.crm_id for c in cfg.qaqc.crms}
     for spec in cfg.qaqc.crms:
         crm = loaded[spec.crm_id]

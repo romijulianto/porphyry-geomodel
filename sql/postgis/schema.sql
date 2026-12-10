@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS std_forest_function (code text PRIMARY KEY, descripti
 CREATE TABLE IF NOT EXISTS std_ppkh_status (code text PRIMARY KEY, description text NOT NULL);
 CREATE TABLE IF NOT EXISTS std_plan_zone   (code text PRIMARY KEY, description text NOT NULL);
 CREATE TABLE IF NOT EXISTS std_parcel_holder (code text PRIMARY KEY, description text NOT NULL);
+CREATE TABLE IF NOT EXISTS std_survey_method (code text PRIMARY KEY, description text NOT NULL);
+CREATE TABLE IF NOT EXISTS std_north_ref   (code text PRIMARY KEY, description text NOT NULL);
+CREATE TABLE IF NOT EXISTS std_survey_instrument (code text PRIMARY KEY, description text NOT NULL);
 
 -- Drillholes -----------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS dh_collar_pt3d (
@@ -68,6 +71,18 @@ CREATE TABLE IF NOT EXISTS dh_collar_pt3d (
     plan_azimuth_deg numeric(6, 2),
     plan_dip_deg  numeric(6, 2),
     survey_confidence text NOT NULL REFERENCES std_confidence (code),
+    survey_method text REFERENCES std_survey_method (code),
+    easting       numeric(12, 3),
+    northing      numeric(12, 3),
+    ellipsoidal_height_m numeric(9, 3),
+    geoid_n_m     numeric(7, 3),
+    epoch         numeric(9, 4),
+    accuracy_m    numeric(6, 3) CHECK (accuracy_m IS NULL OR accuracy_m > 0),
+    accuracy_v_m  numeric(6, 3) CHECK (accuracy_v_m IS NULL OR accuracy_v_m > 0),
+    -- X, Y: the delivered SRGI2013 / UTM 50S fix (easting, northing) where there is one.
+    -- Z: elevation_m, the orthometric height H above EGM2008 after curation, the same vertical
+    -- datum as every other 3D layer (traces, composites, stock TIN); rl_m = H + 1000 m is kept
+    -- as an attribute and ellipsoidal_height_m - geoid_n_m is the delivered H before curation.
     geom          geometry(PointZ, 9490) NOT NULL,
     CONSTRAINT ck_collar_z CHECK (abs(ST_Z(geom) - elevation_m) < 0.01)
 );
@@ -85,6 +100,13 @@ CREATE TABLE IF NOT EXISTS dh_survey_tbl (
     azimuth_deg   numeric(6, 2) NOT NULL CHECK (azimuth_deg >= 0 AND azimuth_deg < 360),
     dip_deg       numeric(6, 2) NOT NULL CHECK (dip_deg BETWEEN -90 AND 90),
     source        text NOT NULL CHECK (source IN ('measured', 'planned')),
+    instrument    text REFERENCES std_survey_instrument (code),
+    north_ref     text REFERENCES std_north_ref (code),
+    azimuth_raw_deg numeric(6, 2) CHECK (azimuth_raw_deg IS NULL OR (azimuth_raw_deg >= 0 AND azimuth_raw_deg < 360)),
+    survey_date   date,
+    declination_deg numeric(6, 3),
+    mag_field_nt  numeric(7, 0),
+    mag_dip_deg   numeric(6, 2),
     PRIMARY KEY (hole_id, depth_m)
 );
 

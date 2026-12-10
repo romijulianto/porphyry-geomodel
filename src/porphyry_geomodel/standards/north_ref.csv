@@ -1,0 +1,5 @@
+code,description
+MAG,Magnetic north at the survey date (magnetic tool; declination applied on load)
+TRUE,True (geodetic) north (north-seeking gyro, or a magnetic reading already corrected)
+GRID,Grid north of SRGI2013 / UTM zone 50S
+MINE,Mine-grid north (an azimuth already reduced to the mine grid)

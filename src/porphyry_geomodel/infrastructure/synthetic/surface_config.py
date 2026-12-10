@@ -44,28 +44,29 @@ class RockChipConfig(_Model):
 class MagneticSurveyConfig(_Model):
     """Ground magnetic survey (synthetic residual total field), N-S lines.
 
-    The total field is forward-modelled for induced magnetisation at the configured field
-    direction: at the low magnetic latitude of the site it is a dipole, not a symmetric bell.
-    The three amplitudes are the peak values the same sources would give at the pole
-    (``inclination_deg=90``); the anomaly at the site is smaller and displaced.
+    The total field is forward-modelled for induced magnetisation of a susceptible layer in the
+    site's geomagnetic field (WMM-2025 inclination and total intensity, injected by the
+    composition root): at the low magnetic latitude of the site it is a dipole, not a symmetric
+    bell. The susceptibilities are SI contrasts against the host rock. They are illustrative,
+    not measured: chosen so that the core alone, in a vertical field of the site's intensity,
+    peaks near 420 nT, the amplitude of the earlier pole-normalised model.
     """
 
     line_spacing: float = Field(default=50.0, gt=0)
     station_spacing: float = Field(default=10.0, gt=0)
     half_width: float = 600.0
-    core_amplitude_nt: float = 420.0  # magnetite-bearing potassic core
+    core_susceptibility_si: float = 0.060  # magnetite-bearing potassic core (illustrative)
     core_width: float = 0.70
-    halo_amplitude_nt: float = -110.0  # magnetite-destructive phyllic ring
+    halo_susceptibility_si: float = -0.016  # magnetite-destructive phyllic ring (illustrative)
     halo_centre: float = 1.25
     halo_width: float = 0.40
-    dyke_amplitude_nt: float = 45.0
+    dyke_susceptibility_si: float = 0.0065
     dyke_width_m: float = 25.0
     noise_sd_nt: float = 3.0
     line_level_sd_nt: float = 2.0
     grid_cell_m: float = Field(default=25.0, gt=0)
-    inclination_deg: float = -26.0  # ILLUSTRATIVE field inclination (down positive): site is S
-    declination_deg: float = 0.3  # field declination in the north-up model frame (grid north)
-    source_depth_m: float = Field(default=60.0, gt=0)  # thin-layer source below the survey plane
+    source_depth_m: float = Field(default=60.0, gt=0)  # top of the source below the survey plane
+    source_thickness_m: float = Field(default=200.0, gt=0)  # vertical extent of the source layer
     model_cell_m: float = Field(default=10.0, gt=0)  # cell of the forward-model grid
 
 

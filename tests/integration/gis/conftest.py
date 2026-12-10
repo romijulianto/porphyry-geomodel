@@ -17,7 +17,6 @@ from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.mesh import SurfaceMesh
 from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
 from porphyry_geomodel.infrastructure.overlay_measure import ShapelyOverlayMeasure
-from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
 from porphyry_geomodel.interfaces import container, geomodel_container
 from porphyry_geomodel.interfaces import gis_container as gc
@@ -43,7 +42,7 @@ class GisWorkspace:
 def gis_workspace(tmp_path_factory: pytest.TempPathFactory) -> GisWorkspace:
     """Generate the small dataset, curate it and publish the GeoPackage once per test session."""
     s = small_settings(tmp_path_factory.mktemp("gis"))
-    dataset = SyntheticPorphyryGenerator(s.synth).generate(defects=True, truth=True)
+    dataset = container.build_generator(s).generate(defects=True, truth=True)
     write_dataset(dataset, s.paths.raw_dir, s.paths.truth_dir)
     geomodel_container.build_curator(s).execute()  # the project database publishes curated data
     container.build_compositor(s).execute()

@@ -61,6 +61,9 @@ CODE_TABLES = {
     "std_ppkh_status": "ppkh_status",
     "std_plan_zone": "plan_zone",
     "std_parcel_holder": "parcel_holder",
+    "std_survey_method": "survey_method",
+    "std_north_ref": "north_ref",
+    "std_survey_instrument": "survey_instrument",
 }
 # GeoPackage layers that are deliberately not loaded, with the reason.
 SKIPPED_LAYERS: dict[str, str] = {

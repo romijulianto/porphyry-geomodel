@@ -5,6 +5,11 @@ dh_collar_pt3d,rl_m,
 dh_collar_pt3d,max_depth_m,
 dh_collar_pt3d,x_mine,
 dh_collar_pt3d,y_mine,
+dh_collar_pt3d,survey_method,survey_method
+dh_collar_pt3d,easting,
+dh_collar_pt3d,northing,
+dh_collar_pt3d,ellipsoidal_height_m,
+dh_collar_pt3d,geoid_n_m,
 dh_trace_ln3d,hole_id,
 dh_trace_ln3d,max_depth_m,
 dh_composite_pt3d,hole_id,
@@ -28,6 +33,8 @@ dh_survey_tbl,hole_id,
 dh_survey_tbl,depth_m,
 dh_survey_tbl,azimuth_deg,
 dh_survey_tbl,dip_deg,
+dh_survey_tbl,instrument,survey_instrument
+dh_survey_tbl,north_ref,north_ref
 geochem_soil_pt,sample_id,
 geochem_soil_pt,sample_type,sample_type
 geochem_soil_pt,collected_on,

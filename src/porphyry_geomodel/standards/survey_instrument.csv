@@ -1,0 +1,5 @@
+code,description
+MAG_SS,Magnetic single-shot read during drilling
+MAG_MS,Magnetic multishot run at the end of the hole
+GYRO_NS,North-seeking gyro run at the end of the hole
+PLAN,Planned orientation (no instrument)

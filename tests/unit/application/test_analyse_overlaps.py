@@ -101,3 +101,15 @@ def test_plain_text_table_is_fixed_width_for_the_sheet() -> None:
     assert lines[0].startswith("Overlap with SYNTHETIC overlays")
     assert any("forest_area" in line and "HPT" in line and "10.00" in line for line in lines)
     assert max(len(line) for line in lines) <= 84
+
+
+def test_protection_forest_prohibits_open_pit_mining_not_all_mining() -> None:
+    hl = OverlayZone(OverlayKind.FOREST, "F3", "HL", "protection", rect(400, 0, 600, 500),
+                     {"ppkh_status": "OPEN_PIT_PROHIBITED"})  # fmt: skip
+    report = AnalyseOverlaps(PlanarMeasure()).execute(PERMIT, [*zones(), hl])
+    note = {(r.category, r.code): r for r in report.rows}[("forest_area", "HL")].note
+    assert "open-pit mining prohibited" in note
+    assert "UU 41/1999 Pasal 38(4)" in note
+    assert "underground" in note
+    assert "PPKH" in note
+    assert "no mining" not in note

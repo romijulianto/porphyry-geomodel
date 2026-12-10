@@ -7,7 +7,6 @@ from porphyry_geomodel.application.review_qaqc import ReviewQaqc
 from porphyry_geomodel.application.validate_database import ValidateDatabase
 from porphyry_geomodel.application.validation import default_rules
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeStore
-from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.permit_containment import ShapelyPermitContainment
 from porphyry_geomodel.infrastructure.qaqc_actions_store import CsvQaqcActionStore
 from porphyry_geomodel.infrastructure.qaqc_charts import MatplotlibQaqcCharts
@@ -15,12 +14,13 @@ from porphyry_geomodel.infrastructure.reports import FileValidationReportWriter
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
 from porphyry_geomodel.interfaces import gis_container as gc
 from porphyry_geomodel.interfaces.geomodel_container import curated_repository, terrain
+from porphyry_geomodel.interfaces.georeference import build_delivery_frame, raw_repository
 from porphyry_geomodel.interfaces.settings import Settings
 
 
 def build_generator(settings: Settings) -> SyntheticPorphyryGenerator:
-    """The synthetic data generator."""
-    return SyntheticPorphyryGenerator(settings.synth)
+    """The synthetic data generator, delivering collars and readings as the surveyors do."""
+    return SyntheticPorphyryGenerator(settings.synth, build_delivery_frame(settings))
 
 
 def build_validator(
@@ -35,7 +35,7 @@ def build_validator(
         gc.build_permit(settings).execute().outline_utm, gc.build_transform(settings)
     )
     return ValidateDatabase(
-        CsvDrillholeRepository(raw_dir or settings.paths.raw_dir),
+        raw_repository(settings, raw_dir),
         FileValidationReportWriter(report_dir or settings.paths.outputs_dir / "validation"),
         default_rules(
             terrain(settings),
@@ -50,7 +50,7 @@ def build_qaqc_review(settings: Settings) -> ReviewQaqc:
     """QA/QC review use case with matplotlib charts under ``outputs/qaqc``."""
     q = settings.qaqc
     return ReviewQaqc(
-        CsvDrillholeRepository(settings.paths.raw_dir),
+        raw_repository(settings),
         MatplotlibQaqcCharts(
             settings.paths.outputs_dir / "qaqc",
             q.warn_sd,

@@ -76,8 +76,11 @@ gis:
     # Horizontal datum: SRGI2013 (EPSG:9470), projected as SRGI2013 / UTM zone 50S (EPSG:9490).
     utm_epsg: 9490
     # The mine grid is the least-squares 2D Helmert fit to these stations (FICTIONAL, synthetic
-    # survey with 1-2 cm noise; design: rotation 27 deg, ground scale 1.0001775). Mine x/y are
-    # mine-grid metres, utm_e/utm_n are SRGI2013 / UTM 50S metres.
+    # survey with 1-2 cm noise, generated with rotation 27 deg and ground scale 1.0001775). The fit
+    # recovers scale 1.0001765 +/- 4.1 ppm and rotation 27.00156 +/- 0.00023 deg (1 sigma); the
+    # PROJ combined factor at the mean collar height is 1.0001764, and the generating scale is
+    # 0.25 standard errors from the fit (geodesy_report.md). Mine x/y are mine-grid metres,
+    # utm_e/utm_n are SRGI2013 / UTM 50S metres.
     control_points:
       - {point_id: CP01, mine_x: 9099.999, mine_y: 19199.995, utm_e: 268834.700, utm_n: 9779695.765}
       - {point_id: CP02, mine_x: 10850.004, mine_y: 19250.019, utm_e: 270416.919, utm_n: 9778945.674}

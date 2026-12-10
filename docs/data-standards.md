@@ -80,7 +80,10 @@ the PostGIS DDL is held to the same keys by the constraint-parity test.
 | hole type | `hole_type.csv` | DD, RC, RCD (RC pre-collar with a diamond tail) |
 | confidence | `confidence.csv` | HIGH, MED, LOW |
 | forest function | `forest_function.csv` | HK, HL, HPT, HP, HPK, APL |
-| borrow-use approval status | `ppkh_status.csv` | NOT_REQUIRED, REQUIRED_NOT_HELD, APPROVED_SYNTHETIC, NOT_PERMITTED |
+| forest-area use approval (PPKH) status | `ppkh_status.csv` | NOT_REQUIRED, REQUIRED_NOT_HELD, APPROVED_SYNTHETIC, OPEN_PIT_PROHIBITED (protection forest, UU 41/1999 Pasal 38(4); ADR-0020) |
+| collar survey method | `survey_method.csv` | RTK_GNSS, DGPS, STATIC_GNSS, TOTAL_STATION, HANDHELD_GPS |
+| downhole survey instrument | `survey_instrument.csv` | MAG_SS, MAG_MS, GYRO_NS, PLAN |
+| north reference of a reading | `north_ref.csv` | MAG, TRUE, GRID, MINE |
 | spatial-plan zone | `plan_zone.csv` | MIN, PLANT, PROT, SETTLE |
 | parcel holder | `parcel_holder.csv` | COMMUNITY, PLANTATION_LEASE |
 
@@ -112,7 +115,7 @@ orthometric above EGM2008 (EPSG:3855), stated per 3D layer in `meta_layer.vertic
 (`STD-VDATUM`). The reasoning, the numbers at the site and the legacy datums are in
 `docs/geodesy.md` (ADR-0011).
 
-The layers of theme `land` are synthetic overlays (forest-area status with a borrow-use approval
-case, spatial plan, neighbouring permit, TM-3 parcels) and their titles say so; they are not
+The layers of theme `land` are synthetic overlays (forest-area status with a forest-area use
+approval (PPKH) case and a protection forest where open-pit mining is prohibited, spatial plan, neighbouring permit, TM-3 parcels) and their titles say so; they are not
 statements about any real area. `permit_overlap_tbl` holds the overlap of the permit with them in
 hectares (ADR-0013).

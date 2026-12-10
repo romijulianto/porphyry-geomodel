@@ -1,0 +1,6 @@
+code,description
+RTK_GNSS,Real-time kinematic GNSS from the project base station (centimetre class)
+DGPS,Code-differential GNSS (decimetre to metre class)
+STATIC_GNSS,Post-processed static GNSS session
+TOTAL_STATION,Total station traverse from survey control
+HANDHELD_GPS,Autonomous handheld GNSS (metre class; reconnaissance only)

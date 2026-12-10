@@ -24,7 +24,6 @@ from porphyry_geomodel.application.gis_model import LayerData, wkt_point
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers
 from porphyry_geomodel.domain.standards import duplicate_keys
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
-from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.postgis_layers import (
     CODE_TABLES,
     EXTENSION_FILES,
@@ -33,6 +32,7 @@ from porphyry_geomodel.infrastructure.postgis_layers import (
 )
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.interfaces import gis_container as gc
+from porphyry_geomodel.interfaces.georeference import raw_repository
 from tests.integration.gis.conftest import GisWorkspace
 
 SCHEMA = SQL_DIR / "schema.sql"
@@ -340,7 +340,7 @@ def test_the_raw_database_would_have_been_rejected_by_postgis(gis_workspace: Gis
     """Regression: the raw records (duplicate sample ids and more) must trip the parity rules."""
     s = gis_workspace.settings
     raw_layers, _ = BuildProjectLayers(
-        CsvDrillholeRepository(s.paths.raw_dir),
+        raw_repository(s),
         CsvCompositeSource(s.paths.processed_dir),
         gc.build_surface_store(s),
         gc.build_transform(s),

@@ -16,7 +16,8 @@ from numpy.typing import NDArray
 from scipy.interpolate import RegularGridInterpolator
 
 from porphyry_geomodel.domain.crs import MineGridTransform
-from porphyry_geomodel.domain.magnetics import forward_induced_tmi
+from porphyry_geomodel.domain.geomagnetic import FieldValue
+from porphyry_geomodel.domain.magnetics import induced_layer_tmi
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.infrastructure.synthetic.geology import UNIT_CODES, GeologyModel
 from porphyry_geomodel.infrastructure.synthetic.surface_config import (
@@ -52,10 +53,17 @@ def _response(spec: ElementResponse, r: Array, cap: Array) -> Array:
 class SurfaceSurveyGenerator:
     """Generates soil, rock-chip and magnetic data for the Bukit Hijau prospect."""
 
-    def __init__(self, synth: SyntheticConfig, surface: SurfaceSurveyConfig) -> None:
-        """Share the deposit geometry with the drillhole generator."""
+    def __init__(
+        self, synth: SyntheticConfig, surface: SurfaceSurveyConfig, field: FieldValue
+    ) -> None:
+        """Share the deposit geometry with the drillhole generator.
+
+        ``field`` is the inducing geomagnetic field at the site, its declination reduced to the
+        north-up (UTM grid) frame of the forward model.
+        """
         self.synth = synth
         self.cfg = surface
+        self.field = field
         self.geology = GeologyModel(synth)
         self._seed = synth.seed + surface.seed_offset
 
@@ -176,32 +184,24 @@ class SurfaceSurveyGenerator:
         nx, ny = np.cos(strike), -np.sin(strike)  # horizontal normal to the dyke strike
         dist = (x - (g.centre_e + d.offset_e)) * nx + (y - (g.centre_n + d.offset_n)) * ny
         return np.asarray(
-            m.core_amplitude_nt * self._core(e, n)
-            + m.halo_amplitude_nt * np.exp(-(((r - m.halo_centre) / m.halo_width) ** 2))
-            + m.dyke_amplitude_nt * np.exp(-((dist / m.dyke_width_m) ** 2)),
+            m.core_susceptibility_si * self._core(e, n)
+            + m.halo_susceptibility_si * np.exp(-(((r - m.halo_centre) / m.halo_width) ** 2))
+            + m.dyke_susceptibility_si * np.exp(-((dist / m.dyke_width_m) ** 2)),
             dtype=float,
         )
 
     def _forward_total_field(self, e: Array, n: Array) -> Array:
-        """Induced total-field anomaly (nT) at north-up offsets from the prospect centre.
-
-        The gain makes the core alone, at the pole, peak at ``core_amplitude_nt``; the same gain
-        then applies at the configured field direction.
-        """
+        """Induced total-field anomaly (nT) at north-up offsets from the prospect centre."""
         m = self.cfg.mag
         reach = float(np.hypot(e, n).max()) + 100.0
         axis = np.arange(-reach, reach + m.model_cell_m, m.model_cell_m)
         ee, nn = np.meshgrid(axis, axis[::-1])  # rows run north to south
-        pole = forward_induced_tmi(
-            m.core_amplitude_nt * self._core(ee, nn), m.model_cell_m, m.source_depth_m, 90.0, 0.0
-        )
-        gain = m.core_amplitude_nt / float(pole.max())
-        field = gain * forward_induced_tmi(
+        field = induced_layer_tmi(
             self._susceptibility(ee, nn),
             m.model_cell_m,
             m.source_depth_m,
-            m.inclination_deg,
-            m.declination_deg,
+            m.source_thickness_m,
+            self.field,
         )
         interp = RegularGridInterpolator(
             (axis, axis), field[::-1], bounds_error=False, fill_value=0.0
@@ -211,9 +211,9 @@ class SurfaceSurveyGenerator:
     def magnetics(self) -> pd.DataFrame:
         """Ground magnetic readings along N-S lines (synthetic residual TMI, nT).
 
-        Forward-modelled induced anomaly at the configured (illustrative) field inclination: a
-        dipole at low magnetic latitude. It is not reduced to the pole (unstable here); the
-        analytic signal is computed from it downstream.
+        Forward-modelled induced anomaly in the site's WMM-2025 field (inclination about -19 deg,
+        42 080 nT): a dipole at low magnetic latitude. It is not reduced to the pole (unstable
+        here); the analytic signal is computed from it downstream.
         """
         m, g = self.cfg.mag, self.synth.mine_grid
         rng = np.random.default_rng(self._seed + 3)

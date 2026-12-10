@@ -22,7 +22,11 @@ class ControlPointSettings(_Model):
 
 
 def _default_control_points() -> list[ControlPointSettings]:
-    """Five synthetic stations (design: rotation 27 deg, ground scale 1.0001775, sigma 1-2 cm)."""
+    """Five synthetic stations, generated with rotation 27 deg, scale 1.0001775 and 1-2 cm noise.
+
+    The least-squares fit recovers scale 1.0001765 +/- 4.1 ppm (1 sigma), so the generating scale
+    and the PROJ combined factor (1.0001764 at the mean collar height) both lie within it.
+    """
     rows = [
         ("CP01", 9099.999, 19199.995, 268834.700, 9779695.765),
         ("CP02", 10850.004, 19250.019, 270416.919, 9778945.674),
@@ -99,8 +103,27 @@ class CrsSettings(_Model):
     geocentric_epsg: int = 9468
     compound_epsg: int | None = 20043  # SRGI2013 + INAGeoid2020 v2 height (national compound CRS)
     control_points: list[ControlPointSettings] = Field(default_factory=_default_control_points)
+    utm_zone: int = 50  # the zone of utm_epsg, for the hand-coded projection check
+    utm_south: bool = True
     observation_epoch: float = 2026.94  # decimal year of the GNSS survey (the report date)
-    plate_rate_m_per_yr: float = 0.030  # Sundaland drift in ITRF, order of magnitude (verify)
+    datum_definition: str = (
+        "Peraturan BIG 13/2021, Pasal 1 angka 5: SRGI2013 uses the global reference frame ITRF "
+        "2008, with coordinates computed at reference epoch 2012.0 or their updates "
+        "(https://peraturan.bpk.go.id/Download/211445/Peraturan%20BIG%20Nomor%2013%20Tahun%202021.pdf"
+        ", read 2026-12-10)."
+    )
+    # Rotation pole of the Sunda plate, Cartesian, milliarcseconds per year (ITRF2008-PMM)
+    plate_pole_mas_per_yr: tuple[float, float, float] = (0.047, -1.000, 0.975)
+    plate_model: str = "ITRF2008 plate motion model (ITRF2008-PMM), Sunda plate (SUND)"
+    plate_source: str = (
+        "Altamimi, Metivier and Collilieux (2012), ITRF2008 plate motion model, J. Geophys. Res. "
+        "117, B07402, doi:10.1029/2011JB008930, as distributed in PROJ's data file ITRF2008 "
+        "(https://raw.githubusercontent.com/OSGeo/PROJ/master/data/ITRF2008, line <SUND>, read "
+        "2026-12-11); the paper's table itself was not re-read (the publisher and archive copies "
+        "refused automated access). BIG publishes its deformation model as a method and a tool, "
+        "with no velocity values in text (https://srgi.big.go.id/page/model-deformasi, read "
+        "2026-12-11)"
+    )
     legacy_geographic_epsg: int = 4238  # ID74
     legacy_projected_epsg: int = 23890  # ID74 / UTM zone 50S
     legacy_operation_name: str = "ID74 to DGN95 (1)"
@@ -126,24 +149,35 @@ class VerticalSettings(_Model):
 
 
 class AzimuthSettings(_Model):
-    """Magnetic declination input and the reference azimuths of the survey conventions.
+    """Reference geomagnetic field at the site and the reference azimuths of the survey conventions.
 
-    The declination is a configured input with its date and source (it changes with time and with
-    the model). ``verified`` says whether the value was read from an official calculator.
+    One WMM-2025 query gives the declination, the inclination and the total field, each with its
+    secular variation. They are configured inputs with their date and source (they change with
+    time and with the model). ``verified`` says whether the values were read from an official
+    calculator. The declination reduces magnetic readings to true north; the inclination and total
+    field are the reference of the downhole magnetic QC and drive the magnetic forward model.
     """
 
     declination_deg: float = 0.286  # east positive
     declination_uncertainty_deg: float = 0.293
     secular_variation_deg_per_yr: float = -0.0105
+    inclination_deg: float = -18.999  # down positive: the field points up south of the equator
+    inclination_rate_deg_per_yr: float = 7.0 / 60.0  # +7.0 arcmin/yr
+    total_field_nt: float = 42080.0
+    total_field_rate_nt_per_yr: float = -13.4
     date: str = "2026-12-10"
     model: str = "WMM-2025"
     source: str = (
         "NOAA NCEI geomagnetic calculator (calculateDeclination API), WMM-2025, queried "
         "2026-12-10 at 1.989 S 114.932 E, elevation 0 km"
     )
+    field_source: str = (
+        "BGS geomagnetic web service, WMM-2025 "
+        "(https://geomag.bgs.ac.uk/web_service/GMModels/wmm/2025/?latitude=-1.989"
+        "&longitude=114.932&altitude=0&date=2026-12-10&format=json), queried 2026-12-10: "
+        "D 0.286, I -18.999, F 42080 nT; SV D -0.6 arcmin/yr, I +7.0 arcmin/yr, F -13.4 nT/yr"
+    )
     verified: bool = True
-    inclination_deg: float = -26.0  # ILLUSTRATIVE: dipole estimate, not read from a calculator
-    inclination_note: str = "illustrative (dipole approximation); verify with the NCEI calculator"
     example_reading_deg: float = 315.0  # an instrument azimuth used in the report examples
 
 
@@ -214,7 +248,7 @@ class OverlayPolygonSettings(_Model):
     code: str
     name: str
     ring: list[tuple[float, float]]
-    ppkh_status: str = ""  # forest only: borrow-use approval status (synthetic)
+    ppkh_status: str = ""  # forest only: forest-area use approval (PPKH) status (synthetic)
 
 
 class ParcelSettings(_Model):
@@ -244,16 +278,16 @@ class OverlaySettings(_Model):
         OverlayPolygonSettings(
             zone_id="KH-02",
             code="HP",
-            name="Production forest with borrow-use approval (synthetic PPKH case)",
+            name="Production forest with a forest-area use approval (synthetic PPKH case)",
             ring=_rect(-700.0, 600.0, -150.0, 1400.0),
             ppkh_status="APPROVED_SYNTHETIC",
         ),
         OverlayPolygonSettings(
             zone_id="KH-03",
             code="HL",
-            name="Protection forest (synthetic): no mining",
+            name="Protection forest (synthetic): open-pit mining prohibited",
             ring=_rect(900.0, -1400.0, 1700.0, -500.0),
-            ppkh_status="NOT_PERMITTED",
+            ppkh_status="OPEN_PIT_PROHIBITED",
         ),
     ]
     # Zones of one kind never overlap, so the classes add up to the permit area. The river

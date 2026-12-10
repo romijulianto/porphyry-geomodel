@@ -26,9 +26,15 @@ Treatments, in order of application:
 6. Values: ``bdl_to_half_dl`` (a documented convention) and ``sentinel_to_missing``.
 7. QA/QC: ``quarantine_failed_batch`` (or ``flag_failed_batch``, per policy),
    ``flag_blank_adjacent`` and ``crm_mislabel``; see ``domain.qaqc_actions``.
-8. ``planned_orientation_low_confidence``: a hole without a survey uses its planned orientation and
+8. ``interpolate_disturbed_magnetic_azimuth``: a magnetic station whose total field or field dip
+   departs from the reference field beyond the QC limits (magnetite near the tool) keeps its dip
+   and gets an azimuth interpolated between the undisturbed stations of the hole; a gyro
+   re-survey is requested. ``planned_azimuth_disturbed_survey``: a hole with no undisturbed
+   station uses its planned azimuth and is flagged LOW (``domain.survey_qc`` explains why
+   interpolation and not quarantine).
+9. ``planned_orientation_low_confidence``: a hole without a survey uses its planned orientation and
    its collar carries ``survey_confidence = LOW``, which caps its classification.
-9. Exclusion: a hole that still violates integrity (or has neither survey nor plan) is removed from
+10. Exclusion: a hole that still violates integrity (or has neither survey nor plan) is removed from
    the modelling dataset and listed in ``excluded``.
 """
 
@@ -51,12 +57,18 @@ from porphyry_geomodel.domain.drillhole import (
     SurveyStation,
     ValueFlag,
 )
+from porphyry_geomodel.domain.geomagnetic import GeomagneticReference
 from porphyry_geomodel.domain.grades import DetectionLimits
 from porphyry_geomodel.domain.qaqc_actions import (
     FailedBatchPolicy,
     QaqcLimits,
     assess_batches,
     reassay_requests,
+)
+from porphyry_geomodel.domain.survey_qc import (
+    MagneticQcLimits,
+    field_departure,
+    interpolate_azimuths,
 )
 
 _TOL = 1e-6
@@ -152,6 +164,17 @@ REGISTER_RULES: dict[str, tuple[str, QueryStatus, str]] = {
         QueryStatus.OPEN,
         "insert excluded from the control series of its labelled CRM",
     ),
+    "interpolate_disturbed_magnetic_azimuth": (
+        "survey",
+        QueryStatus.OPEN,
+        "azimuth interpolated between undisturbed stations, dip kept; gyro re-survey requested",
+    ),
+    "planned_azimuth_disturbed_survey": (
+        "survey",
+        QueryStatus.OPEN,
+        "no undisturbed station: planned azimuth used, survey_confidence LOW; gyro re-survey "
+        "requested",
+    ),
     "planned_orientation_low_confidence": (
         "survey",
         QueryStatus.OPEN,
@@ -170,6 +193,8 @@ class CurationParams:
     qaqc_limits: QaqcLimits = field(default_factory=QaqcLimits)
     extract_version: int = 1
     extract_date: date | None = None  # default: the latest laboratory report date in the data
+    magnetic_reference: GeomagneticReference | None = None  # without it no station is checked
+    magnetic_qc: MagneticQcLimits = field(default_factory=MagneticQcLimits)
 
 
 @dataclass(frozen=True)
@@ -286,6 +311,7 @@ def curate_database(
     assays = _rename_duplicate_sample_ids(assays, database, log)
     assays = tuple(_repair_values(a, params.detection_limits, log) for a in assays)
     assays = _apply_qaqc(replace(database, assays=assays), params, log)
+    collars, surveys = _disturbed_magnetic_stations(collars, surveys, params, log)
     collars, surveys = _planned_orientation(collars, surveys, log)
     curated = replace(database, collars=collars, surveys=surveys, assays=assays, lithologies=liths)
     curated = _prune_dependents(curated)
@@ -568,6 +594,88 @@ def _apply_qaqc(
             )
         )
     return tuple(out)
+
+
+def _is_disturbed(s: SurveyStation, params: CurationParams) -> tuple[bool, str]:
+    """Whether a magnetic station departs from the reference field, and by how much."""
+    if s.north_ref_raw != "MAG" or params.magnetic_reference is None or s.survey_date is None:
+        return False, ""
+    reference = params.magnetic_reference.at(s.survey_date)
+    d = field_departure(s.mag_field_nt, s.mag_dip_deg, reference, params.magnetic_qc)
+    if d.total_field_nt is None or d.dip_deg is None:
+        return d.disturbed, "no total field or dip reported"
+    return d.disturbed, (
+        f"total field {d.total_field_nt:+.0f} nT, dip {d.dip_deg:+.2f} deg against WMM "
+        f"({reference.total_field_nt:.0f} nT, {reference.inclination_deg:.2f} deg)"
+    )
+
+
+def _disturbed_magnetic_stations(
+    collars: tuple[Collar, ...],
+    surveys: tuple[SurveyStation, ...],
+    params: CurationParams,
+    log: list[CurationAction],
+) -> tuple[tuple[Collar, ...], tuple[SurveyStation, ...]]:
+    """Interpolate the azimuth of disturbed magnetic stations; plan fallback when none is good.
+
+    The dip comes from the accelerometers and is not affected by magnetite: it is kept.
+    """
+    if params.magnetic_reference is None:
+        return collars, surveys
+    plan = {c.hole_id: c for c in collars}
+    by_hole: dict[str, list[SurveyStation]] = {}
+    for s in surveys:
+        by_hole.setdefault(s.hole_id, []).append(s)
+    low: set[str] = set()
+    out: list[SurveyStation] = []
+    for hole, stations in by_hole.items():
+        stations = sorted(stations, key=lambda s: s.depth)
+        checks = [_is_disturbed(s, params) for s in stations]
+        if not any(bad for bad, _ in checks):
+            out += stations
+            continue
+        filled = interpolate_azimuths(
+            [s.depth for s in stations], [s.azimuth for s in stations], [not b for b, _ in checks]
+        )
+        collar = plan.get(hole)
+        if filled is None and (collar is None or collar.plan_azimuth is None):
+            out += stations  # nothing to fall back on: the exclusion step decides
+            continue
+        for s, (bad, why), new in zip(
+            stations, checks, filled or [0.0] * len(stations), strict=True
+        ):
+            if not bad:
+                out.append(s)
+                continue
+            key = f"{hole}@{s.depth:g}"
+            if filled is None and collar is not None and collar.plan_azimuth is not None:
+                out.append(replace(s, azimuth=collar.plan_azimuth, source="azimuth_planned"))
+                log.append(
+                    CurationAction(
+                        "planned_azimuth_disturbed_survey",
+                        "survey",
+                        hole,
+                        key,
+                        f"{why}; no undisturbed station, planned azimuth "
+                        f"{collar.plan_azimuth:g} used",
+                    )
+                )
+                low.add(hole)
+                continue
+            out.append(replace(s, azimuth=new, source="azimuth_interpolated"))
+            log.append(
+                CurationAction(
+                    "interpolate_disturbed_magnetic_azimuth",
+                    "survey",
+                    hole,
+                    key,
+                    f"{why}; reading {s.azimuth:.2f} replaced by {new:.2f} (mine grid)",
+                )
+            )
+    new_collars = tuple(
+        replace(c, survey_confidence=LOW_CONFIDENCE) if c.hole_id in low else c for c in collars
+    )
+    return new_collars, tuple(out)
 
 
 def _planned_orientation(
