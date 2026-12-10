@@ -11,12 +11,11 @@ String file (``.str``, free-format ASCII, comma separated)::
 Surpac orders coordinates northing (Y), easting (X), elevation (Z). Strings of one kind share a
 string number; the end-of-string record separates them.
 
-DTM: Surpac's native ``.dtm`` is proprietary and linked to its ``.str`` by a checksum. This
-project writes the documented *pairing* instead: ``<name>.str`` holds the triangle vertices
-(string 1, one string, 1-based point numbers by record order) and ``<name>.dtm`` is an ASCII
-triangle table ``tri_no, p1, p2, p3``. It is a plain-text interchange of the same triangulation,
-readable by the reader below and trivially convertible; it has *not* been validated against a
-licensed Surpac installation.
+DTM: this project writes a text string/DTM pair that follows the publicly described layout:
+``<name>.str`` holds the triangle vertices (string 1, one string, 1-based point numbers by record
+order) and ``<name>.dtm`` is an ASCII triangle table ``tri_no, p1, p2, p3``. The pair is covered
+by a round-trip test with the reader below; it has *not* been validated in Surpac, and no claim is
+made here about how Surpac itself stores or checks its own files.
 
 References: Surpac string-file layout as described in the public Kirra documentation
 (brentbuffham.github.io/kirra-docs, Surpac DTM/STR import: Y/X/Z order, 1-based indices,

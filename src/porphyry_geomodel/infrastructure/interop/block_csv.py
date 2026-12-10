@@ -1,10 +1,11 @@
-"""Block model CSV: one row per in-ground block, centroid and size, ready for any package.
+"""Block model CSV: one row per in-ground block, centroid and size (not verified in any package).
 
 Columns: ``xc,yc,zc,dx,dy,dz,lith,weath,lith_code,weath_code,domain_code``, followed by the grade
 and classification attributes of the estimation step when the model carries them (``cu_ok``,
 ``au_ok``, ``cu_kvar``, ``class_code``, ...; empty where a block was not estimated).
-Centroid + size is the layout Leapfrog, Micromine, Datamine and Surpac all accept (import as a "regular/sub-blocked model from CSV" with centroid columns and parent block size);
-the grid is axis-aligned in the mine grid (rotation 0) and the origin is the lower corner.
+Centroid + size is the layout intended for the "regular/sub-blocked model from CSV" imports of
+Leapfrog, Micromine, Datamine and Surpac (centroid columns and parent block size); it has not been
+tried in those packages. The grid is axis-aligned in the mine grid (rotation 0) and the origin is the lower corner.
 """
 
 from pathlib import Path

@@ -1,8 +1,9 @@
 # Interoperability with 3D mining packages (UC-5)
 
 `pgm interop` writes the curated drillholes, the model surfaces and the block model in the formats
-that Leapfrog Geo, Micromine, Datamine Studio, Surpac, GOCAD/SKUA and CAD tools read, and reads each
-file back to check the geometry (AC20: every coordinate within 1e-6 m). All coordinates are in the
+intended for import into Leapfrog Geo, Micromine, Datamine Studio, Surpac, GOCAD/SKUA and CAD tools
+(not verified in those packages), and reads each file back to check the geometry (AC20: every
+coordinate within 1e-6 m; a self round trip of the repository's own writers and readers). All coordinates are in the
 local **mine grid** (RL = elevation + 1000 m). The CRS chain to UTM zone 50S and the GeoPackage
 publication are separate steps; nothing here transforms coordinates.
 
@@ -66,18 +67,19 @@ records and ignores properties.
 - `.str` string files: header line, axis record `0, 0, 0, 0, 0, 0, 0`, one record per point as
   `string_no, Y, X, Z, description`, `0, 0.000, 0.000, 0.000,` closing each string and the final
   `0, 0.000, 0.000, 0.000, END`. Drillhole traces are one string per hole (`drillhole_traces.str`).
-- **DTM**: Surpac's native binary-checksummed `.dtm` is proprietary. This project writes a documented
-  text pair instead: `<surface>.str` holds the triangle vertices and `<surface>.dtm` is the triangle
-  table (`tri_no, p1, p2, p3`, 1-based). **This pair has not been validated against a licensed
-  Surpac installation**; it is the project's own plain-text description of the triangulation, which
-  the reader and the round-trip test cover. Treat the `.dtm` import into Surpac as untested and
-  convert through DXF or TSurf if needed.
+- **DTM**: this project writes a text string/DTM pair that follows the publicly described layout:
+  `<surface>.str` holds the triangle vertices and `<surface>.dtm` is the triangle table
+  (`tri_no, p1, p2, p3`, 1-based). **This pair has not been validated in Surpac**, and nothing here
+  claims how Surpac stores its own files; the reader and the round-trip test cover the repository's
+  own writer and reader only. Treat the import into Surpac as untested and convert through DXF or
+  TSurf if needed.
 
 ## Block model CSV (`block-csv/bukit-hijau_blocks.csv`)
 
 One row per in-ground parent block: `xc,yc,zc` (centroid), `dx,dy,dz` (block size), `lith`, `weath`,
 `lith_code`, `weath_code`, `domain_code`. `pgm estimate` appends the grade, variance and class columns (see the data dictionary). The layout is the
-centroid-plus-size form accepted by Leapfrog (block model import), Micromine, Datamine and Surpac.
+centroid-plus-size form intended for block model import into Leapfrog, Micromine, Datamine and
+Surpac (not verified in the packages).
 The grid is axis-aligned in the mine grid (rotation 0); the origin and sizes are also in
 `outputs/model/block_model.json`. Codes: lithology 0 AND, 1 VCL, 2 POR, 3 DYK; weathering 0 LCH,
 1 OXD, 2 SUP, 3 HYP; `domain_code = lith_code * 4 + weath_code`.

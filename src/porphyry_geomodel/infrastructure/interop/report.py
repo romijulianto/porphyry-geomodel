@@ -18,16 +18,22 @@ class MarkdownInteropReport:
         """Write the table of formats, files and round-trip errors."""
         self._dir.mkdir(parents=True, exist_ok=True)
         lines = [
-            "# Exchange formats: round-trip check",
+            "# Exchange formats: self round-trip check",
             "",
-            f"Tolerance (AC20): {TOLERANCE_M:g} m. Geometry is compared after writing and reading back.",
+            f"Tolerance (AC20): {TOLERANCE_M:g} m. Geometry is compared after this repository's own "
+            "writer output is read back by its own reader (a self round trip). The `csv-*` rows are "
+            "CSV sets laid out with a package's usual column names; no file was opened in "
+            "Leapfrog, Micromine, Datamine, Surpac or any other package.",
             "",
-            "| Format | Files | Compared | Max error (m) | Result |",
+            "| Format | Files | Compared | Max error (m) | Self round trip |",
             "|---|---:|---|---:|---|",
         ]
         for r in results:
+            name = r.format_name
+            if name.startswith("csv-"):  # a layout, not a test in the package
+                name += f" ({name.removeprefix('csv-').title()}-style layout)"
             lines.append(
-                f"| {r.format_name} | {len(r.files)} | {', '.join(r.compared) or 'tables only'} "
+                f"| {name} | {len(r.files)} | {', '.join(r.compared) or 'tables only'} "
                 f"| {r.max_error_m:.2e} | {'pass' if r.passed else 'FAIL'} |"
             )
         (self._dir / "interop_report.md").write_text(

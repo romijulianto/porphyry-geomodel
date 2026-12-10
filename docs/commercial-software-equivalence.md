@@ -22,8 +22,9 @@ resource statement; see [`limitations.md`](limitations.md).
   involved, and no vendor code or documentation text is reproduced.
 - **Only open, documented exchange formats are written:** CSV drillhole tables, DXF, Open Mining
   Format (OMF), GOCAD TSurf (ASCII), Surpac string and DTM **text** files, and block-model CSV
-  ([`interoperability.md`](interoperability.md)). Surpac's native binary `.dtm` is proprietary and is
-  **not** written; the text pair this project writes is its own description of a triangulation.
+  ([`interoperability.md`](interoperability.md)). The Surpac string/DTM pair is a text pair following
+  the publicly described layout; it is **not validated in Surpac**, and no claim is made about how
+  Surpac stores its own files.
 - **Not validated in licensed software.** No exported file has been opened in Surpac, Datamine,
   Leapfrog or Micromine. Round trips are checked with open tools only (TD-008 in
   [`tech-debt.md`](tech-debt.md)). Treat every statement below about importing into a package as an
@@ -109,9 +110,9 @@ The repository ends where a resource geologist starts. Common rules for all pack
   (Surpac orders northing before easting), the drillhole-trace string file and the surface strings.
 - Resource geologist does, in Surpac: loads the geological database, desurveys and composites with
   site rules, interprets or imports wireframes, builds the block model, estimates and reports.
-- Expected friction: our `.dtm` text pair will not load as a native Surpac DTM. Surfaces should come
-  in through DXF or, if a licensed Leapfrog or Datamine step exists upstream, through their `.dtm`
-  export. Surpac's block model is not a CSV; a CSV import and conversion step is needed.
+- Expected friction: our `.dtm` text pair is untested in Surpac and may not load. Surfaces should
+  come in through DXF or, if a licensed Leapfrog or Datamine step exists upstream, through their
+  `.dtm` export. Surpac's block model is not a CSV; a CSV import and conversion step is needed.
 - Back to GIS: strings and DTMs as DXF; block model as CSV or text export; the repository's
   read-back reader turns a TSurf or DXF surface into footprint and contour GeoJSON.
 
