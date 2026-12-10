@@ -4,7 +4,11 @@ import base64
 
 import pytest
 
-from porphyry_geomodel.infrastructure.site.notebook_pages import index_page, render_notebook
+from porphyry_geomodel.infrastructure.site.notebook_pages import (
+    index_page,
+    notebook_runs,
+    render_notebook,
+)
 
 nbformat = pytest.importorskip("nbformat")
 
@@ -55,7 +59,33 @@ def test_every_page_says_the_data_are_synthetic() -> None:
     assert "fictional location" in page
 
 
-def test_the_index_links_each_page() -> None:
-    index = index_page([("01_drillhole_qaqc", "Drillhole QA/QC"), ("02_x", "Model")])
+def test_the_index_links_each_page_and_names_its_run() -> None:
+    index = index_page(
+        [
+            ("01_drillhole_qaqc", "Drillhole QA/QC", ("configs/ci-small.yaml",)),
+            ("02_x", "Model", ("configs/default.yaml",)),
+        ]
+    )
     assert 'href="01_drillhole_qaqc.html"' in index
     assert "Drillhole QA/QC" in index
+    assert "configs/ci-small.yaml" in index
+    assert "configs/default.yaml" in index
+
+
+def test_every_page_names_the_configuration_it_runs() -> None:
+    """Spec 004 AC76: a page whose numbers come from another run than the README says so."""
+    nb = _notebook()
+    nb.cells.insert(
+        1, nbformat.v4.new_code_cell('s = Settings.from_yaml(Path("configs/ci-small.yaml"))')
+    )
+    assert notebook_runs(nb) == ("configs/ci-small.yaml",)
+    page = render_notebook(nb, "Small run")
+    assert "Run: configs/ci-small.yaml" in page
+    assert "not the run of the README" in page
+    joined = _notebook()  # the path built with pathlib, as the training notebooks do
+    joined.cells.insert(1, nbformat.v4.new_code_cell('cfg = ROOT / "configs" / "ci-small.yaml"'))
+    assert notebook_runs(joined) == ("configs/ci-small.yaml",)
+    default = _notebook()
+    default.cells.insert(1, nbformat.v4.new_code_cell('CONFIG = "configs/default.yaml"'))
+    assert "Run: configs/default.yaml, the run of the README" in render_notebook(default, "D")
+    assert "Run: not named in the notebook" in render_notebook(_notebook(), "None")

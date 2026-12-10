@@ -17,6 +17,9 @@ from porphyry_geomodel.infrastructure.site.markdown import render
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 BANNER = "Synthetic data: every number comes from a generated deposit at a fictional location."
+README_RUN = "configs/default.yaml"  # the run of the README, the report and the site pages
+# "configs/x.yaml" in a string, or a pathlib join such as ROOT / "configs" / "x.yaml"
+_CONFIG = re.compile(r"""configs["']?\s*/\s*["']?([\w.-]+\.ya?ml)""")
 _CSS = """
 body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#1b1b1b}
 .banner{background:#fff4d6;border:1px solid #e0c060;padding:.4rem .8rem;border-radius:4px}
@@ -51,12 +54,36 @@ def _output(out: Any) -> str:
     return ""
 
 
+def notebook_runs(nb: Any) -> tuple[str, ...]:
+    """The configuration files the code cells of a notebook name, in order of first use."""
+    found: list[str] = []
+    for cell in nb.cells:
+        if cell.cell_type == "code":
+            for name in _CONFIG.findall(_text(cell.get("source", ""))):
+                if f"configs/{name}" not in found:
+                    found.append(f"configs/{name}")
+    return tuple(found)
+
+
+def _run_line(runs: Sequence[str]) -> str:
+    """Which run the numbers of a page come from (spec 004 AC76)."""
+    if not runs:
+        return "Run: not named in the notebook."
+    if tuple(runs) == (README_RUN,):
+        return f"Run: {README_RUN}, the run of the README and the report."
+    return (
+        f"Run: {', '.join(runs)}, executed in the notebook when the site was built; "
+        f"its numbers are not the run of the README ({README_RUN})."
+    )
+
+
 def render_notebook(nb: Any, title: str) -> str:
     """One standalone HTML page for an executed notebook."""
     parts = [
         "<!doctype html><html lang=en><meta charset=utf-8>",
         f"<title>{html.escape(title)}</title><style>{_CSS}</style>",
         f'<p class="banner">Synthetic data, fictional location. {html.escape(BANNER)}</p>',
+        f'<p class="run">{html.escape(_run_line(notebook_runs(nb)))}</p>',
         '<p><a href="index.html">All notebooks</a></p>',
     ]
     for cell in nb.cells:
@@ -71,11 +98,12 @@ def render_notebook(nb: Any, title: str) -> str:
     return "\n".join(parts) + "\n"
 
 
-def index_page(pages: Sequence[tuple[str, str]]) -> str:
-    """The list page: ``(file stem, title)`` per executed notebook."""
+def index_page(pages: Sequence[tuple[str, str, Sequence[str]]]) -> str:
+    """The list page: ``(file stem, title, configurations run)`` per executed notebook."""
     items = "".join(
-        f'<li><a href="{html.escape(stem)}.html">{html.escape(title)}</a></li>'
-        for stem, title in pages
+        f'<li><a href="{html.escape(stem)}.html">{html.escape(title)}</a> '
+        f"({html.escape(', '.join(runs) or 'run not named')})</li>"
+        for stem, title, runs in pages
     )
     return (
         "<!doctype html><html lang=en><meta charset=utf-8><title>Notebooks</title>"
@@ -97,7 +125,7 @@ def publish_notebooks(sources: Sequence[Path], out_dir: Path, root: Path) -> lis
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    pages: list[tuple[str, str]] = []
+    pages: list[tuple[str, str, Sequence[str]]] = []
     for path in sources:
         nb = nbformat.read(path, as_version=4)
         NotebookClient(
@@ -108,7 +136,7 @@ def publish_notebooks(sources: Sequence[Path], out_dir: Path, root: Path) -> lis
         target = out_dir / f"{path.stem}.html"
         target.write_text(render_notebook(nb, title), encoding="utf-8", newline="\n")
         written.append(target)
-        pages.append((path.stem, title))
+        pages.append((path.stem, title, notebook_runs(nb)))
     index = out_dir / "index.html"
     index.write_text(index_page(pages), encoding="utf-8", newline="\n")
     return [index, *written]

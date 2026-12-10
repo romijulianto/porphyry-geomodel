@@ -24,6 +24,13 @@ from porphyry_geomodel.infrastructure.site.facts import SiteFacts, collect_facts
 QUOTED_RUN = "configs/default.yaml"
 
 
+def stamp_run(page: str, run: str) -> str:
+    """A standalone page copied into the site, with the run note right after ``<body>``."""
+    note = f'<p class="run-note" style="font:13px sans-serif;margin:6px">{run_note(run)}</p>'
+    head, sep, tail = page.partition("<body>")
+    return f"{head}{sep}\n{note}{tail}" if sep else f"{note}\n{page}"
+
+
 def run_note(run: str) -> str:
     """Say which run built the site, and whether the method text quotes the same run."""
     run = run.replace("\\", "/")
@@ -258,7 +265,8 @@ class SiteBuilder:
         if not src.exists():
             return None
         target.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, target / "index.html")
+        page = stamp_run(src.read_text(encoding="utf-8"), str(self._src.run))
+        (target / "index.html").write_text(page, encoding="utf-8", newline="\n")
         return "assets/viewer-lite/index.html"
 
     def _write_map_data(self, path: Path) -> list[Path]:
