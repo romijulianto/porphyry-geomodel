@@ -7,12 +7,19 @@ import pyvista as pv
 
 from porphyry_geomodel.domain.interchange import InteropBundle
 from porphyry_geomodel.infrastructure.viz import scene
+from porphyry_geomodel.infrastructure.viz.cartography import (
+    annotate_3d,
+    cu_class_labels,
+    cu_class_of,
+    cu_log_class_edges,
+)
 from porphyry_geomodel.infrastructure.viz.gltf_export import write_gltf_scene
 from porphyry_geomodel.infrastructure.viz.web_viewer import write_viewer
 
 pv.OFF_SCREEN = True
 
 SIZE = (1400, 950)
+GRADE_FIGURES = frozenset({"drillholes_cu.png", "geology_model.png"})
 
 
 class PyVistaRenderer:
@@ -47,7 +54,13 @@ class PyVistaRenderer:
 
     def _save(self, plotter: pv.Plotter, name: str, title: str) -> Path:
         plotter.add_text(title, position="upper_left", font_size=12, color="black")
-        plotter.add_axes()
+        if name in GRADE_FIGURES:
+            plotter.add_text(
+                "Cu by log class; grey = interval not assayed",
+                position="lower_right",
+                font_size=9,
+                color="black",
+            )
         path = self._figures / name
         plotter.screenshot(str(path))
         plotter.close()
@@ -60,11 +73,50 @@ class PyVistaRenderer:
         return None
 
     @staticmethod
-    def _camera(plotter: pv.Plotter, mesh: pv.DataSet, zoom: float = 1.0) -> None:
+    def _camera(
+        plotter: pv.Plotter, mesh: pv.DataSet, zoom: float = 1.0, z_scale: float = 1.0
+    ) -> None:
+        """Annotate the scene (axes, scale bar, north arrow) and frame it in an isometric view."""
+        x0, x1, y0, y1, z0, z1 = mesh.bounds
+        padx, pady = 0.14 * (x1 - x0), 0.12 * (y1 - y0)
         plotter.camera_position = "iso"
         plotter.camera.azimuth = -35
-        plotter.reset_camera(bounds=mesh.bounds)
+        plotter.reset_camera(bounds=(x0 - padx, x1 + padx, y0 - pady, y1 + pady, z0, z1))
         plotter.camera.zoom(zoom)
+        annotate_3d(
+            plotter,
+            (x0, x1, y0, y1, z0, z1),
+            z_scale=z_scale,
+            camera_position=tuple(plotter.camera.position),
+        )
+
+    @staticmethod
+    def _add_grade_traces(plotter: pv.Plotter, traces: pv.PolyData, radius: float) -> None:
+        """Drillhole tubes coloured by Cu in doubling log classes, class limits on the colour bar."""
+        cu = np.asarray(traces.point_data["Cu_pct"], dtype=float)
+        edges = cu_log_class_edges(cu)
+        traces.point_data["Cu_class"] = cu_class_of(cu, edges)
+        labels = cu_class_labels(edges)
+        n = len(labels)
+        plotter.add_mesh(
+            traces.tube(radius=radius),
+            scalars="Cu_class",
+            cmap="viridis",
+            n_colors=n,
+            clim=(0.0, float(n - 1)),
+            annotations=dict(enumerate(labels)),
+            nan_color="lightgrey",
+            scalar_bar_args={
+                "title": "Cu (%)",
+                "n_labels": 0,
+                "color": "black",
+                "vertical": True,
+                "position_x": 0.90,
+                "position_y": 0.25,
+                "height": 0.5,
+                "width": 0.06,
+            },
+        )
 
     # -- figures -------------------------------------------------------------------------
 
@@ -73,20 +125,14 @@ class PyVistaRenderer:
             return None
         plotter = self._plotter()
         traces = scene.traces_polydata(bundle)
-        tubes = traces.tube(radius=3.0)
-        plotter.add_mesh(
-            tubes,
-            scalars="Cu_pct",
-            cmap="viridis",
-            clim=(0.0, self._cu_max),
-            nan_color="lightgrey",
-            scalar_bar_args={"title": "Cu (%)", "color": "black"},
-        )
+        self._add_grade_traces(plotter, traces, 3.0)
         topo = self._surface(bundle, "topography")
         if topo is not None:
             plotter.add_mesh(topo, color="#c8d3c0", opacity=0.35, show_edges=False)
         self._camera(plotter, traces)
-        return self._save(plotter, "drillholes_cu.png", "Drillholes coloured by Cu (synthetic)")
+        return self._save(
+            plotter, "drillholes_cu.png", "Drillholes coloured by Cu, log classes (synthetic)"
+        )
 
     def _geology(self, bundle: InteropBundle) -> Path | None:
         stock = self._surface(bundle, "stock_contact")
@@ -106,7 +152,7 @@ class PyVistaRenderer:
         focus: pv.DataSet = stock
         if bundle.traces:
             focus = scene.traces_polydata(bundle)
-            plotter.add_mesh(focus, color="black", line_width=1.0)
+            self._add_grade_traces(plotter, focus, 2.0)
         plotter.add_legend(
             [
                 ["Diorite porphyry stock", scene.LITHOLOGY_COLOURS["POR"]],
@@ -117,7 +163,11 @@ class PyVistaRenderer:
             border=True,
         )
         self._camera(plotter, focus, zoom=1.1)
-        return self._save(plotter, "geology_model.png", "Geological model: stock and dyke")
+        return self._save(
+            plotter,
+            "geology_model.png",
+            "Geological model: stock, dyke and drillholes (Cu, log classes)",
+        )
 
     def _cutaway(self, bundle: InteropBundle) -> Path | None:
         if bundle.blocks is None:
@@ -169,7 +219,9 @@ class PyVistaRenderer:
             bcolor="white",
             border=True,
         )
-        self._camera(plotter, shell.scale((1.0, 1.0, 3.0), inplace=False))
+        self._camera(plotter, shell.scale((1.0, 1.0, 3.0), inplace=False), z_scale=3.0)
         return self._save(
-            plotter, "weathering_profile.png", "Weathering profile (two sections, 3x vertical)"
+            plotter,
+            "weathering_profile.png",
+            "Weathering profile (two sections, 3x vertical; RL axis shows true RL)",
         )
