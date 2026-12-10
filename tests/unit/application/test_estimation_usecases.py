@@ -610,6 +610,22 @@ def test_resource_statement_inside_the_pit_by_metallurgical_domain_and_nsr() -> 
     assert result.pit.total_tonnes >= result.pit.ore_tonnes
 
 
+def test_pit_cell_that_does_not_group_whole_blocks_falls_back_to_the_block() -> None:
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
+        small_blocks(), eda, fitted(eda)
+    )  # type: ignore[arg-type]
+    solver = EverythingSolver()
+    params = ResourceParams(pit=PitEconomics(), pit_cell_m=(25.0, 25.0, 10.0))
+    result = ReportResources(MemoryStore(out.blocks), params, None, solver).execute()
+    assert solver.values is not None
+    assert len(solver.values) == out.blocks.definition.n_blocks
+    assert result.pit is not None
+    assert result.pit.cell_size_m == (10.0, 10.0, 10.0)
+
+
 class PickyFitter(RecordingFitter):
     """Gold fails the acceptance in the copper orientation and passes in its own."""
 
