@@ -17,6 +17,7 @@ from porphyry_geomodel.infrastructure.synthetic.blind_defects import (
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticDataset
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
 from porphyry_geomodel.interfaces import container
+from porphyry_geomodel.interfaces.georeference import build_site_georeference
 from porphyry_geomodel.interfaces.settings import Settings
 
 ConfigOption = Annotated[
@@ -41,7 +42,13 @@ def run_blind(settings: Settings) -> tuple[BlindScore, int, list[InjectedDefect]
         n_baseline = len(baseline.execute().issues)
 
     tables = {k: v.copy() for k, v in clean.tables.items()}
-    found = inject_blind_defects(tables, b.counts or default_counts(), b.seed)
+    georef = build_site_georeference(settings)
+    found = inject_blind_defects(
+        tables,
+        b.counts or default_counts(),
+        b.seed,
+        lambda e, n: georef.undulations([e], [n])[0],
+    )
     blind = SyntheticDataset(
         tables,
         {

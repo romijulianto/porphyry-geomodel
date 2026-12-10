@@ -24,7 +24,13 @@ FOOT_PER_METRE = 1.0 / 0.3048  # the international foot is exactly 0.3048 m
 class _Ctx:
     """Working state of one injection run."""
 
-    def __init__(self, tables: Tables, rng: np.random.Generator) -> None:
+    def __init__(
+        self,
+        tables: Tables,
+        rng: np.random.Generator,
+        undulation: Callable[[float, float], float] | None = None,
+    ) -> None:
+        self.undulation = undulation
         self.t = tables
         self.rng = rng
         self.next_id = 0
@@ -89,17 +95,51 @@ def _duplicated_survey_station(c: _Ctx, hole: str) -> InjectedDefect:
     return InjectedDefect("duplicated_survey_station", "hole", hole, (), "station depth repeated")
 
 
+def _write_number(
+    df: pd.DataFrame, index: object, column: str, value: float, decimals: int
+) -> None:
+    """Write ``value`` and keep the column's form: a column delivered as text stays text."""
+    if pd.api.types.is_numeric_dtype(df[column]):
+        df.loc[index, column] = value
+    else:
+        df.loc[index, column] = f"{value:.{decimals}f}"
+
+
+def _delivered(col: pd.DataFrame) -> bool:
+    """True for a collar table delivered as surveyed (SRGI2013 fix and ellipsoidal height)."""
+    return "x_mine" not in col.columns
+
+
 def _collar_elevation_feet(c: _Ctx, hole: str) -> InjectedDefect:
     col = c.t["collar"]
-    col.loc[col["hole_id"] == hole, "z_rl"] *= FOOT_PER_METRE
-    return InjectedDefect("collar_elevation_feet", "hole", hole, (), "RL multiplied by 3.2808")
+    column, decimals = ("ellipsoidal_height_m", 3) if _delivered(col) else ("z_rl", 2)
+    row = col.index[col["hole_id"] == hole][0]
+    _write_number(col, row, column, float(col.loc[row, column]) * FOOT_PER_METRE, decimals)
+    return InjectedDefect(
+        "collar_elevation_feet", "hole", hole, (), f"{column} multiplied by 3.2808"
+    )
 
 
 def _collar_xy_swapped(c: _Ctx, hole: str) -> InjectedDefect:
     col = c.t["collar"]
     m = col["hole_id"] == hole
-    col.loc[m, ["x_mine", "y_mine"]] = col.loc[m, ["y_mine", "x_mine"]].to_numpy()
-    return InjectedDefect("collar_xy_swapped", "hole", hole, (), "x and y exchanged")
+    xy = ["easting", "northing"] if _delivered(col) else ["x_mine", "y_mine"]
+    col.loc[m, xy] = col.loc[m, xy[::-1]].to_numpy()
+    return InjectedDefect("collar_xy_swapped", "hole", hole, (), f"{xy[0]} and {xy[1]} exchanged")
+
+
+def _height_without_geoid(c: _Ctx, hole: str) -> InjectedDefect:
+    """An orthometric height H delivered in the ellipsoidal-height column (N not added)."""
+    col = c.t["collar"]
+    if not _delivered(col) or c.undulation is None:
+        raise ValueError("height_without_geoid needs a delivered collar table and the geoid")
+    row = col.index[col["hole_id"] == hole][0]
+    n = c.undulation(float(col.loc[row, "easting"]), float(col.loc[row, "northing"]))
+    h = float(col.loc[row, "ellipsoidal_height_m"]) - n
+    _write_number(col, row, "ellipsoidal_height_m", h, 3)
+    return InjectedDefect(
+        "height_without_geoid", "hole", hole, (), f"ellipsoidal height lowered by N = {n:.2f} m"
+    )
 
 
 def _cell_decimal_shift(c: _Ctx, hole: str) -> InjectedDefect:
@@ -138,7 +178,7 @@ def _dip_sign_flip(c: _Ctx, hole: str) -> InjectedDefect:
 def _azimuth_reversed(c: _Ctx, hole: str) -> InjectedDefect:
     s = c.t["survey"]
     row = c.station(hole)
-    s.loc[row, "azimuth"] = (float(s.loc[row, "azimuth"]) + 180.0) % 360.0
+    _write_number(s, row, "azimuth", (float(s.loc[row, "azimuth"]) + 180.0) % 360.0, 2)
     return InjectedDefect("azimuth_reversed", "hole", hole, (), "azimuth turned by 180 deg")
 
 
@@ -328,6 +368,14 @@ CATALOGUE: tuple[BlindSpec, ...] = (
         True,
     ),
     BlindSpec(
+        "height_without_geoid",
+        "collar orthometric height delivered as the ellipsoidal height (geoid N not added)",
+        "hole",
+        _height_without_geoid,
+        "collar_elevation_outlier",
+        False,
+    ),
+    BlindSpec(
         "cell_decimal_shift",
         "one Cu result times 10 (misplaced decimal)",
         "hole",
@@ -472,8 +520,16 @@ def default_counts(n_each: int = 4) -> dict[str, int]:
     return {c.name: (min(n_each, 3) if c.kind == "batch" else n_each) for c in CATALOGUE}
 
 
-def inject_blind_defects(tables: Tables, counts: dict[str, int], seed: int) -> list[InjectedDefect]:
+def inject_blind_defects(
+    tables: Tables,
+    counts: dict[str, int],
+    seed: int,
+    undulation: Callable[[float, float], float] | None = None,
+) -> list[InjectedDefect]:
     """Mutate ``tables`` in place and return where every defect went.
+
+    ``undulation`` gives the geoid undulation N (m) at an SRGI2013 / UTM easting and northing; the
+    ``height_without_geoid`` type needs it.
 
     Raises ``ValueError`` for an unknown type or when there are not enough holes or batches left
     for one defect each.
@@ -482,7 +538,7 @@ def inject_blind_defects(tables: Tables, counts: dict[str, int], seed: int) -> l
     if unknown:
         raise ValueError(f"unknown blind defect type(s): {unknown}")
     rng = np.random.default_rng(seed)
-    ctx = _Ctx(tables, rng)
+    ctx = _Ctx(tables, rng, undulation)
     assay = tables["assay"]
     holes_of_batch = assay.groupby("batch_id")["hole_id"].agg(lambda s: sorted(set(s))).to_dict()
     batches = sorted(b for b in holes_of_batch if b)

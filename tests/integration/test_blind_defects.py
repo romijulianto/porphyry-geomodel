@@ -1,6 +1,7 @@
 """The blind defect injector (AC62): its own seed and catalogue, deterministic, exact counts."""
 
 import copy
+import functools
 
 import pandas as pd
 import pytest
@@ -13,7 +14,7 @@ from porphyry_geomodel.infrastructure.synthetic.blind_defects import (
 )
 from porphyry_geomodel.infrastructure.synthetic.defects import inject_defects
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
-from tests.conftest import small_config
+from tests.conftest import small_config, small_frame, small_raw_repository
 
 SAMPLE_COUNTS = {
     "swapped_from_to": 1,
@@ -26,17 +27,30 @@ SAMPLE_COUNTS = {
     "batch_date_typo": 1,
     "merged_long_sample": 1,
     "hole_id_whitespace": 1,
+    "collar_xy_swapped": 1,
+    "height_without_geoid": 1,
 }
 
 
 @pytest.fixture(scope="module")
 def clean_tables() -> dict[str, pd.DataFrame]:
-    return SyntheticPorphyryGenerator(small_config()).generate(defects=False, truth=False).tables
+    """Delivered as the surveyors deliver: SRGI2013 collar fixes, readings in their own north."""
+    frame = small_frame()
+    return (
+        SyntheticPorphyryGenerator(small_config(), frame)
+        .generate(defects=False, truth=False)
+        .tables
+    )
+
+
+@functools.cache
+def _undulation(easting: float, northing: float) -> float:
+    return small_frame().georeference.undulations([easting], [northing])[0]
 
 
 def _run(tables, seed: int = 11, counts=None):
     work = {k: v.copy() for k, v in tables.items()}
-    found = inject_blind_defects(work, counts or SAMPLE_COUNTS, seed)
+    found = inject_blind_defects(work, counts or SAMPLE_COUNTS, seed, _undulation)
     return work, found
 
 
@@ -96,6 +110,42 @@ def test_the_injected_changes_are_visible_in_the_tables(clean_tables) -> None:
     assert codes - set(clean_tables["lithology"]["lith_code"])  # a code that was never there
 
 
+def test_collar_defects_touch_the_delivered_fix_not_a_derived_mine_grid(clean_tables) -> None:
+    """The raw collar carries the SRGI2013 fix and ellipsoidal height, not x_mine/y_mine/z_rl."""
+    assert "x_mine" not in clean_tables["collar"].columns
+    work, found = _run(clean_tables)
+    by_type = {d.defect_type: d for d in found}
+    before = clean_tables["collar"].set_index("hole_id")
+    after = work["collar"].set_index("hole_id")
+    feet = by_type["collar_elevation_feet"].hole_id
+    assert float(after.loc[feet, "ellipsoidal_height_m"]) == pytest.approx(
+        float(before.loc[feet, "ellipsoidal_height_m"]) / 0.3048, abs=1e-3
+    )
+    swapped = by_type["collar_xy_swapped"].hole_id
+    assert after.loc[swapped, "easting"] == before.loc[swapped, "northing"]
+    assert after.loc[swapped, "northing"] == before.loc[swapped, "easting"]
+    no_geoid = by_type["height_without_geoid"].hole_id
+    drop = float(before.loc[no_geoid, "ellipsoidal_height_m"]) - float(
+        after.loc[no_geoid, "ellipsoidal_height_m"]
+    )
+    assert 20.0 < drop < 80.0  # the geoid undulation at the site, lost from the height
+
+
+def test_survey_defects_change_the_reading_in_its_own_north_reference(clean_tables) -> None:
+    counts = {"azimuth_reversed": 1, "dip_sign_flip": 1}
+    work, found = _run(clean_tables, counts=counts)
+    hole = {d.defect_type: d.hole_id for d in found}["azimuth_reversed"]
+    s0 = clean_tables["survey"]
+    s1 = work["survey"]
+    changed = s1[(s1["hole_id"] == hole) & (s1["azimuth"] != s0.loc[s1.index, "azimuth"])]
+    assert len(changed) == 1
+    row = changed.index[0]
+    assert (float(s1.loc[row, "azimuth"]) - float(s0.loc[row, "azimuth"])) % 360.0 == pytest.approx(
+        180.0
+    )
+    assert s1.loc[row, "north_ref"] == s0.loc[row, "north_ref"]  # the reference is untouched
+
+
 def test_each_defect_goes_to_its_own_hole_and_the_input_is_not_shared(clean_tables) -> None:
     _, found = _run(clean_tables)
     holes = [d.hole_id for d in found if d.scope == "hole"]
@@ -114,13 +164,12 @@ def test_unknown_types_and_too_few_holes_are_refused(clean_tables) -> None:
 
 def test_the_validator_runs_on_every_type_without_error(clean_tables, tmp_path) -> None:
     """Whatever is injected must still load and validate (a crash would be an invisible miss)."""
-    from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
     from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticDataset
     from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
 
     work, _ = _run(clean_tables)
     write_dataset(SyntheticDataset(work, {"counts": {}, "details": {}}), tmp_path, None)
-    db = CsvDrillholeRepository(tmp_path).load()
+    db = small_raw_repository(tmp_path).load()
     issues = [i for r in default_rules() for i in r.check(db)]
     assert issues  # something is found
 

@@ -74,6 +74,22 @@ def test_azimuth_jump_flags_a_swing_but_not_across_north_or_near_vertical() -> N
     assert AzimuthJumpRule(T).check(steep) == []  # azimuth is not defined near vertical
 
 
+def test_survey_rules_compare_mine_grid_azimuths_not_readings_in_different_norths() -> None:
+    """A hole surveyed by a magnetic tool, then by a north-seeking gyro (spec 004, AC64).
+
+    The raw readings differ by 24 deg (an illustrative offset between the two north references and
+    the mine grid); after the azimuth chain on load both sit in the mine grid and agree within half
+    a degree. The rules see the converted azimuth, so nothing is raised.
+    """
+    db = clean_database()
+    kept = tuple(s for s in db.surveys if s.hole_id != "H00")
+    mag = SurveyStation("H00", 0.0, 45.0, -60.0, azimuth_raw=21.0, north_ref_raw="MAG")
+    gyro = SurveyStation("H00", 30.0, 45.4, -60.2, azimuth_raw=45.4, north_ref_raw="TRUE")
+    mixed = replace(db, surveys=(*kept, mag, gyro))
+    assert AzimuthJumpRule(T).check(mixed) == []
+    assert DoglegSeverityRule(T).check(mixed) == []
+
+
 def test_dip_envelope_needs_a_plan_and_flags_a_departure() -> None:
     base = clean_database()
     planned = replace(base.collars[0], plan_dip=-60.0)
