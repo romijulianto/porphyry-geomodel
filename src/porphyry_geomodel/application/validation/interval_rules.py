@@ -2,7 +2,9 @@
 
 from collections.abc import Iterable
 from itertools import groupby
+from statistics import median
 
+from porphyry_geomodel.application.validation.thresholds import ValidationThresholds
 from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.drillhole import Interval
 from porphyry_geomodel.domain.validation import DefectType, Severity, ValidationIssue
@@ -135,6 +137,44 @@ class IntervalBeyondDepthRule:
                             iv.hole_id,
                             _key(table, iv),
                             f"interval {iv.from_m}-{iv.to_m} is beyond hole depth {limit}",
+                        )
+                    )
+        return issues
+
+
+class SampleLengthOutlierRule:
+    """A sample much longer or shorter than the usual sample of its hole."""
+
+    defect_type = DefectType.SAMPLE_LENGTH_OUTLIER
+    severity = Severity.WARNING
+
+    def __init__(self, thresholds: ValidationThresholds | None = None) -> None:
+        """Use the factors of ``thresholds`` (the defaults when omitted)."""
+        t = thresholds or ValidationThresholds()
+        self.max_factor = t.sample_length_max_factor
+        self.min_factor = t.sample_length_min_factor
+
+    def check(self, database: DrillholeDatabase) -> list[ValidationIssue]:
+        """One issue per assay length outside the factors of the hole's median length."""
+        issues: list[ValidationIssue] = []
+        for hole_id, group in _sorted_by_hole(database.assays):
+            lengths = [iv.length for iv in group if iv.is_valid]  # reversed ones: another rule
+            if len(lengths) < 3:
+                continue
+            usual = median(lengths)
+            for iv in group:
+                if not iv.is_valid:
+                    continue
+                ratio = iv.length / usual
+                if ratio > self.max_factor or ratio < self.min_factor:
+                    issues.append(
+                        ValidationIssue(
+                            self.defect_type,
+                            self.severity,
+                            "assay",
+                            hole_id,
+                            _key("assay", iv),
+                            f"sample length {iv.length:.2f} m against a usual {usual:.2f} m",
                         )
                     )
         return issues

@@ -1,11 +1,17 @@
 """Collar, survey and referential rules."""
 
+from collections.abc import Callable
+
 import numpy as np
+from numpy.typing import NDArray
 
 from porphyry_geomodel.domain.curation import Terrain
 from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.drillhole import Collar
 from porphyry_geomodel.domain.validation import DefectType, Severity, ValidationIssue
+
+# Mine-grid positions in, one boolean per position out: True where inside the permit.
+Containment = Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.bool_]]
 
 
 class MissingSurveyRule:
@@ -133,3 +139,45 @@ class OrphanRecordRule:
                         )
                     )
         return issues
+
+
+class CollarOutsidePermitRule:
+    """A collar must lie inside the permit boundary.
+
+    ``permit`` answers, for mine-grid positions, whether they are inside the permit; the adapter
+    that builds it owns the CRS chain. Without a permit there is nothing to check against.
+    """
+
+    defect_type = DefectType.COLLAR_OUTSIDE_PERMIT
+    severity = Severity.WARNING
+
+    def __init__(self, permit: Containment | None = None) -> None:
+        """``permit`` is ``None`` when no boundary is known."""
+        self.permit = permit
+
+    def check(self, database: DrillholeDatabase) -> list[ValidationIssue]:
+        """One issue per hole whose (first) collar record is outside the permit."""
+        if self.permit is None:
+            return []
+        first: dict[str, Collar] = {}
+        for c in database.collars:
+            first.setdefault(c.hole_id, c)
+        unique = list(first.values())
+        if not unique:
+            return []
+        inside = np.asarray(
+            self.permit(np.array([c.x for c in unique]), np.array([c.y for c in unique])),
+            dtype=bool,
+        )
+        return [
+            ValidationIssue(
+                self.defect_type,
+                self.severity,
+                "collar",
+                c.hole_id,
+                c.hole_id,
+                f"collar at ({c.x:.1f}, {c.y:.1f}) is outside the permit boundary",
+            )
+            for c, ok in zip(unique, inside, strict=True)
+            if not ok
+        ]

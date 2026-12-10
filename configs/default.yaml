@@ -49,6 +49,21 @@ qaqc:
   moving_window: 5
   adjacent_samples: 2          # neighbours checked after a contaminated blank
   failed_batch_policy: quarantine   # ADR-0016
+validation:
+  # Alert levels of the plausibility rules (spec 004, AC61). None is a regulatory limit: each asks
+  # a person to look. The source of every number is stated; a project with real data replaces them.
+  dogleg_max_deg_per_30m: 3.0     # assumed alert level for diamond holes; clean synthetic holes peak at 1.4
+  azimuth_jump_max_deg: 10.0      # assumed; clean synthetic holes peak at 2.2 deg between stations
+  azimuth_jump_max_dip_deg: 85.0  # azimuth is poorly defined near vertical, so no jump test there
+  dip_envelope_deg: 10.0          # assumed; measured against the collar's planned dip (clean peak 4.3)
+  cu_pct_max: 35.0                # chalcopyrite is 34.6 % Cu by stoichiometry (atomic weights Cu 63.546, Fe 55.845, S 32.06)
+  au_ppm_max: 100.0               # assumed: far outside a porphyry Cu-Au deposit, so ppb read as g/t comes first
+  batch_median_ratio_max: 100.0   # clean synthetic batches reach 29x the global median; a %-to-ppm change is 10 000x
+  batch_min_samples: 10           # results a batch needs before its median is judged
+  sample_length_max_factor: 2.5   # assumed, relative to the hole's median sample length
+  sample_length_min_factor: 0.25
+  density_min_t_m3: 1.5           # assumed: porous saprolite or oxide cap
+  density_max_t_m3: 4.5           # assumed: sulphide-rich solid rock (handbook values, not re-checked against a cited source)
 composite:
   length_m: 4.0
   min_residual_fraction: 0.5
