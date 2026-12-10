@@ -17,7 +17,8 @@ from porphyry_geomodel.application.estimation_models import (
     ValidationResult,
 )
 from porphyry_geomodel.domain.blocks import BlockModel
-from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, MAIN_DOMAINS
+from porphyry_geomodel.domain.density import DENSITY_DOMAINS
+from porphyry_geomodel.domain.estimation_domains import HALO_PROX, MAIN_DOMAINS
 from porphyry_geomodel.domain.resource import ResourceRow
 from porphyry_geomodel.infrastructure.estimation import charts, eda_charts
 from porphyry_geomodel.infrastructure.formatting import significant as _sig
@@ -921,12 +922,17 @@ def _density_section(p: ResourceParams) -> list[str]:
         "| Domain | Measurements | Mean (t/m3) | Used |",
         "|---|---:|---:|---|",
     ]
-    for name in ALL_DOMAINS:
+    for name in DENSITY_DOMAINS:
         m = measured.get(name)
         n = m.n if m is not None else 0
         mean = _f(m.mean, 2) if m is not None and m.n else "n/a"
         lines.append(f"| {name} | {n} | {mean} | {p.density.source(name)} |")
-    assumed = [n for n in ALL_DOMAINS if p.density.source(n) == "assumed"]
+    lines += [
+        "",
+        f"{HALO_PROX} takes the density of HALO_HYP: density is a property of the rock, and the "
+        "proximal halo is a grade sub-domain of the same rock.",
+    ]
+    assumed = [n for n in DENSITY_DOMAINS if p.density.source(n) == "assumed"]
     if not p.density.measured:
         lines += ["", "No curated density table was found: every domain uses the assumed density."]
     elif assumed:

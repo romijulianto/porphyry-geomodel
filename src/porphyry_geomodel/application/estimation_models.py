@@ -371,8 +371,10 @@ class SequentialCuPlan:
 
     In a domain with samples, the CuAS/CuT and CuCN/CuT ratios of a block are the inverse-
     distance average of up to ``max_samples`` samples of that domain within ``radius_m``; with
-    fewer than ``min_samples`` there, the domain mean. A hypogene domain without samples is
-    assumed primary sulphide. All recoveries are illustrative.
+    fewer than ``min_samples`` there, the domain mean. Sequential copper is assayed on oxide and
+    supergene material; a hypogene domain is assumed primary sulphide unless it holds at least
+    ``min_domain_samples`` samples: a few samples logged hypogene at the base of the blanket
+    cannot speak for the whole domain. All recoveries are illustrative.
     """
 
     samples: SequentialCuSamples
@@ -380,6 +382,7 @@ class SequentialCuPlan:
     radius_m: float = 100.0
     max_samples: int = 8
     min_samples: int = 2
+    min_domain_samples: int = 20
 
 
 @dataclass(frozen=True)

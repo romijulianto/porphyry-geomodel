@@ -84,6 +84,31 @@ def test_sequential_copper_sets_the_class_and_scales_the_recovery_of_each_block(
     assert "assumed primary" in rows["POR_HYP"].source  # no sequential Cu in the hypogene
 
 
+def test_a_few_stray_samples_do_not_turn_a_hypogene_domain_into_secondary_sulphide() -> None:
+    """Three samples logged hypogene (at the base of the blanket) cannot speak for the domain."""
+    sup = samples(0.08, 0.64)
+    stray = np.array([[0.0, 5.0, 30.0], [10.0, 5.0, 30.0], [20.0, 5.0, 30.0]])
+    plan = SequentialCuPlan(
+        SequentialCuSamples(
+            np.vstack([sup.xyz, stray]),
+            (*sup.domain, "HALO_HYP", "HALO_HYP", "HALO_HYP"),
+            np.r_[sup.f_as, np.full(3, 0.08)],
+            np.r_[sup.f_cn, np.full(3, 0.64)],
+        ),
+        SpeciesRecovery(),
+    )
+    assert plan.min_domain_samples > 3
+    result, _ = report(plan)
+    rows = {r.domain: r for r in result.metallurgy}
+    halo = rows["HALO_HYP"]
+    assert halo.n_samples == 3
+    assert "assumed primary" in halo.source
+    assert "too few" in halo.source
+    assert halo.cu_recovery == pytest.approx(SpeciesRecovery().primary_cu)
+    assert "interpolated" in rows["SUPERGENE"].source  # six samples here are below 20 as well,
+    # but the supergene is the domain sequential copper is assayed in: see the plan
+
+
 def test_oxide_copper_has_no_flotation_route_and_drops_out_of_the_statement() -> None:
     result, _ = report(SequentialCuPlan(samples(0.70, 0.05), SpeciesRecovery()))
     assert SOLUBLE not in {r.met_domain for r in result.statement}

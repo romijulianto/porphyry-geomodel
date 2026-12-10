@@ -220,7 +220,8 @@ class ReportResources:
                 source = "not processed: leached cap, copper depleted"
                 rows.append(_met_row(name, source, n_own, sel, 0, tonnes, None, rec_cu, rec_au))
                 continue
-            if n_own:
+            stray = zone == "hypogene" and 0 < n_own < plan.min_domain_samples
+            if n_own and not stray:
                 ratios, interpolated = interpolate_ratios(
                     plan.samples.xyz[own], ratios_all[own], centroids[sel], plan.radius_m,
                     plan.max_samples, plan.min_samples,
@@ -234,6 +235,12 @@ class ReportResources:
             elif zone == "hypogene":
                 ratios = np.zeros((int(sel.sum()), 2))
                 source = "no sequential Cu (hypogene not assayed): assumed primary sulphide"
+                if stray:
+                    source = (
+                        f"too few sequential Cu samples ({n_own}, fewer than "
+                        f"{plan.min_domain_samples}; logged hypogene at the base of the blanket) "
+                        "to characterise the domain: assumed primary sulphide"
+                    )
                 n_interp = 0
             else:
                 source = f"no sequential Cu samples: {zone} recovery"

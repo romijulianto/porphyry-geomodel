@@ -217,7 +217,9 @@ def sequential_copper_plan(settings: Settings) -> SequentialCuPlan | None:
     samples = locate_sequential_copper(database, traces)
     if len(samples.xyz) == 0:
         return None
-    return SequentialCuPlan(samples, s.recovery(), s.radius_m, s.max_samples, s.min_samples)
+    return SequentialCuPlan(
+        samples, s.recovery(), s.radius_m, s.max_samples, s.min_samples, s.min_domain_samples
+    )
 
 
 def build_resource_report(settings: Settings) -> ReportResources:

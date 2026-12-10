@@ -132,13 +132,15 @@ class SequentialCuSettings(_Model):
 
     Recoveries are illustrative round numbers, not test work: flotation of the residual
     (primary sulphide) and cyanide-soluble (secondary sulphide) copper; acid-soluble copper does
-    not float, and a block with ``soluble_limit`` or more of it has no route.
+    not float, and a block with ``soluble_limit`` or more of it has no route. A hypogene domain
+    with fewer than ``min_domain_samples`` samples is assumed primary sulphide.
     """
 
     enabled: bool = True
     radius_m: float = 100.0
     max_samples: int = 8
     min_samples: int = 2
+    min_domain_samples: int = 20
     primary_cu: float = 0.88
     secondary_cu: float = 0.80
     soluble_cu: float = 0.0
