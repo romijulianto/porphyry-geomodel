@@ -5,12 +5,12 @@ from porphyry_geomodel.application.review_qaqc import ReviewQaqc
 from porphyry_geomodel.application.validate_database import ValidateDatabase
 from porphyry_geomodel.application.validation import default_rules
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeStore
-from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.qaqc_actions_store import CsvQaqcActionStore
 from porphyry_geomodel.infrastructure.qaqc_charts import MatplotlibQaqcCharts
 from porphyry_geomodel.infrastructure.reports import FileValidationReportWriter
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
 from porphyry_geomodel.interfaces.geomodel_container import curated_repository, terrain
+from porphyry_geomodel.interfaces.georeference import raw_repository
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -22,7 +22,7 @@ def build_generator(settings: Settings) -> SyntheticPorphyryGenerator:
 def build_validator(settings: Settings) -> ValidateDatabase:
     """Validation use case reading the raw CSV directory."""
     return ValidateDatabase(
-        CsvDrillholeRepository(settings.paths.raw_dir),
+        raw_repository(settings),
         FileValidationReportWriter(settings.paths.outputs_dir / "validation"),
         default_rules(terrain(settings), settings.modelling.curation.elevation_threshold_m),
     )
@@ -32,7 +32,7 @@ def build_qaqc_review(settings: Settings) -> ReviewQaqc:
     """QA/QC review use case with matplotlib charts under ``outputs/qaqc``."""
     q = settings.qaqc
     return ReviewQaqc(
-        CsvDrillholeRepository(settings.paths.raw_dir),
+        raw_repository(settings),
         MatplotlibQaqcCharts(
             settings.paths.outputs_dir / "qaqc",
             q.warn_sd,

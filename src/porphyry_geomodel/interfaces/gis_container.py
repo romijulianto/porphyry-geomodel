@@ -28,16 +28,10 @@ from porphyry_geomodel.application.geodesy_report import (
 from porphyry_geomodel.application.import_field_data import ImportFieldData
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
 from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
-from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.geodesy import from_dms
-from porphyry_geomodel.domain.helmert import ControlPoint, HelmertFit, fit_helmert_2d
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.contours import ContourpyTracer
-from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
-from porphyry_geomodel.infrastructure.csv_repository import (
-    CsvDrillholeRepository,
-    CuratedCsvRepository,
-)
+from porphyry_geomodel.infrastructure.csv_repository import CuratedCsvRepository
 from porphyry_geomodel.infrastructure.datums import (
     HorizontalDatumSpec,
     LegacyDatumSpec,
@@ -52,7 +46,6 @@ from porphyry_geomodel.infrastructure.field_gpkg import (
     write_field_dataset,
 )
 from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
-from porphyry_geomodel.infrastructure.geoid import ProjGeoid
 from porphyry_geomodel.infrastructure.geopackage import GeoPackagePublisher
 from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspector
 from porphyry_geomodel.infrastructure.grid_geometry import PyprojGridGeometry
@@ -81,36 +74,14 @@ from porphyry_geomodel.infrastructure.targeting_io import (
     TruthFootprint,
 )
 from porphyry_geomodel.interfaces.geomodel_container import curated_dir
+from porphyry_geomodel.interfaces.georeference import (
+    build_crs_chain,
+    build_fit,
+    build_geoid,
+    build_transform,
+    raw_repository,
+)
 from porphyry_geomodel.interfaces.settings import Settings
-
-
-def build_fit(settings: Settings) -> HelmertFit:
-    """Least-squares 2D Helmert of the mine grid from the surveyed control points."""
-    return fit_helmert_2d(
-        [
-            ControlPoint(p.point_id, p.mine_x, p.mine_y, p.utm_e, p.utm_n)
-            for p in settings.gis.crs.control_points
-        ]
-    )
-
-
-def build_transform(settings: Settings) -> MineGridTransform:
-    """Mine grid <-> UTM similarity transform: the fitted result, anchored at the deposit centre."""
-    g = settings.synth.mine_grid
-    return build_fit(settings).to_transform(g.centre_e, g.centre_n, g.rl_offset)
-
-
-def build_crs_chain(settings: Settings) -> PyprojCrsChain:
-    """pyproj adapter with the configured legacy datum operation."""
-    c = settings.gis.crs
-    return PyprojCrsChain(
-        c.utm_epsg,
-        LegacyDatumConfig(
-            geographic_epsg=c.legacy_geographic_epsg,
-            projected_epsg=c.legacy_projected_epsg,
-            operation_name=c.legacy_operation_name,
-        ),
-    )
 
 
 def build_datum_catalogue(settings: Settings) -> PyprojDatumCatalogue:
@@ -129,12 +100,6 @@ def build_datum_catalogue(settings: Settings) -> PyprojDatumCatalogue:
             for d in c.legacy_datums
         ),
     )
-
-
-def build_geoid(settings: Settings) -> ProjGeoid:
-    """EGM2008 geoid through PROJ from the committed grid crop."""
-    v = settings.gis.vertical
-    return ProjGeoid(v.grid_dir, v.vertical_epsg)
 
 
 def curated_source(settings: Settings) -> CuratedCsvRepository:
@@ -317,7 +282,7 @@ def build_targeting(settings: Settings) -> RunTargeting:
             gis_dir(settings) / "geophys_mag_tmi.tif",
             gis_dir(settings) / "geophys_mag_as.tif",
             build_surface_store(settings),
-            CsvDrillholeRepository(root.raw_dir),
+            raw_repository(settings),
             transform,
             settings.synth.dyke,
             settings.gis.crs.utm_epsg,

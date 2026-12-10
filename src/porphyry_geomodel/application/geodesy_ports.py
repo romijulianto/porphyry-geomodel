@@ -1,8 +1,12 @@
 """Ports of the geodesy report: grid geometry, geoid, datum catalogue (``typing.Protocol``)."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
+
+from porphyry_geomodel.domain.azimuth import NorthReference
+from porphyry_geomodel.domain.georeference import CollarPosition
 
 
 @dataclass(frozen=True)
@@ -107,4 +111,27 @@ class DatumCatalogue(Protocol):
 
     def legacy_cases(self, lon: float, lat: float) -> list[LegacyCase]:
         """The legacy datums of the configuration evaluated at the site."""
+        ...
+
+
+class RawGeoreference(Protocol):
+    """Converts what the surveyor and the survey contractor deliver to the mine grid (AC64, AC65).
+
+    Collars arrive on the project CRS (SRGI2013 / UTM 50S) with ellipsoidal heights; downhole
+    readings arrive in the north reference of their instrument.
+    """
+
+    def collars_to_mine(
+        self,
+        easting: Sequence[float],
+        northing: Sequence[float],
+        ellipsoidal_height_m: Sequence[float],
+    ) -> list[CollarPosition]:
+        """Mine-grid position, reduced level and the geoid undulation used, per collar."""
+        ...
+
+    def azimuth_to_mine(
+        self, reading_deg: float, north_ref: NorthReference, declination_deg: float | None
+    ) -> float:
+        """A reading in its own north reference as a mine-grid azimuth."""
         ...

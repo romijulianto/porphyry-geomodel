@@ -13,7 +13,6 @@ from porphyry_geomodel.application.render_views import RenderViews
 from porphyry_geomodel.domain.curation import Terrain
 from porphyry_geomodel.domain.structural import StructuralParams
 from porphyry_geomodel.infrastructure.csv_repository import (
-    CsvDrillholeRepository,
     CuratedCsvRepository,
 )
 from porphyry_geomodel.infrastructure.curation_store import CsvCurationStore
@@ -39,6 +38,7 @@ from porphyry_geomodel.infrastructure.modelling.truth_audit import SyntheticTrut
 from porphyry_geomodel.infrastructure.modelling.truth_log import CsvTrueGeologyLog
 from porphyry_geomodel.infrastructure.synthetic.dtm import SyntheticDtm
 from porphyry_geomodel.infrastructure.viz.pyvista_renderer import PyVistaRenderer
+from porphyry_geomodel.interfaces.georeference import raw_repository
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -64,7 +64,7 @@ def curated_repository(settings: Settings) -> CuratedCsvRepository:
 def build_curator(settings: Settings) -> CurateDatabase:
     """Curation use case: raw CSVs in, curated CSVs and log out."""
     return CurateDatabase(
-        CsvDrillholeRepository(settings.paths.raw_dir),
+        raw_repository(settings),
         CsvCurationStore(curated_dir(settings), settings.paths.outputs_dir / "curation"),
         settings.modelling.curation.params(settings.qaqc_thresholds()),
         terrain(settings),
