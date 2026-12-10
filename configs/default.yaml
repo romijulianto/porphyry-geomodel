@@ -51,8 +51,8 @@ gis:
   # Phase 4a: GIS, geoscience database, targeting, maps and field data (all synthetic, fictional).
   crs:
     utm_epsg: 32750          # WGS 84 / UTM zone 50S
-    utm_e0: 520000.0         # FICTIONAL placement of the mine-grid reference point (deposit centre)
-    utm_n0: 9830000.0
+    utm_e0: 270000.0         # FICTIONAL placement of the mine-grid reference point (deposit centre)
+    utm_n0: 9780000.0
     legacy_operation_name: "ID74 to WGS 84 (3)"   # EPSG:1833, 3 m stated accuracy
   geodb:
     gpkg_name: porphyry_geomodel.gpkg

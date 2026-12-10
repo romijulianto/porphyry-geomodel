@@ -19,8 +19,8 @@ class CrsSettings(_Model):
     """
 
     utm_epsg: int = 32750  # WGS 84 / UTM zone 50S
-    utm_e0: float = 520000.0
-    utm_n0: float = 9830000.0
+    utm_e0: float = 270000.0
+    utm_n0: float = 9780000.0
     scale: float = 1.0
     legacy_geographic_epsg: int = 4238  # ID74
     legacy_projected_epsg: int = 23890  # ID74 / UTM zone 50S
