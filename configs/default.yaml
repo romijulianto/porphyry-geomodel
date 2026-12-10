@@ -72,3 +72,9 @@ modelling:
   block:
     size: [10.0, 10.0, 10.0]
     surface_spacing_m: 20.0
+  viz:
+    docs_dir: docs/figures      # the four curated PNGs are copied here by `pgm viz`
+    cu_max_pct: 1.0
+  interop:
+    contour_interval_m: 20.0
+    footprint_surface: stock_contact

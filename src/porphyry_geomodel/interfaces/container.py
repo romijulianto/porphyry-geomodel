@@ -8,6 +8,7 @@ from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeReposito
 from porphyry_geomodel.infrastructure.qaqc_charts import MatplotlibQaqcCharts
 from porphyry_geomodel.infrastructure.reports import FileValidationReportWriter
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
+from porphyry_geomodel.interfaces.geomodel_container import curated_repository
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -37,9 +38,9 @@ def build_qaqc_review(settings: Settings) -> ReviewQaqc:
 
 
 def build_compositor(settings: Settings) -> CompositeAssays:
-    """Compositing use case writing to ``data/processed``."""
+    """Compositing use case on the curated database, writing to ``data/processed``."""
     return CompositeAssays(
-        CsvDrillholeRepository(settings.paths.raw_dir),
+        curated_repository(settings),
         CsvCompositeStore(settings.paths.processed_dir),
         settings.composite_settings(),
     )

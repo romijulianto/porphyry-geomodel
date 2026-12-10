@@ -35,3 +35,18 @@ gis:
     soil: {spacing: 100.0, half_width: 500.0}
     rock: {n_samples: 40, half_width: 500.0}
     mag: {line_spacing: 100.0, station_spacing: 20.0, half_width: 500.0, grid_cell_m: 50.0}
+  maps:
+    dpi: 40
+    small_dpi: 30
+    download: false   # CI and tests never touch the network
+    figures_dir: outputs/ci-small/figures
+modelling:
+  model:
+    field_spacing_m: 60.0
+    padding_m: 100.0
+    z_padding_m: 60.0
+    audit_points: 1500
+    holdout_every: 4
+  block:
+    size: [40.0, 40.0, 20.0]
+    surface_spacing_m: 50.0
