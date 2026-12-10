@@ -89,13 +89,18 @@ erDiagram
   COLLAR ||--o{ LITHOLOGY : has
   ASSAY ||--o| QC_SAMPLE : "may be"
   CRM ||--o{ QC_SAMPLE : certifies
-  COLLAR { string hole_id PK; float x_mine; float y_mine; float z_rl; float max_depth; string hole_type; date drilled_on }
-  SURVEY { string hole_id FK; float depth; float azimuth; float dip }
+  COLLAR { string hole_id PK; float easting; float northing; float ellipsoidal_height_m; string survey_method; float max_depth; string hole_type; date drilled_on }
+  SURVEY { string hole_id FK; float depth; float azimuth; string north_ref; string instrument; float dip }
   ASSAY { string sample_id PK; string hole_id FK; float from_m; float to_m; float cu_pct; float au_ppm; string batch_id }
   LITHOLOGY { string hole_id FK; float from_m; float to_m; string lith_code; string weathering }
   QC_SAMPLE { string sample_id PK; string qc_type; string crm_id; string parent_sample_id }
   CRM { string crm_id PK; float cu_cert; float cu_sd; float au_cert; float au_sd }
 ```
+
+The delivered collar carries the surveyor's SRGI2013 / UTM 50S fix and ellipsoidal height, and the
+survey its azimuth in the instrument's own north (`north_ref`). The mine-grid collar (`x_mine`,
+`y_mine`, `z_rl`) and mine-grid azimuths are derived on load (ADR-0020, ADR-0021); the domain
+`Collar` works on the mine grid.
 
 The project database (GeoPackage and PostGIS) is built from the **curated** tables written by
 `pgm curate`, never from the raw ones: the raw data carry injected defects (duplicate sample ids,

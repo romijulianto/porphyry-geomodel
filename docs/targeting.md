@@ -72,8 +72,8 @@ prospectivity does not change when the truth file changes. Metric: ROC AUC (Mann
 rank form, own implementation) over all grid cells covered by the truth grid; the acceptance
 threshold is 0.80 (AC19).
 
-Result on the default configuration: ROC AUC = **0.977** (18 footprint cells, 1.1 ha, of 2,308
-evaluated cells); the ci-small configuration passes the same threshold in the tests.
+Result on the integrated default run (2026-12-11): ROC AUC = **0.983** (18 footprint cells, 1.1 ha,
+of 2,308 evaluated cells); the ci-small configuration passes the same threshold in the tests.
 
 ### How certain is the AUC? (AC81)
 
@@ -82,8 +82,8 @@ The report gives a seeded percentile bootstrap interval (2,000 resamples, seed
 
 | Interval | Lower | Upper | Scorable resamples |
 |---|---|---|---|
-| resampling cells one by one | 0.970 | 0.984 | 2,000 of 2,000 |
-| resampling whole 100 m blocks | 0.960 | 0.994 | 1,960 of 2,000 |
+| resampling cells one by one | 0.977 | 0.988 | 2,000 of 2,000 |
+| resampling whole 100 m blocks | 0.969 | 0.996 | 1,960 of 2,000 |
 
 The AUC rests on **18 positive cells** (against 2,290 negative cells). That is few, and it
 matters in three ways. First, the AUC is the probability that a positive cell outscores a
@@ -91,8 +91,8 @@ negative one, so with 18 positives one cell can move it by about a thousandth an
 statistic is carried by a compact cluster, not by many independent places. Second, the
 cell-by-cell interval treats neighbouring cells as independent; they are strongly correlated (a
 25 m cell has near-identical neighbours), so that interval is optimistic and the block interval is
-the one to quote: **0.977, 95 % interval 0.960 to 0.994**. Third, the four spatial folds hold 3, 3,
-10 and 2 positive cells, so the spread of the fold AUCs (0.970 to 0.994) is mostly the noise of
+the one to quote: **0.983, 95 % interval 0.969 to 0.996**. Third, the four spatial folds hold 3, 3,
+10 and 2 positive cells, so the spread of the fold AUCs (0.979 to 0.995) is mostly the noise of
 tiny counts, not a difference in skill. A resample without a positive cell has no AUC and is
 skipped; with fewer positives that happens more often (40 of 2,000 block resamples here).
 The ci-small configuration has only 5 positive cells and the same caveat applies more strongly.
@@ -100,27 +100,28 @@ The ci-small configuration has only 5 positive cells and the same caveat applies
 ### Does the drilling-derived contact layer contribute?
 
 The contact layer is built from the drilled intrusive outline, so the headline AUC is partly
-circular. The AUC of the same score **without** it is 0.973, so the layer adds **+0.004**. It is
+circular. The AUC of the same score **without** it is 0.982, so the layer adds **+0.001**. It is
 not useless on its own (AUC 0.986, the best single layer) but it is **redundant**: it correlates
 +0.90 with the geochemical layer, and the other layers already rank the footprint. An earlier
 version of this page gave 0.990 both with and without the layer.
 
 | Layer | AUC alone | AUC of the model without it |
 |---|---|---|
-| geochemical index | 0.953 | 0.979 |
-| magnetic analytic signal | 0.973 | 0.978 |
-| contact | 0.986 | 0.973 |
-| dyke trend | 0.789 | 0.979 |
+| geochemical index | 0.953 | 0.984 |
+| magnetic analytic signal | 0.985 | 0.978 |
+| contact | 0.986 | 0.982 |
+| dyke trend | 0.789 | 0.986 |
 
 The dyke trend lowers the AUC slightly (the dyke is barren, and the low weight 0.10 keeps the
 cost small). With the old TMI ramp instead of the analytic signal
-(`gis.targeting.magnetic_evidence: tmi`) the magnetic layer scores 0.519 alone and the model 0.953:
+(`gis.targeting.magnetic_evidence: tmi`) the magnetic layer scores 0.451 alone and the model 0.951
+(measured on a scratch copy of the integrated run, 2026-12-11):
 a raw total-field ramp is a poor proxy at low magnetic latitude.
 
 ### Success-rate curve
 
-The share of the true footprint inside the highest-scored share of the area: 94 % in the top 5 %
-of the area (89 % without the contact layer) and 100 % in the top 10 %. The full curve is in
+The share of the true footprint inside the highest-scored share of the area: 100 % in the top 5 %
+of the area, with or without the contact layer. The full curve is in
 `outputs/targets/success_rate.csv`.
 
 ### Blocked spatial cross-validation
@@ -135,12 +136,12 @@ Folds hold 3, 3, 10 and 2 positive cells.
 
 | Method | Mean AUC over 4 folds (sd) |
 |---|---|
-| expert weights | 0.983 (0.011) |
-| expert weights, no contact | 0.979 (0.013) |
-| logistic, fitted on the other blocks | 0.983 (0.012) |
-| logistic, no contact | 0.977 (0.012) |
+| expert weights | 0.986 (0.008) |
+| expert weights, no contact | 0.986 (0.008) |
+| logistic, fitted on the other blocks | 0.985 (0.006) |
+| logistic, no contact | 0.985 (0.007) |
 
-The spread between folds (0.97 to 0.99 for the expert weights) is the honest uncertainty of the
+The spread between folds (0.979 to 0.995 for the expert weights) is the honest uncertainty of the
 headline figure. Block size matters with a 1.1 ha footprint: with a one-block buffer, squares of
 50, 100 or 250 m leave no fold with a positive cell in training, so the default is 100 m and no
 buffer (`gis.targeting.cv_*`). The buffer is available for larger footprints. The logistic coefficients are not interpreted: with collinear layers (geochemistry and

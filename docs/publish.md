@@ -78,15 +78,19 @@ Measured on a developer laptop (2026-12-11, shared with other jobs), step by ste
 
 | Step | Time |
 |---|---:|
-| `synth` (data and the 10 m truth grid) | 67 s |
-| `model` (GemPy model, held-out refit and eight fault-sensitivity rebuilds) | 422 s |
-| `blockmodel` | 78 s |
-| `estimate` (variography, orientation test, neighbourhood analysis, kriging, validation) | 340 s |
-| `interop` | 60 s |
-| every other step, `site` included | 142 s |
-| **Total** | **about 18.5 minutes** |
+| `synth` (data and the 10 m truth grid) | 68 s |
+| `model` (GemPy model, held-out refit and eight fault-sensitivity rebuilds) | 375 s |
+| `blockmodel` | 67 s |
+| `estimate` (variography, orientation test, neighbourhood analysis, kriging, validation) | 309 s |
+| `interop` | 59 s |
+| every other step, `site` included | 139 s |
+| `notebooks` (two executed notebooks, ci-small inside) | 65 s |
+| **Total** | **about 18 minutes** |
 
-The site is 37 files and 5.5 MB, well under the GitHub Pages limits. A hosted runner can be
+These are the times of the phase-3 integrated run (2026-12-11), every step run separately.
+
+The site is 40 files and 5.5 MB (the two executed notebook pages included), well under the
+GitHub Pages limits. A hosted runner can be
 slower than the laptop, so the build job allows 90 minutes (it allowed 45 for the coarser build
 of about 7.5 minutes). If the build ever approaches that limit, the fault-sensitivity rebuilds
 (`modelling.model.fault.sensitivity`) are the first candidate to move out of the Pages run, and

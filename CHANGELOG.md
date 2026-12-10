@@ -5,12 +5,78 @@ Keep a Changelog. All data are synthetic and the location is fictional.
 
 ## [Unreleased]
 
-### Phase 3: GIS deliverables (spec 004, AC77-AC81, ADR-0025)
+### Phase 3: second-review remediation (spec 004, AC57-AC82)
 
-- **QGIS project (AC77, AC78).** `gis/qgis/` holds a QGIS 4.2.3 project built headless with PyQGIS (relative GeoPackage sources, A3 permit layout, atlas per drill target, rendered PNG and PDF), a Processing model `permit_overlap_ha.model3` run with `qgis_process` and compared with the pipeline overlap table (largest difference 0.0005 ha), and the ArcGIS Pro equivalents. A stdlib test checks the `.qgz`. No repository dependency was added.
-- **Interop (AC79).** Datamine and Micromine dip signs confirmed against vendor help and followed; the Datamine profile now writes positive-down dip; Surpac stays unverified. Export count is 6 formats plus 4 drillhole header profiles, derived from code.
-- **3D figures (AC80).** Scale bar, north arrow, mine-grid axes and Cu doubling log classes.
-- **Targeting (AC81).** Soil gridded alone, rock chips posted; AUC 0.977 with a seeded bootstrap interval (0.960 to 0.994 by block) and 18 positive cells.
+Four workstreams (WS-D database, WS-E geodesy and data path, WS-F resource geology, WS-G GIS
+deliverables), merged on `main` and made to work together under ADR-0026. Every number below and
+in the documents comes from the integrated default run of 2026-12-11. All data remain synthetic,
+the location is fictional, and the resource statement remains illustrative: not JORC 2012 or
+KCMI 2017 compliant, no Competent Person.
+
+#### Added
+
+- **Database (WS-D, AC57-AC63, ADR-0018, ADR-0019).** PostGIS views and functions for permit
+  overlap in hectares on the geography type, collars outside the permit, composites near the
+  modelled stock (against the stock TIN `geol_stock_tin_pl3d`) and QC failures by batch; CRM, QC,
+  query-register, extract and extract-table tables; `geodb_reader` and `geodb_editor` roles and an
+  audit trigger; `std_*` code tables with CHECK constraints, five exclusion constraints and assay
+  detection-limit, unit and laboratory columns. The loader loads or skips every GeoPackage layer by
+  name. Plausibility rules for surveys, assays, dates, cores and the permit (`validation.*`), and an
+  independent blind defect injector, `pgm blind`.
+- **Delivered survey data (WS-E, AC64-AC68, ADR-0020, ADR-0021).** `collar.csv` now holds the
+  surveyor's SRGI2013 / UTM 50S fix, ellipsoidal height, epoch, method and accuracies; the mine grid
+  (fitted Helmert) and the RL (h - N) are derived on load. `survey.csv` holds readings in the
+  instrument's own north with the instrument, the north reference and the magnetic field; the
+  azimuth chain converts them on load and curation interpolates the azimuths of magnetite-disturbed
+  stations (44 queries). Ground magnetics are forward-modelled in the WMM-2025 field of the site.
+  New `docs/indonesian-data-sources.md`.
+- **Resource geology (WS-F, AC69-AC76, ADR-0022 to ADR-0024).** No grade more than 45 m below the
+  drilling of a domain and depth bands in the statement; the proximal halo split at 90 m; the
+  variogram orientation chosen by leave-one-hole-out cross-validation; copper recovery per block
+  from sequential copper and an NSR grade-tonnage curve; the fault interpreted from the data with a
+  sensitivity analysis; a stock F1 gate (0.80 default, 0.48 ci-small); typical-position
+  neighbourhood analysis; a realistic copper nugget in the generator.
+- **GIS deliverables (WS-G, AC77-AC81, ADR-0025).** A QGIS 4.2.3 project built headless with
+  PyQGIS (A3 permit layout, target atlas, renders) and a Processing model whose overlap matches the
+  pipeline table to 0.0005 ha; vendor-checked dip signs per export profile (6 formats plus 4
+  drillhole header profiles); scale bar, north arrow, mine-grid axes and log grade classes on the
+  3D figures; soil gridded alone, rock chips posted, and the AUC with a seeded bootstrap interval
+  and its positive-cell count.
+- **Integration (AC82, ADR-0026).** Stock blocks with no stock composite within 45 m (half the
+  90 m drill spacing) keep their grade but carry no class: the Inferred stock bias against the
+  truth falls from +57 % to +33 % and Inferred no longer grades above Indicated (TD-023 stays open
+  for the rest). The notebook pages and the dependency-free viewer name the run they show.
+
+#### Changed
+
+- The collar layer is `dh_collar_pt3d` (Point Z, orthometric elevation in Z); the validator, the
+  blind injector, the register, the code tables, the QGIS project and the PostGIS schema read the
+  delivered schema. The protection-forest overlay is `OPEN_PIT_PROHIBITED`, not "no mining".
+- The PostGIS stock TIN comes from the geological model with the interpreted fault (the CI PostGIS
+  job loads a stand-in dome).
+- GitHub Pages builds from `configs/default.yaml` (`configs/pages.yaml` removed; 90-minute
+  timeout); actions are pinned to commit SHAs and the executed notebooks are published.
+- Datamine dip is written positive down; Micromine and Leapfrog negative down; Surpac unverified.
+
+#### Results (integrated default run)
+
+- Statement: Indicated 56 Mt at 0.25 % Cu and 0.25 g/t Au, Inferred 1.4 Mt at 0.18 % Cu and
+  0.17 g/t Au; total 57 Mt, CuEq 0.41 %, NSR US$29/t.
+- Model: lithology agreement 97.35 % with the logs (96.54 % held out) and 98.41 % with the truth;
+  stock F1 0.849.
+- Validation against the truth: Cu RMSE OK 0.0454, NN 0.0669, IDW 0.0459 (all domains); every
+  domain passes the 5 % mean gate.
+- Targeting: AUC 0.983, 95 % block-bootstrap interval 0.969 to 0.996, on 18 positive cells.
+- Blind defect set: 61 of 87 found (70 %), 0 false positives.
+- ID74: 29.96 m in the CRS report is a grid shift and 29.04 m in the geodesy table a datum shift;
+  both are now labelled as such.
+
+#### Known limitations
+
+- The Inferred stock blocks remain 33 % above the truth (TD-023); the stock as a whole is 20 %
+  above it (TD-007).
+- The blind set misses 7 defect types for which no rule exists (TD-018).
+- The independent blind re-review of spec 004 (AC83) has not been done.
 
 ### Phase 2: review remediation (spec 003, AC25-AC56)
 

@@ -76,10 +76,16 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   ranges-inside-bounds criterion of ADR-0008; cross-validation chose them over a stock fan model
   that passes and cross-validates worse (ADR-0022). The plunge of the stock's continuity is
   undetermined between 60 degrees and vertical.
-- **No grade below the drilling, but a biased Inferred (TD-023).** Blocks more than 45 m below the
-  deepest composite of their domain are not estimated. Within that reach the deep stock is still
-  overestimated: the Inferred stock blocks are 68 % above the true grade (Indicated 4 %), which
-  is why Inferred grades above Indicated in the statement.
+- **No grade below the drilling; Inferred stock still biased high (TD-023, ADR-0026).** Blocks more
+  than 45 m below the deepest composite of their domain are not estimated. Within that reach the
+  deep stock was still overestimated: on the integrated run the Inferred stock blocks were 57 %
+  above the true grade (Indicated 4 %). Stock blocks with no stock composite within 45 m (half the
+  90 m drill spacing) now keep their grade but carry no class (ADR-0026), which takes 9,275
+  estimated sub-blocks out of the statement. The Inferred stock bias falls to +33 % (Indicated
+  +3 %) and Inferred no longer grades above Indicated, but +33 % is still a large bias: the stock
+  Inferred tonnage is small (a third of the 1.4 Mt Inferred) and should be read as a grade
+  indication, not an estimate. The 45 m limit is a drill-spacing rule, not a value fitted to
+  the truth; the comparison of candidate rules is in ADR-0026.
 - **Borrowed variogram models (ADR-0017).** A domain too sparse to fit its own model (the
   supergene blanket on the default data) borrows the model of the best-drilled domain of the same
   geometry, with its sill rescaled to its own variance. The borrowed model was accepted on the
@@ -88,7 +94,7 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   passes the 5 % gate (-1.4 % Cu, -1.2 % Au against the NN mean); on the spec-003 data it missed
   (-6.2 %, -7.2 %) with the same model and search. It rests on 86 composites in 38 holes, so another
   seed or a few holes could move it back outside. The secondary-sulphide class carries 0.79 Mt of the
-  80 Mt statement.
+  57 Mt statement (integrated run, 2026-12-11).
 - **Two contacts are profiled.** The stock / proximal-halo contact is hard and the proximal /
   distal one soft on the evidence of their grade profiles (ADR-0009); the weathering boundaries and
   the dyke are hard by assumption.
@@ -98,7 +104,8 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   the holes the kriging efficiency of that block is only 0.13; the classification, not the block
   size, carries those blocks. No change-of-support correction to a selective mining unit and no
   conditional simulation (TD-002): the grade-tonnage curve is a curve of estimated blocks.
-- **IDW matches OK on the error against the truth** (+2.2 % RMSE over all domains). OK is kept for
+- **IDW matches OK on the error against the truth** (+1.1 % Cu and +1.0 % Au RMSE over all
+  domains on the integrated run). OK is kept for
   its kriging variance, slope of regression and kriging efficiency, which drive the classification,
   not for a lower error.
 - **Percentile caps in the composite file (TD-016).** `pgm composite` still writes 99.5th-percentile
@@ -127,8 +134,8 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   drilling. The AUC is therefore reported with every layer, without the drilling-derived contact
   layer, and under blocked spatial cross-validation (`outputs/targets/targeting_report.md`,
   `docs/targeting.md`).
-- **The AUC rests on few positive cells (TD-026, ADR-0025).** The default AUC is 0.977 with 18
-  positive cells; the 95 % block-bootstrap interval is 0.960 to 0.994, and the four spatial folds
+- **The AUC rests on few positive cells (TD-026, ADR-0025).** The default AUC is 0.983 with 18
+  positive cells; the 95 % block-bootstrap interval is 0.969 to 0.996, and the four spatial folds
   hold 3, 3, 10 and 2 positives. Soil alone is gridded; rock chips are posted, not pooled.
 - **The magnetic sources are illustrative** (ADR-0020). The synthetic total field is
   forward-modelled in the WMM-2025 field of the site (inclination -18.999 deg, 42080 nT), but the
