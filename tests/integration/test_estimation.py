@@ -337,6 +337,8 @@ def test_estimate_and_report_commands_on_a_fabricated_deposit(tmp_path: Path) ->
                  "resource_statement.csv", "kna_report.md", "kna.csv", "contact_report.md"):  # fmt: skip
         assert (out / name).exists(), name
     assert "inside the illustrative pit shell" in text
+    # ADR-0026: the intercept-support rule of the classification is stated with its distance
+    assert "with no composite of their own domain within 45 m" in text
     # no curated density table in this fabricated deposit: every domain keeps the assumed density
     assert "Density by estimation domain" in text
     assert "| POR_HYP | 0 | n/a | assumed |" in text

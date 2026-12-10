@@ -108,6 +108,11 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
             f"  {est.n_beyond_limit} sub-blocks more than {est.below_data_limit_m:g} m below the "
             "deepest composite of their domain are left unestimated"
         )
+    if est.support_limit_m is not None:
+        typer.echo(
+            f"  {est.n_unsupported} estimated sub-blocks with no composite of their own domain "
+            f"within {est.support_limit_m:g} m are left unclassified (ADR-0026)"
+        )
     validation = ec.build_validation(s).execute(outcome.blocks, eda, est)
     for m in validation.mean_checks:
         gate = ("pass" if m.passed else "FAIL") if m.gated else "not gated"

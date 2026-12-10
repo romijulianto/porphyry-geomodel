@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from porphyry_geomodel.application.estimation_models import (
     ContactParams,
@@ -15,6 +15,7 @@ from porphyry_geomodel.application.estimation_models import (
     ValidationParams,
     VariographyParams,
 )
+from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
 from porphyry_geomodel.domain.metallurgy import SpeciesRecovery
 from porphyry_geomodel.domain.pit import MetallurgicalRecovery, PitEconomics
 from porphyry_geomodel.domain.resource import ClassificationRules, DensityTable, MetalPrices
@@ -187,10 +188,23 @@ class ResourceSettings(_Model):
     # AC69: no grade farther below the deepest composite of a block's domain (within the
     # search reach horizontally) than this; half the 90 m nominal drill spacing. null: no limit
     max_below_data_m: float | None = 45.0
+    # ADR-0026: a block of these domains with no composite of its own domain within this 3D
+    # distance stays estimated but Unclassified (the modelled outline is extrapolated there);
+    # half the 90 m nominal drill spacing, as below the data. null: no rule
+    support_max_distance_m: float | None = 45.0
+    support_domains: tuple[str, ...] = ("POR_HYP",)
     depth_band_m: float = 100.0
     sequential_cu: SequentialCuSettings = Field(default_factory=SequentialCuSettings)
     nsr_curve_max_usd_t: float = 40.0
     nsr_curve_step_usd_t: float = 2.0
+
+    @field_validator("support_domains")
+    @classmethod
+    def _known_domains(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        unknown = [d for d in value if d not in ALL_DOMAINS]
+        if unknown:
+            raise ValueError(f"unknown estimation domain(s) {unknown}; known: {list(ALL_DOMAINS)}")
+        return value
 
 
 class KnaSettings(_Model):
@@ -346,6 +360,8 @@ class EstimationSettings(_Model):
             ),
             pit_cell_m=r.pit.cell_m,
             max_below_data_m=r.max_below_data_m,
+            support_max_distance_m=r.support_max_distance_m,
+            support_domains=r.support_domains,
             depth_band_m=r.depth_band_m,
             nsr_curve_max_usd_t=r.nsr_curve_max_usd_t,
             nsr_curve_step_usd_t=r.nsr_curve_step_usd_t,

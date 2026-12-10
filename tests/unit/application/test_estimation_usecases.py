@@ -314,6 +314,42 @@ def test_blocks_too_far_below_the_drilling_are_not_estimated() -> None:
     assert out.result.below_data_limit_m == 25.0
 
 
+def test_stock_blocks_without_a_stock_intercept_nearby_are_estimated_but_not_classed() -> None:
+    """ADR-0026: a stock block farther than the stated distance from every stock composite
+    sits where the modelled stock outline is extrapolated; it keeps its grade but no class, and
+    the class smoothing cannot lift it back."""
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    # stock composites lie on y = 0; the blocks of the y = 10 row are 10 m or more away
+    resource = ResourceParams(support_max_distance_m=5.0)
+    out = EstimateGrades(estimators(), SearchRule(), resource).execute(
+        small_blocks(), eda, fitted(eda)
+    )  # type: ignore[arg-type]
+    res = out.result
+    cen = small_blocks().definition.centroids()
+    por = (res.domain_index == ALL_DOMAINS.index("POR_HYP")) & ~np.isnan(res.class_code)
+    halo = (res.domain_index == ALL_DOMAINS.index("HALO_HYP")) & ~np.isnan(res.class_code)
+    far = por & (cen[:, 1] > 5.0)
+    near = por & (cen[:, 1] < 5.0)
+    assert far.sum() >= 3
+    assert near.sum() >= 3
+    assert np.isfinite(res.estimates["ok"]["cu"][far]).all()  # still estimated
+    assert (res.class_code[far] == 0).all()  # Unclassified, after the smoothing too
+    assert res.raw_class_code is not None
+    assert (res.raw_class_code[far] == 0).all()
+    assert (res.class_code[near] == INDICATED).all()
+    assert (res.class_code[halo & (cen[:, 1] > 5.0)] == INDICATED).all()  # stock only
+    assert res.n_unsupported == int(far.sum())
+    assert res.support_limit_m == 5.0
+    # without the rule the same blocks are classed
+    off = EstimateGrades(
+        estimators(), SearchRule(), ResourceParams(support_max_distance_m=None)
+    ).execute(small_blocks(), eda, fitted(eda))  # type: ignore[arg-type]
+    assert (off.result.class_code[far] == INDICATED).all()
+    assert off.result.n_unsupported == 0
+
+
 def test_estimate_grades_requires_all_estimators() -> None:
     with pytest.raises(ValueError, match="missing estimators"):
         EstimateGrades({"ok": FakeEstimator("ok", 1.0)})  # type: ignore[dict-item]

@@ -21,9 +21,14 @@ from porphyry_geomodel.application.estimation_models import (
 from porphyry_geomodel.application.estimation_ports import GradeEstimator
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, WASTE, model_domain_index
-from porphyry_geomodel.domain.extrapolation import depth_below_data
+from porphyry_geomodel.domain.extrapolation import depth_below_data, nearest_sample_distance
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
-from porphyry_geomodel.domain.resource import cap_classes, classify_blocks, smooth_classes
+from porphyry_geomodel.domain.resource import (
+    UNCLASSIFIED,
+    cap_classes,
+    classify_blocks,
+    smooth_classes,
+)
 
 Array = NDArray[np.float64]
 METHODS = ("ok", "nn", "idw")
@@ -170,13 +175,18 @@ class EstimateGrades:
         estimated = ~np.isnan(estimates["ok"]["cu"])
         rules = self._resource.rules
         near_low = self._near_low_confidence(d.centroids(), eda, rules.low_confidence_radius_m)
-        raw_class = classify_blocks(
-            np.nan_to_num(support["n_holes"]).astype(np.int64),
-            support["hole_distance"],
-            slope["cu"],
-            estimated,
-            rules,
-            near_low,
+        unsupported = self._unsupported(all_centroids, domain_index, eda) & estimated
+        raw_class = cap_classes(
+            classify_blocks(
+                np.nan_to_num(support["n_holes"]).astype(np.int64),
+                support["hole_distance"],
+                slope["cu"],
+                estimated,
+                rules,
+                near_low,
+            ),
+            unsupported,
+            UNCLASSIFIED,
         )
         # majority filter over three parent cells: classes form contiguous volumes (AC33)
         smoothed = smooth_classes(
@@ -186,6 +196,8 @@ class EstimateGrades:
         ).ravel()
         # the low-confidence cap (AC50) holds after the smoothing: no vote lifts it
         klass = cap_classes(smoothed, near_low, rules.low_confidence_cap)
+        # no vote lifts a block whose stock outline no drilled intercept supports (ADR-0026)
+        klass = cap_classes(klass, unsupported, UNCLASSIFIED)
         density = self._resource.density.of_blocks(blocks.lithology, blocks.weathering)
         result = EstimationResult(
             domain_index=domain_index,
@@ -206,6 +218,8 @@ class EstimateGrades:
             below_data_m=below,
             below_data_limit_m=limit,
             n_beyond_limit=int((beyond & (domain_index >= 0)).sum()),
+            support_limit_m=self._resource.support_max_distance_m,
+            n_unsupported=int(unsupported.sum()),
         )
         extra = {
             "cu_ok": estimates["ok"]["cu"],
@@ -222,6 +236,22 @@ class EstimateGrades:
             "below_data_m": below,
         }
         return EstimationOutcome(replace(blocks, extra={**blocks.extra, **extra}), result)
+
+    def _unsupported(
+        self, centroids: Array, domain_index: NDArray[np.int8], eda: EdaResult
+    ) -> NDArray[np.bool_]:
+        """Blocks of a support domain with no composite of their own domain within the limit."""
+        out = np.zeros(len(centroids), dtype=bool)
+        limit = self._resource.support_max_distance_m
+        if limit is None:
+            return out
+        for name in self._resource.support_domains:
+            if name not in eda.samples:
+                continue
+            subs = np.flatnonzero(domain_index == ALL_DOMAINS.index(name))
+            dist = nearest_sample_distance(centroids[subs], eda.samples[name].xyz)
+            out[subs] = dist > limit
+        return out
 
     def _near_low_confidence(
         self, centroids: Array, eda: EdaResult, radius_m: float

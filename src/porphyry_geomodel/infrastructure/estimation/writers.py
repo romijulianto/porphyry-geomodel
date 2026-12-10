@@ -864,6 +864,7 @@ def _depth_section(res: ResourceResult) -> list[str]:
             else "No limit below the drilling is applied (`max_below_data_m: null`)."
         ),
         "",
+        *_support_note(res),
         "| Elevation band | Class | Tonnes (Mt) | Cu (%) | Au (g/t) | NSR (US$/t) "
         "| Mean distance below data (m) |",
         "|---|---|---:|---:|---:|---:|---:|",
@@ -875,6 +876,20 @@ def _depth_section(res: ResourceResult) -> list[str]:
         )
     lines += ["", *_class_explanation(res), ""]
     return lines
+
+
+def _support_note(res: ResourceResult) -> list[str]:
+    """The intercept-support rule of the classification (ADR-0026), when it applies."""
+    limit, domains = res.params.support_max_distance_m, res.params.support_domains
+    if limit is None or not domains:
+        return []
+    return [
+        f"Blocks of {', '.join(domains)} with no composite of their own domain within {limit:g} m "
+        "(3D, half the nominal drill spacing) keep their grade but carry no class: there the "
+        "modelled outline runs beyond the drilled intercepts, and the block would take the "
+        "domain grade into ground the drilling has not shown to belong to it (ADR-0026).",
+        "",
+    ]
 
 
 def _class_explanation(res: ResourceResult) -> list[str]:
@@ -903,7 +918,7 @@ def _class_explanation(res: ResourceResult) -> list[str]:
         why.append(
             "Inferred lies deeper, where the drilling is sparser: its grade is the grade of the "
             f"deepest stock intersections, carried up to {res.below_data_limit_m:g} m below them "
-            "and far sideways, where the modelled stock outline is least constrained"
+            "and sideways, where the modelled stock outline is least constrained"
             if res.below_data_limit_m is not None
             else "Inferred lies deeper, where the grade is carried below the deepest holes"
         )

@@ -3,7 +3,11 @@
 import numpy as np
 import pytest
 
-from porphyry_geomodel.domain.extrapolation import depth_band, depth_below_data
+from porphyry_geomodel.domain.extrapolation import (
+    depth_band,
+    depth_below_data,
+    nearest_sample_distance,
+)
 
 
 def test_depth_below_the_deepest_sample_within_the_footprint() -> None:
@@ -22,6 +26,15 @@ def test_depth_below_the_deepest_sample_within_the_footprint() -> None:
     assert np.isnan(got[3])
     # a wider footprint lets the deep hole vouch for the block below the short one
     assert depth_below_data(blocks[2:3], samples, footprint_m=400.0)[0] == 0.0
+
+
+def test_nearest_sample_distance_is_three_dimensional_and_inf_without_samples() -> None:
+    samples = np.array([[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]])
+    blocks = np.array([[0.0, 30.0, 40.0], [90.0, 0.0, 0.0], [50.0, 0.0, 0.0]])
+    got = nearest_sample_distance(blocks, samples, chunk=2)  # chunks smaller than the input
+    assert got == pytest.approx([50.0, 10.0, 50.0])
+    assert np.isinf(nearest_sample_distance(blocks, np.empty((0, 3)))).all()
+    assert nearest_sample_distance(np.empty((0, 3)), samples).shape == (0,)
 
 
 def test_depth_bands_are_labelled_by_elevation() -> None:

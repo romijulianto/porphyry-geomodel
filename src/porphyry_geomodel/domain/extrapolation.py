@@ -38,6 +38,18 @@ def depth_below_data(blocks: Array, samples: Array, footprint_m: float, chunk: i
     return np.where(np.isnan(floor), np.nan, out)
 
 
+def nearest_sample_distance(points: Array, samples: Array, chunk: int = 1000) -> Array:
+    """3D distance (m) from each point to its nearest sample; ``inf`` when there is no sample."""
+    out = np.full(len(points), np.inf)
+    if len(points) == 0 or len(samples) == 0:
+        return out
+    for start in range(0, len(points), chunk):  # chunked: points x samples distances
+        p = points[start : start + chunk]
+        d2 = ((p[:, None, :] - samples[None, :, :]) ** 2).sum(axis=2)
+        out[start : start + chunk] = np.sqrt(d2.min(axis=1))
+    return out
+
+
 def depth_band(z: Array, band_m: float) -> NDArray[np.str_]:
     """Elevation band label of each block, for example ``RL 1200-1300``."""
     low = np.floor(z / band_m) * band_m

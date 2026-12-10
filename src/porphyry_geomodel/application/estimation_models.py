@@ -403,6 +403,12 @@ class ResourceParams:
     #: the search reach (``max_distance_m``) horizontally; ``None`` disables the limit (AC69).
     #: Default: half the 90 m nominal drill spacing.
     max_below_data_m: float | None = 45.0
+    #: a block of these domains carries no class (it stays estimated, Unclassified) when no
+    #: composite of its own domain lies within this 3D distance: there the modelled outline is
+    #: extrapolated beyond the drilled intercepts (ADR-0026). Default: half the nominal 90 m
+    #: drill spacing, the limit applied below the data. ``None`` disables the rule.
+    support_max_distance_m: float | None = 45.0
+    support_domains: tuple[str, ...] = ("POR_HYP",)
     depth_band_m: float = 100.0  # elevation bands of the class-by-depth table
     sequential: SequentialCuPlan | None = None  # None: recoveries by weathering zone only
     nsr_curve_max_usd_t: float = 40.0
@@ -675,6 +681,8 @@ class EstimationResult:
     below_data_m: Array | None = None
     below_data_limit_m: float | None = None
     n_beyond_limit: int = 0  # sub-blocks left unestimated because they lie beyond the limit
+    support_limit_m: float | None = None  # the intercept-support distance (ADR-0026)
+    n_unsupported: int = 0  # estimated sub-blocks left unclassed by the support rule
 
     def estimated(self, element: str = "cu") -> NDArray[np.bool_]:
         """Blocks with an ordinary kriging estimate of the element."""
