@@ -9,6 +9,12 @@ are also checked by independent open readers (see "Independent checks" below). A
 local **mine grid** (RL = elevation + 1000 m). The CRS chain to UTM zone 50S and the GeoPackage
 publication are separate steps; nothing here transforms coordinates.
 
+**How many formats.** Six distinct formats: drillhole CSV, OMF, DXF, GOCAD TSurf, Surpac-style
+string and triangle files, and block CSV with a JSON sidecar. The drillhole CSV comes in four
+package-specific header profiles (Leapfrog, Micromine, Datamine, Surpac), so the pipeline writes nine
+exporter folders but not nine formats. The count is derived from the registered exporters
+(`infrastructure/interop/formats.py`) and a test pins it.
+
 Outputs land in `outputs/interop/<format>/`; the round-trip result of the last run is in
 `outputs/interop/interop_report.md` (and `.json`).
 
@@ -18,8 +24,9 @@ tolerance and far below survey precision). Files use UTF-8, LF line endings, `.`
 ## Drillhole CSV sets
 
 One folder per package with `collar.csv`, `survey.csv`, `assay.csv`, `lithology.csv`. The
-conventions below are the usual import column names of each package; every package lets you map
-columns on import, so these are defaults, not requirements.
+header names below are this project's choices, modelled on each package's import screens; only
+the ones marked "confirmed" in the next section are stated by a vendor page. Every package lets
+you map columns on import, so they are defaults, not requirements.
 
 | Table | Leapfrog Geo | Micromine | Datamine Studio | Surpac |
 |---|---|---|---|---|
@@ -28,16 +35,32 @@ columns on import, so these are defaults, not requirements.
 | assay | `Hole ID,Sample ID,From,To,Cu_pct,Au_ppm,Batch` | `HOLEID,SAMPLE,FROM,TO,CU_PCT,AU_PPM,BATCH` | `BHID,SAMPLE,FROM,TO,CU,AU,BATCH` | `hole_id,sample_id,depth_from,depth_to,cu_pct,au_ppm,batch` |
 | lithology | `Hole ID,From,To,Lithology,Weathering` | `HOLEID,FROM,TO,LITH,WEATH` | `BHID,FROM,TO,LITH,WEATH` | `hole_id,depth_from,depth_to,lith,weath` |
 
+### Verification against vendor documentation (AC79, ADR-0025)
+
+Each profile was checked against the vendor's own help pages on **2026-12-11** (Leapfrog on
+2026-12-10). "Confirmed" means a vendor page states it; "unverified" means no official page that
+could be reached states it, and the profile keeps its behaviour. Nothing here was tried in a
+licensed package.
+
+| Package | Dip sign the profile writes | Status and source | Field names |
+|---|---|---|---|
+| Leapfrog Geo | negative down (source sign); tick "Negative survey dip points down" on import | **Confirmed**: the importer assumes negative dip points up and offers that option. <https://help.seequent.com/Geo/5.1/en-GB/Content/drillholes/import-drillholes.htm> (read 2026-12-10) | Defaults only; every column is mapped on import |
+| Datamine Studio | **positive down (sign flipped from the source)** | **Confirmed**: HOLES3D/DESURV parameter `DIPMETH`, "Set to 1 to ensure that positive dip values point downwards, or -1 to point upwards", default 1. <https://docs.dataminesoftware.com/StudioUG/Latest/Process_Help_XML/holes3d.htm> (read 2026-12-11). The Studio Drillhole Importer has the same option "Positive dip down", checked by default: <https://docs.dataminesoftware.com/StudioEM/3.1/COMMON/DrillholeImporter-Desurvey.htm> (read 2026-12-11) | **Confirmed** for the HOLES3D collar file (`BHID`, `XCOLLAR`, `YCOLLAR`, `ZCOLLAR`; `BRG`, `DIP` optional) and the survey file (`BHID`, `AT`, `BRG`, `DIP`, with a record at `AT=0`, sorted by `BHID` and `AT`). **Not confirmed:** `DEPTH` as the collar total-depth field, and the assay and lithology field names (`CU`, `AU`, `LITH`, `WEATH` are this project's choice; Datamine tables have user-defined fields) |
+| Micromine | negative down (source sign) | **Confirmed**: survey file help, "Inclinations are expressed in decimal degrees from -90 to 90, with negative values representing down holes". <https://webhelp.micromine.com/mm/25.5/English/Content/mmdhole/IDH_DRILLHOLE_DATABASE_PROPERTIES3.htm> (read 2026-12-11) | **Not confirmed** as defaults: the help names the roles (Hole ID, Depth, Azimuth, Inclination; collar Hole ID, Northing, Easting, Z, Total Depth) and the import wizard maps fields, so `HOLEID,EAST,NORTH,RL,DEPTH` are this project's header names, not vendor defaults. <https://webhelp.micromine.com/mm/25.5/English/Content/mmdhole/IDH_DRILLHOLE_DATABASES.htm> (read 2026-12-11) |
+| Surpac | negative down (source sign) | **Unverified.** No GEOVIA/Dassault help page stating the dip sign could be reached (only blog posts and third-party tutorials, which describe the survey table as `hole_id`, `depth`, `dip`, `azimuth` and an unsurveyed vertical hole as dip -90; they are not an official source). The profile's `angle1`/`angle2` names are **not** those names | Collar `hole_id,y,x,z,max_depth` matches the third-party descriptions only; **unverified** from an official page |
+
+How to check on import, whatever the package: import **one** hole whose collar, azimuth and dip you
+know (the first row of `survey.csv`), look at its trace in a section view, and confirm it points
+down and toward the written azimuth before importing the rest. For Surpac, map the survey columns
+(`angle1`, `angle2`) to its azimuth and dip fields in the import dialog, and if the hole points up,
+change the sign of the dip column.
+
 Conventions that matter on import:
 
-- **Dip** is negative downward (-90 is vertical down), azimuth is degrees clockwise from grid north,
-  as in the source database. Leapfrog Geo's own convention is the opposite (negative dip points
-  up). Its importer detects a mostly-negative dip column and offers the option "Negative survey
-  dip points down", which converts the data to its convention: make sure it is ticked (Leapfrog
-  Geo help, "Importing Drillhole Data", read 2026-12-10). The defaults of Micromine, Datamine
-  (`DIP`) and Surpac (`angle1`/`angle2` = azimuth/dip) were not verified against vendor
-  documentation: check the first imported hole's trace against `outputs/interop/interop_report.md`
-  before importing the rest, and flip the sign on import if the package expects positive-down.
+- **Source convention.** Dip is negative downward (-90 is vertical down) in the source database;
+  azimuth is degrees clockwise from grid north. The Datamine profile writes the sign flipped
+  (positive down); the other three keep the source sign. The reader of each profile restores the
+  source sign, and the test suite checks both directions.
 - **Surpac orders northing (Y) before easting (X)** in its collar table and strings; the Surpac
   profile writes `y,x,z`.
 - Below-detection and missing values are empty cells (curation has already converted BDL strings

@@ -5,9 +5,11 @@ id. They differ in column names, coordinate order and field-name length limits; 
 ``PackageProfile`` records those differences (documented in ``docs/interoperability.md``), so one
 exporter class serves every package (DRY) and a new package is a new profile, not new code.
 
-Dip is written negative-downward (the convention of the source database), azimuth in degrees
-clockwise from grid north; every importer has a setting for dip convention, and the sign is
-stated in the documentation. Coordinates carry six decimals.
+Dip is stored negative-downward in the source database and azimuth in degrees clockwise from
+grid north. A profile writes the sign its package documents (``dip_positive_down``): the sign
+and its source are checked against vendor help pages and recorded per profile (AC79, ADR-0025);
+a convention that could not be confirmed from an official page says ``unverified`` and keeps the
+source sign. Coordinates carry six decimals.
 """
 
 import csv
@@ -31,6 +33,12 @@ class PackageProfile:
     lithology: tuple[str, str]  # lith code, weathering
     assay: tuple[str, str, str, str]  # sample id, cu, au, batch
     northing_first: bool = False
+    #: True when the package expects positive dip for a hole pointing down.
+    dip_positive_down: bool = False
+    #: ``confirmed`` (vendor page in ``dip_source``, read on ``dip_read_on``) or ``unverified``.
+    dip_status: str = "unverified"
+    dip_source: str = ""
+    dip_read_on: str = ""
 
 
 LEAPFROG = PackageProfile(
@@ -40,6 +48,9 @@ LEAPFROG = PackageProfile(
     ("Hole ID", "From", "To"),
     ("Lithology", "Weathering"),
     ("Sample ID", "Cu_pct", "Au_ppm", "Batch"),
+    dip_status="confirmed",
+    dip_source="https://help.seequent.com/Geo/5.1/en-GB/Content/drillholes/import-drillholes.htm",
+    dip_read_on="2026-12-10",
 )
 MICROMINE = PackageProfile(
     "micromine",
@@ -48,6 +59,9 @@ MICROMINE = PackageProfile(
     ("HOLEID", "FROM", "TO"),
     ("LITH", "WEATH"),
     ("SAMPLE", "CU_PCT", "AU_PPM", "BATCH"),
+    dip_status="confirmed",  # negative inclination = down holes (survey file help)
+    dip_source="https://webhelp.micromine.com/mm/25.5/English/Content/mmdhole/IDH_DRILLHOLE_DATABASE_PROPERTIES3.htm",
+    dip_read_on="2026-12-11",
 )
 DATAMINE = PackageProfile(
     "datamine",
@@ -56,6 +70,10 @@ DATAMINE = PackageProfile(
     ("BHID", "FROM", "TO"),
     ("LITH", "WEATH"),
     ("SAMPLE", "CU", "AU", "BATCH"),
+    dip_positive_down=True,  # HOLES3D / DESURV: DIPMETH default 1, positive dip points downwards
+    dip_status="confirmed",
+    dip_source="https://docs.dataminesoftware.com/StudioUG/Latest/Process_Help_XML/holes3d.htm",
+    dip_read_on="2026-12-11",
 )
 SURPAC = PackageProfile(
     "surpac",
@@ -74,6 +92,11 @@ def _write(path: Path, header: list[str], rows: list[list[str]]) -> None:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(header)
         w.writerows(rows)
+
+
+def _dip(profile: PackageProfile, dip: float) -> float:
+    """Dip as the package expects it (the source database is negative-downward)."""
+    return -dip if profile.dip_positive_down else dip
 
 
 def _num(v: float | None) -> str:
@@ -116,7 +139,10 @@ class DrillholeCsvExporter:
         _write(
             out / "survey.csv",
             list(p.survey),
-            [[s.hole_id, fmt(s.depth), fmt(s.azimuth), fmt(s.dip)] for s in db.surveys],
+            [
+                [s.hole_id, fmt(s.depth), fmt(s.azimuth), fmt(_dip(p, s.dip))]
+                for s in db.surveys
+            ],
         )
         h, f, t = p.interval
         _write(
@@ -156,7 +182,7 @@ class DrillholeCsvExporter:
         )
         sh, sd, sa, sp = p.survey
         surveys = tuple(
-            SurveyStation(r[sh], float(r[sd]), float(r[sa]), float(r[sp]))
+            SurveyStation(r[sh], float(r[sd]), float(r[sa]), _dip(p, float(r[sp])))
             for r in _read(out / "survey.csv")
         )
         h, f, t = p.interval
