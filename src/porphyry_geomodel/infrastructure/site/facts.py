@@ -65,7 +65,7 @@ def collect_facts(raw_dir: Path, processed_dir: Path, outputs_dir: Path) -> Site
     val = _json(outputs_dir / "estimation" / "validation.json")
     cu_ok = cu_nn = au_ok = au_nn = None
     for t in val.get("truth", []):  # type: ignore[attr-defined]
-        if t["domain"] == "ALL":
+        if t["domain"] == "ALL" and t.get("resource_class", "all") == "all":
             m = t["metrics"]
             if t["element"] == "cu":
                 cu_ok, cu_nn = m["ok"]["rmse"], m["nn"]["rmse"]

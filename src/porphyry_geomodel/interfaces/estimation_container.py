@@ -228,6 +228,11 @@ def build_resource_report(settings: Settings) -> ReportResources:
     return ReportResources(
         build_grade_store(settings),
         params,
-        FileResourceWriter(out, out / "validation.json", e.ofr_file),
+        FileResourceWriter(
+            out,
+            out / "validation.json",
+            e.ofr_file,
+            model_validation_json=model_dir(settings) / "model_validation.json",
+        ),
         MaxFlowClosureSolver(),
     )

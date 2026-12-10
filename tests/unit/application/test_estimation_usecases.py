@@ -369,6 +369,35 @@ def test_validation_mean_check_truth_errors_and_swaths() -> None:
     assert without.ok_beats_nn == {}
 
 
+def test_validation_compares_each_class_with_the_truth() -> None:
+    """Spec 004 AC69: is a class that grades higher better material, or a worse estimate?"""
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
+        small_blocks(), eda, fitted(eda)
+    )  # type: ignore[arg-type]
+    v = ValidateEstimate(FakeTruth(0.44), ValidationParams(swath_width_m=20.0)).execute(
+        out.blocks, eda, out.result
+    )
+    by_class = [t for t in v.truth if t.resource_class != "all"]
+    assert by_class
+    assert {t.resource_class for t in by_class} <= {"Indicated", "Inferred"}
+    assert {t.domain for t in by_class} <= {"ALL", "POR_HYP"}
+    t = next(t for t in by_class if t.domain == "ALL" and t.element == "cu")
+    assert t.truth_mean == pytest.approx(0.44)
+    klass = out.result.class_code
+    n_class = int(
+        (
+            (klass == (2 if t.resource_class == "Indicated" else 1)) & out.result.estimated("cu")
+        ).sum()
+    )
+    assert 0 < t.metrics["ok"].n <= n_class
+    # the domain rows stay one per domain and element
+    rows = [(x.domain, x.element) for x in v.truth if x.resource_class == "all"]
+    assert len(rows) == len(set(rows))
+
+
 class MemoryStore:
     def __init__(self, blocks: BlockModel) -> None:
         self.blocks = blocks

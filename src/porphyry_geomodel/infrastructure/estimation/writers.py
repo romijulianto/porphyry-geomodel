@@ -22,6 +22,8 @@ from porphyry_geomodel.domain.resource import ResourceRow
 from porphyry_geomodel.infrastructure.estimation import charts, eda_charts
 from porphyry_geomodel.infrastructure.formatting import significant as _sig
 
+STOCK = "POR_HYP"  # the stock estimation domain quoted next to the all-domain headline
+
 DISCLAIMER = (
     "**Synthetic and fictional.** The Bukit Hijau deposit does not exist: every drillhole, assay "
     "and coordinate comes from a seeded generator. This report is illustrative only. It is not a "
@@ -218,6 +220,8 @@ class FileValidationWriter:
                     "domain": t.domain,
                     "element": t.element,
                     "support": t.support,
+                    "resource_class": t.resource_class,
+                    "truth_mean": t.truth_mean,
                     "metrics": {k: asdict(m) for k, m in t.metrics.items()},
                 }
                 for t in v.truth
@@ -241,7 +245,7 @@ class FileValidationWriter:
             "",
             "**Gate.** The kriged (OK) mean of the estimated blocks is compared with the "
             "nearest-neighbour (polygonal) declustered mean of the same blocks, within 5 % per "
-            "main domain (POR_HYP, HALO_HYP, SUPERGENE) and element. The thin oxide and leached "
+            f"main domain ({', '.join(MAIN_DOMAINS)}) and element. The thin oxide and leached "
             "sheets are reported but not gated. The true mean is read from the synthetic field "
             "and shown to judge the references; it is not part of the gate.",
             "",
@@ -293,12 +297,31 @@ class FileValidationWriter:
                 "| Domain | Element | n | OK RMSE | NN RMSE | IDW RMSE | OK bias | NN bias | IDW bias | OK r | OK < NN |",
                 "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|:--:|",
             ]
-            for t in v.truth:
+            for t in (t for t in v.truth if t.resource_class == "all"):
                 o, n, i = t.metrics["ok"], t.metrics["nn"], t.metrics["idw"]
                 lines.append(
                     f"| {t.domain} | {t.element.upper()} ({UNITS[t.element]}) | {o.n} | {o.rmse:.4f} | "
                     f"{n.rmse:.4f} | {i.rmse:.4f} | {o.bias:+.4f} | {n.bias:+.4f} | {i.bias:+.4f} | "
                     f"{_f(o.correlation, 2)} | {'yes' if o.rmse < n.rmse else 'no'} |"
+                )
+        classes = [t for t in v.truth if t.resource_class != "all"]
+        if classes:
+            lines += [
+                "",
+                "### 2.1 By class (spec 004 AC69)",
+                "",
+                "Does a class that grades higher hold better material, or a worse estimate? The "
+                "same comparison over the blocks of each class.",
+                "",
+                "| Scope | Class | Element | n | True mean | OK bias | OK bias (relative) | OK RMSE | OK r |",
+                "|---|---|---|---:|---:|---:|---:|---:|---:|",
+            ]
+            for t in classes:
+                o = t.metrics["ok"]
+                lines.append(
+                    f"| {t.domain} | {t.resource_class} | {t.element.upper()} ({UNITS[t.element]}) "
+                    f"| {o.n} | {t.truth_mean:.4f} | {o.bias:+.4f} | {_rel(o.bias, t.truth_mean)} | "
+                    f"{o.rmse:.4f} | {_f(o.correlation, 2)} |"
                 )
         if v.cross_validation:
             lines += [
@@ -375,12 +398,18 @@ class FileResourceWriter:
         validation_json: Path | None = None,
         ofr_file: Path | None = None,
         docs_dir: Path | None = None,
+        model_validation_json: Path | None = None,
     ) -> None:
-        """Write below ``directory``; optional validation summary and OFR deposit file."""
+        """Write below ``directory``; optional validation summary and OFR deposit file.
+
+        ``model_validation_json`` (written by ``pgm model``) supplies the stock geometry metrics
+        quoted next to the estimate quality (spec 004 AC74).
+        """
         self._dir = directory
         self._validation = validation_json
         self._ofr = ofr_file
         self._docs = docs_dir
+        self._model_validation = model_validation_json
 
     def write(self, resource: ResourceResult) -> None:
         """Persist the resource report."""
@@ -573,7 +602,13 @@ class FileResourceWriter:
         lines += [f"| Dyke waste (not estimated) | {_sig(res.waste_tonnes / 1e6)} |", ""]
         lines += _density_section(p)
         if self._validation is not None and self._validation.exists():
-            lines += self._quality_section(json.loads(self._validation.read_text(encoding="utf-8")))
+            geometry = None
+            if self._model_validation is not None and self._model_validation.exists():
+                audit = json.loads(self._model_validation.read_text(encoding="utf-8"))
+                geometry = audit.get("audit")
+            lines += self._quality_section(
+                json.loads(self._validation.read_text(encoding="utf-8")), geometry
+            )
         lines += [
             "## 6. Grade-tonnage curves and comparison with USGS porphyry deposits",
             "",
@@ -659,22 +694,117 @@ class FileResourceWriter:
         return lines
 
     @staticmethod
-    def _quality_section(v: dict[str, object]) -> list[str]:
+    def _quality_section(
+        v: dict[str, object], geometry: dict[str, float] | None = None
+    ) -> list[str]:
+        """All-domain errors, the stock beside them, the stock geometry and the IDW comparison."""
         lines = ["## 5. Estimate quality (validation against the true synthetic field)", ""]
         lines += ["Errors at block support (parent cells), `validation_report.md`.", ""]
-        truth = [t for t in v["truth"] if t["domain"] == "ALL"]  # type: ignore[attr-defined,union-attr]
+        scopes = {"ALL": "All domains", STOCK: f"Stock ({STOCK})"}
+        rows = list(v["truth"])  # type: ignore[call-overload]
+        truth = [
+            t for t in rows if t["domain"] in scopes and t.get("resource_class", "all") == "all"
+        ]
+        classes = [
+            t for t in rows if t["domain"] in scopes and t.get("resource_class", "all") != "all"
+        ]
+        truth.sort(key=lambda t: (list(scopes).index(t["domain"]), t["element"]))
         if truth:
             lines += [
-                "| Element | OK RMSE | NN RMSE | OK bias | NN bias |",
-                "|---|---:|---:|---:|---:|",
+                "| Scope | Element | OK RMSE | NN RMSE | IDW RMSE | OK bias | NN bias | OK r |",
+                "|---|---|---:|---:|---:|---:|---:|---:|",
             ]
             for t in truth:
-                o, n = t["metrics"]["ok"], t["metrics"]["nn"]
+                o, n, i = t["metrics"]["ok"], t["metrics"]["nn"], t["metrics"]["idw"]
                 lines.append(
-                    f"| {t['element'].upper()} | {o['rmse']:.4f} | {n['rmse']:.4f} | {o['bias']:+.4f} | {n['bias']:+.4f} |"
+                    f"| {scopes[t['domain']]} | {t['element'].upper()} ({UNITS[t['element']]}) | "
+                    f"{o['rmse']:.4f} | {n['rmse']:.4f} | {i['rmse']:.4f} | {o['bias']:+.4f} | "
+                    f"{n['bias']:+.4f} | {_f(o['correlation'], 2)} |"
                 )
+        if geometry and "POR_f1" in geometry:
+            lines += [
+                "",
+                "Stock geometry, modelled against true stock (`model_validation.json`, synthetic "
+                f"data only): precision {geometry['POR_precision']:.2f}, recall "
+                f"{geometry['POR_recall']:.2f}, F1 {geometry['POR_f1']:.2f}, IoU "
+                f"{geometry['POR_iou']:.2f}. A stock larger than the true one (precision below "
+                "recall) dilutes the stock estimate and lowers its r.",
+            ]
+        headline = [t for t in truth if t["domain"] == "ALL" and t["element"] == "cu"]
+        if headline:
+            lines += ["", _idw_sentence(headline[0]["metrics"])]
+        lines += _class_quality(classes, scopes)
         lines += ["", "Details: `validation_report.md`.", ""]
         return lines
+
+
+def _rel(bias: float, truth_mean: float) -> str:
+    return f"{100.0 * bias / truth_mean:+.0f} %" if truth_mean and truth_mean > 0 else "n/a"
+
+
+def _class_quality(classes: list[dict], scopes: dict[str, str]) -> list[str]:  # type: ignore[type-arg]
+    """Cu estimate against the true field per class: better material or a worse estimate?"""
+    cu = [t for t in classes if t["element"] == "cu"]
+    if not cu:
+        return []
+    lines = [
+        "",
+        "By class (Cu, the classified blocks of each class, synthetic data only):",
+        "",
+        "| Scope | Class | Element | True mean | OK bias | OK bias (relative) | OK r |",
+        "|---|---|---|---:|---:|---:|---:|",
+    ]
+    for t in cu:
+        o = t["metrics"]["ok"]
+        lines.append(
+            f"| {scopes[t['domain']]} | {t['resource_class']} | CU (%) | {t['truth_mean']:.3f} "
+            f"| {o['bias']:+.4f} | {_rel(o['bias'], t['truth_mean'])} | {_f(o['correlation'], 2)} |"
+        )
+    rel = {
+        (t["domain"], t["resource_class"]): t["metrics"]["ok"]["bias"] / t["truth_mean"]
+        for t in cu
+        if t["truth_mean"] and t["truth_mean"] > 0
+    }
+    for dom in scopes:
+        ind, inf = rel.get((dom, "Indicated")), rel.get((dom, "Inferred"))
+        if ind is not None and inf is not None and inf > ind + 0.05:
+            lines += [
+                "",
+                f"In {scopes[dom].lower()}, the Inferred blocks are overestimated by "
+                f"{100 * inf:+.0f} % against the true field, the Indicated by {100 * ind:+.0f} %: "
+                "where Inferred grades above Indicated, the difference is largely estimation "
+                "bias in sparsely drilled ground, not better material.",
+            ]
+            break
+    return lines
+
+
+IDW_TIE = 0.03  # IDW within 3 % of the OK RMSE counts as a match
+
+
+def _idw_sentence(metrics: dict[str, dict[str, float]]) -> str:
+    """Say plainly how IDW compares with OK, and why OK is kept (spec 004 AC74)."""
+    ok, idw = metrics["ok"]["rmse"], metrics["idw"]["rmse"]
+    why = (
+        "OK is kept because it also gives what IDW cannot: a kriging variance, the slope of "
+        "regression and the kriging efficiency per block, which drive the classification, and "
+        "weights that account for the clustering and redundancy of the composites."
+    )
+    change = 100.0 * (idw - ok) / ok if ok > 0 else 0.0
+    if abs(change) <= 100.0 * IDW_TIE:
+        return (
+            f"IDW matches OK on the Cu error against the true field over all domains (RMSE "
+            f"{idw:.4f} against {ok:.4f}, {change:+.1f} %). {why}"
+        )
+    if change > 0:
+        return (
+            f"The OK error is {change:.1f} % lower than IDW over all domains (RMSE {ok:.4f} "
+            f"against {idw:.4f}). {why}"
+        )
+    return (
+        f"IDW beats OK on the Cu error against the true field over all domains (RMSE {idw:.4f} "
+        f"against {ok:.4f}, {change:+.1f} %). {why}"
+    )
 
 
 def _metallurgy_section(res: ResourceResult) -> list[str]:
@@ -764,9 +894,9 @@ def _class_explanation(res: ResourceResult) -> list[str]:
         )
     if inf.mean_rl < ind.mean_rl:
         why.append(
-            "Inferred lies deeper, where the drilling is sparser and the stock core is still "
-            "open; the grade there is the grade of the deepest intersections, carried at most "
-            f"{res.below_data_limit_m:g} m below them"
+            "Inferred lies deeper, where the drilling is sparser: its grade is the grade of the "
+            f"deepest stock intersections, carried up to {res.below_data_limit_m:g} m below them "
+            "and far sideways, where the modelled stock outline is least constrained"
             if res.below_data_limit_m is not None
             else "Inferred lies deeper, where the grade is carried below the deepest holes"
         )
@@ -776,8 +906,9 @@ def _class_explanation(res: ResourceResult) -> list[str]:
         head
         + " **Inferred grades above Indicated** because "
         + "; and ".join(why)
-        + ". It is a lower-confidence tonnage, not a better one: the grade is the least "
-        "certain number in the table and needs infill drilling before it can be relied on."
+        + ". It is a lower-confidence tonnage, not a better one: its grade is the least certain "
+        "number in the table and needs infill drilling before it can be relied on. Section 5 "
+        "compares each class with the true synthetic field."
     ]
 
 

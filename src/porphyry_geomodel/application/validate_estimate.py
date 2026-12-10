@@ -29,6 +29,7 @@ from porphyry_geomodel.domain.estimate_validation import (
 )
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, MAIN_DOMAINS, WASTE
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
+from porphyry_geomodel.domain.resource import CLASS_NAMES, INDICATED, INFERRED
 
 Array = NDArray[np.float64]
 AXES = ("x", "y", "z")
@@ -80,9 +81,10 @@ class ValidateEstimate:
                         m: error_metrics(estimation.estimates[m][e][mask][first], truth_mean)
                         for m in ("ok", "nn", "idw")
                     }
-                    truth_cmp.append(TruthComparison(dom, e, metrics))
+                    truth_cmp.append(TruthComparison(dom, e, metrics, truth_mean=_mean(truth_mean)))
                     if dom == ALL:
                         comparisons[e] = metrics["ok"].rmse < metrics["nn"].rmse
+            truth_cmp += self._by_class(sel, group, full, estimation, eda)
         checks = tuple(self._mean_checks(eda, estimation, full))
         swaths = self._swaths(centroids, eda, estimation, full)
         cross = tuple(self._cross_validate(eda, estimation))
@@ -92,6 +94,38 @@ class ValidateEstimate:
         if self._writer is not None:
             self._writer.write(result, eda, blocks, estimation)
         return result
+
+    @staticmethod
+    def _by_class(
+        sel: NDArray[np.bool_],
+        group: NDArray[np.int64],
+        truth: dict[str, Array],
+        est: EstimationResult,
+        eda: EdaResult,
+    ) -> list[TruthComparison]:
+        """OK against the truth per class, over all domains and in the stock (spec 004 AC69)."""
+        out = []
+        klass = np.nan_to_num(est.class_code, nan=-1.0)
+        scopes = [ALL] + (["POR_HYP"] if "POR_HYP" in eda.samples else [])
+        for dom in scopes:
+            base = sel if dom == ALL else sel & (est.domain_index == ALL_DOMAINS.index(dom))
+            for code in (INDICATED, INFERRED):
+                mask = base & (klass == code)
+                if not mask.any():
+                    continue
+                for e in ELEMENTS:
+                    truth_mean, first = _group_means(group[mask], truth[e][mask])
+                    metrics = {
+                        m: error_metrics(est.estimates[m][e][mask][first], truth_mean)
+                        for m in ("ok", "nn", "idw")
+                    }
+                    out.append(
+                        TruthComparison(
+                            dom, e, metrics, resource_class=CLASS_NAMES[code],
+                            truth_mean=_mean(truth_mean),
+                        )
+                    )  # fmt: skip
+        return out
 
     def _mean_checks(
         self, eda: EdaResult, est: EstimationResult, truth: dict[str, Array]
@@ -221,6 +255,10 @@ def _group_means(keys: NDArray[np.int64], values: Array) -> tuple[Array, NDArray
     total = np.bincount(inverse[ok], weights=values[ok], minlength=len(uniq))
     count = np.bincount(inverse[ok], minlength=len(uniq))
     return np.where(count > 0, total / np.maximum(count, 1), np.nan), first.astype(np.int64)
+
+
+def _mean(values: Array) -> float:
+    return float(np.nanmean(values)) if np.isfinite(values).any() else float("nan")
 
 
 def _slope(estimate: Array, truth: Array) -> float:

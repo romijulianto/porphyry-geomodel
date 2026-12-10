@@ -119,11 +119,21 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
     if any(m.gated and not m.passed for m in validation.mean_checks):
         typer.echo("  warning: a main domain misses the 5 % mean gate against the NN mean")
     for t in validation.truth:
-        if t.domain == "ALL":
+        if t.domain in ("ALL", "POR_HYP") and t.resource_class == "all":  # AC74: stock too
+            scope = "" if t.domain == "ALL" else " (stock)"
             typer.echo(
-                f"  vs truth {t.element}: RMSE OK {t.metrics['ok'].rmse:.4f}, NN "
+                f"  vs truth{scope} {t.element}: RMSE OK {t.metrics['ok'].rmse:.4f}, NN "
                 f"{t.metrics['nn'].rmse:.4f}, IDW {t.metrics['idw'].rmse:.4f}; bias OK "
-                f"{t.metrics['ok'].bias:+.4f}, NN {t.metrics['nn'].bias:+.4f}"
+                f"{t.metrics['ok'].bias:+.4f}, NN {t.metrics['nn'].bias:+.4f}; r OK "
+                f"{t.metrics['ok'].correlation:.2f}"
+            )
+    for t in validation.truth:
+        if t.resource_class != "all" and t.element == "cu":  # spec 004 AC69
+            ok = t.metrics["ok"]
+            rel = 100.0 * ok.bias / t.truth_mean if t.truth_mean > 0 else float("nan")
+            typer.echo(
+                f"  vs truth {t.domain} {t.resource_class} cu: true mean {t.truth_mean:.3f}, "
+                f"OK bias {ok.bias:+.4f} ({rel:+.0f} %), r {ok.correlation:.2f}"
             )
     d = blocks.definition
     notes: dict[str, object] = {"sub_block_size_m": [d.dx, d.dy, d.dz]}

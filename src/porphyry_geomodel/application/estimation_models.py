@@ -724,6 +724,10 @@ class TruthComparison:
     element: str
     metrics: dict[str, ErrorMetrics]  # method -> metrics
     support: str = "parent"
+    # "all", or a class ("Indicated", "Inferred"): is a class that grades higher better material
+    # or a worse estimate? (spec 004 AC69)
+    resource_class: str = "all"
+    truth_mean: float = float("nan")  # mean true grade of the compared cells
 
 
 @dataclass(frozen=True)
