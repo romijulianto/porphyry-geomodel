@@ -129,7 +129,8 @@ def test_rule_metadata_missing_row_empty_field_flags_and_crs_mismatch() -> None:
     assert rules(no_row) == {StandardRule.METADATA}
     assert StandardRule.METADATA in rules(run(GOOD, {"license": ""}))
     assert StandardRule.METADATA in rules(run(GOOD, {"created": "10/12/2026"}))
-    assert StandardRule.METADATA in rules(run(GOOD, {"synthetic": 0}))
+    assert StandardRule.METADATA in rules(run(GOOD, {"synthetic": None}))
+    assert run(GOOD, {"synthetic": 0}).passed  # public data carry the flag 0
     mismatch = run(GOOD, {"crs_epsg": 4326})
     assert any("differs" in v.message for v in mismatch.violations)
 

@@ -231,3 +231,15 @@ class TargetWriter(Protocol):
     def write(self, result: "TargetingResult") -> None:
         """Write GeoTIFFs, the ``target_drill_pl`` layer, the table and the report."""
         ...
+
+
+class GeodesicArea(Protocol):
+    """Area and perimeter of a polygon given in WGS 84 longitude and latitude."""
+
+    def area_m2(self, lon: Array, lat: Array) -> float:
+        """Geodesic area in square metres on the WGS 84 ellipsoid."""
+        ...
+
+    def perimeter_m(self, lon: Array, lat: Array) -> float:
+        """Geodesic perimeter in metres."""
+        ...

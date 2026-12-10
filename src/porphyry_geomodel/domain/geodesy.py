@@ -36,3 +36,9 @@ def planar_area(x: ArrayLike, y: ArrayLike) -> float:
 def square_metres_to_hectares(area_m2: float) -> float:
     """Convert square metres to hectares."""
     return area_m2 / 10_000.0
+
+
+def round_to_arcsecond(value_deg: float, seconds: float = 1.0) -> float:
+    """Round decimal degrees to a whole number of arc-seconds (permit coordinates are quoted so)."""
+    step = seconds / 3600.0
+    return round(value_deg / step) * step

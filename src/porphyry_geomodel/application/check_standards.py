@@ -1,5 +1,6 @@
 """Use case: validate a GeoPackage against the data standards (``pgm standards check``)."""
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -218,10 +219,13 @@ class MetadataRule:
                 out.append(
                     _v(self.rule, info.name, f"metadata 'created' is not an ISO date: {created}")
                 )
-            if str(row.get("synthetic")) not in ("1", "True", "true"):
-                out.append(_v(self.rule, info.name, "metadata 'synthetic' flag must be set"))
+            if str(row.get("synthetic")) not in ("0", "1", "True", "False", "true", "false"):
+                out.append(
+                    _v(self.rule, info.name, "metadata 'synthetic' flag (0 or 1) is missing")
+                )
             declared = row.get("crs_epsg")
-            declared_int = None if declared in (None, "") else int(str(declared))
+            declared_num = float(str(declared)) if declared not in (None, "") else float("nan")
+            declared_int = None if math.isnan(declared_num) else int(declared_num)
             if declared_int != info.epsg:
                 out.append(
                     _v(

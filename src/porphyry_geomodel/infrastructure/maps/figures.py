@@ -1,0 +1,433 @@
+"""The three A3 maps: permit, drill plan with geochemistry, prospectivity and targets."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+import geopandas as gpd
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pyogrio
+from matplotlib.axes import Axes
+from matplotlib.colors import LogNorm
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from numpy.typing import NDArray
+
+from porphyry_geomodel.application.build_permit import Permit
+from porphyry_geomodel.application.gis_ports import GeographicConverter
+from porphyry_geomodel.infrastructure.maps.sheet import A3Sheet, SheetInfo
+from porphyry_geomodel.infrastructure.raster import Grid, read_geotiff
+
+PROJECT = "Bukit Hijau porphyry Cu-Au prospect (fictional) - porphyry-geomodel, synthetic data"
+CRS_NOTE = (
+    "WGS 84 / UTM zone 50S (EPSG:32750), grid metres.\nGraticule: WGS 84 (EPSG:4326), dashed.\n"
+    "Mine grid: rotated, RL = elevation + 1000 m (see crs_report.md).\nFictional location."
+)
+RIGHT = 0.700  # left edge of the right-hand panel (figure fraction)
+RIGHT_W = 0.275
+
+
+@dataclass
+class MapData:
+    """Everything the maps draw, read from the project GeoPackage and rasters."""
+
+    collars: gpd.GeoDataFrame
+    traces: gpd.GeoDataFrame
+    soil: gpd.GeoDataFrame
+    rock: gpd.GeoDataFrame
+    permit: gpd.GeoDataFrame
+    permit_vertices: gpd.GeoDataFrame
+    targets: gpd.GeoDataFrame
+    prospectivity: tuple[Grid, NDArray[np.float64]] | None
+    deposits: gpd.GeoDataFrame | None
+    countries: gpd.GeoDataFrame | None
+    prospect_lonlat: tuple[float, float]
+    mine_rotation_deg: float
+    layers_missing: list[str] = field(default_factory=list)
+
+
+def _read(gpkg: Path, layer: str, available: set[str]) -> gpd.GeoDataFrame:
+    if layer in available:
+        return pyogrio.read_dataframe(gpkg, layer=layer)
+    return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=32750)
+
+
+def load_map_data(
+    gpkg: Path,
+    prospectivity_tif: Path | None,
+    countries_zip: Path | None,
+    prospect_lonlat: tuple[float, float],
+    mine_rotation_deg: float,
+) -> MapData:
+    """Read every layer that exists; absent ones stay empty."""
+    available = {str(n) for n, _ in pyogrio.list_layers(gpkg)}
+    deposits = (
+        pyogrio.read_dataframe(gpkg, layer="ref_porphyry_deposit_pt")
+        if "ref_porphyry_deposit_pt" in available
+        else None
+    )
+    countries = None
+    if countries_zip is not None and countries_zip.exists():
+        countries = pyogrio.read_dataframe(countries_zip, bbox=(100.0, -16.0, 142.0, 12.0))
+    pros = None
+    if prospectivity_tif is not None and prospectivity_tif.exists():
+        grid, data, _ = read_geotiff(prospectivity_tif)
+        pros = (grid, data)
+    return MapData(
+        collars=_read(gpkg, "dh_collar_pt", available),
+        traces=_read(gpkg, "dh_trace_ln3d", available),
+        soil=_read(gpkg, "geochem_soil_pt", available),
+        rock=_read(gpkg, "geochem_rockchip_pt", available),
+        permit=_read(gpkg, "permit_boundary_pl", available),
+        permit_vertices=_read(gpkg, "permit_vertex_pt", available),
+        targets=_read(gpkg, "target_drill_pl", available),
+        prospectivity=pros,
+        deposits=deposits,
+        countries=countries,
+        prospect_lonlat=prospect_lonlat,
+        mine_rotation_deg=mine_rotation_deg,
+    )
+
+
+def _location_inset(data: MapData) -> Callable[[Axes], None] | None:
+    if data.countries is None:
+        return None
+
+    def draw(ax: Axes) -> None:
+        assert data.countries is not None
+        data.countries.plot(ax=ax, color="#e9e5dc", edgecolor="#8a8a8a", linewidth=0.4)
+        if data.deposits is not None and len(data.deposits):
+            data.deposits.plot(ax=ax, marker="^", color="#2e6f9e", markersize=7, zorder=3)
+        lon, lat = data.prospect_lonlat
+        ax.plot([lon], [lat], marker="*", color="#b00020", markersize=13, zorder=5)
+        ax.annotate(
+            "fictional prospect",
+            (lon, lat),
+            xytext=(4, -12),
+            textcoords="offset points",
+            fontsize=7,
+            color="#b00020",
+        )
+        ax.set_xlabel("")
+        ax.set_ylabel("")
+        ax.set_xlim(106, 134)
+        ax.set_ylim(-13, 8)
+        ax.set_aspect("equal")
+        ax.tick_params(labelsize=6)
+        ax.grid(color="#bbbbbb", lw=0.3, ls=":")
+        ax.text(
+            0.01,
+            0.01,
+            "Natural Earth; USGS OFR 2008-1155 (triangles)",
+            transform=ax.transAxes,
+            fontsize=5.5,
+            color="#555555",
+        )
+
+    return draw
+
+
+def _bounds(*frames: gpd.GeoDataFrame) -> tuple[float, float, float, float]:
+    boxes = [f.total_bounds for f in frames if len(f)]
+    arr = np.array(boxes)
+    return (
+        float(arr[:, 0].min()),
+        float(arr[:, 1].min()),
+        float(arr[:, 2].max()),
+        float(arr[:, 3].max()),
+    )
+
+
+class MapRenderer:
+    """Renders and saves the three sheets."""
+
+    def __init__(
+        self,
+        conv: GeographicConverter,
+        maps_dir: Path,
+        figures_dir: Path | None,
+        dpi: int,
+        small_dpi: int,
+        drawn_on: date | None = None,
+    ) -> None:
+        """Output locations and resolution; ``figures_dir=None`` skips the small copies."""
+        self._conv, self._maps, self._figs = conv, maps_dir, figures_dir
+        self._dpi, self._small = dpi, small_dpi
+        self._date = drawn_on or date.today()
+
+    def _sheet(self, title: str, subtitle: str, number: str) -> A3Sheet:
+        return A3Sheet(
+            SheetInfo(title, subtitle, number, PROJECT, CRS_NOTE, self._date), self._conv
+        )
+
+    def _save(self, sheet: A3Sheet, stem: str) -> list[Path]:
+        pdf, png = self._maps / f"{stem}.pdf", self._maps / f"{stem}.png"
+        small = self._figs / f"{stem}.png" if self._figs is not None else None
+        sheet.save(pdf, png, self._dpi, small, self._small)
+        return [pdf, png] + ([small] if small else [])
+
+    def _common_layers(self, ax: Axes, data: MapData, *, permit_style: str = "dashed") -> None:
+        if len(data.permit):
+            data.permit.boundary.plot(
+                ax=ax,
+                color="#b00020",
+                linewidth=1.8,
+                linestyle="--" if permit_style == "dashed" else "-",
+                zorder=4,
+            )
+
+    # ------------------------------------------------------------------ (a) permit map
+    def permit_map(self, data: MapData, permit: Permit) -> list[Path]:
+        """Permit boundary, numbered vertices, collars and the coordinate table."""
+        sheet = self._sheet("Exploration permit map", f"Permit {permit.permit_id}", "01 / 03")
+        ax = sheet.ax
+        sheet.set_extent(_bounds(data.permit), margin=0.12)
+        data.permit.plot(
+            ax=ax, facecolor="#f6d7da", edgecolor="#b00020", linewidth=2.2, alpha=0.55, zorder=2
+        )
+        if len(data.collars):
+            data.collars.plot(ax=ax, color="#333333", markersize=5, zorder=4)
+        for v in permit.vertices:
+            ax.plot(v.easting, v.northing, marker="s", color="#b00020", markersize=5, zorder=5)
+            ax.annotate(
+                f"{v.number:02d}",
+                (v.easting, v.northing),
+                xytext=(5, 5),
+                textcoords="offset points",
+                fontsize=8,
+                fontweight="bold",
+                color="#b00020",
+                zorder=6,
+            )
+        sheet.finish_map(mine_grid_rotation_deg=data.mine_rotation_deg)
+        sheet.inset((RIGHT, 0.655, RIGHT_W, 0.295), _location_inset(data))
+        sheet.legend(
+            [
+                Patch(
+                    facecolor="#f6d7da",
+                    edgecolor="#b00020",
+                    label="Permit boundary (fictional IUP-style)",
+                ),
+                Line2D(
+                    [],
+                    [],
+                    marker="s",
+                    color="#b00020",
+                    ls="",
+                    label='Permit vertex (WGS 84, to 1")',
+                ),
+                Line2D(
+                    [],
+                    [],
+                    marker="o",
+                    color="#333333",
+                    ls="",
+                    markersize=4,
+                    label="Drillhole collar",
+                ),
+                Line2D([], [], color="#7a7a7a", ls="--", lw=0.6, label="Graticule WGS 84"),
+            ],
+            (RIGHT, 0.515, RIGHT_W, 0.130),
+        )
+        rows = [f"{'V':>2} {'Longitude':>13} {'Latitude':>12} {'Easting':>10} {'Northing':>10}"]
+        rows += [
+            f"{v.number:>2} {v.lon_dms:>13} {v.lat_dms:>12} {v.easting:>10,.0f} {v.northing:>10,.0f}"
+            for v in permit.vertices
+        ]
+        rows += [
+            "",
+            f"Geodesic area: {permit.area_geodesic_ha:,.2f} ha (WGS 84 ellipsoid)",
+            f"Planar area  : {permit.area_planar_ha:,.2f} ha (UTM grid, {permit.difference_pct:+.3f} %)",
+            f"Perimeter    : {permit.perimeter_m:,.0f} m",
+        ]
+        sheet.text_panel(
+            (RIGHT, 0.150, RIGHT_W, 0.355),
+            "Coordinates (WGS 84 DMS; UTM 50S, m)\n" + "\n".join(rows),
+            size=6.2,
+        )
+        sheet.title_block()
+        return self._save(sheet, "01_permit_a3")
+
+    # ------------------------------------------------------------------ (b) drill plan
+    def drill_plan(self, data: MapData) -> list[Path]:
+        """Collars, desurveyed traces (plan view), soil Au and rock-chip samples."""
+        sheet = self._sheet(
+            "Drill plan and surface geochemistry",
+            "Collars, traces, soil Au (ppb), rock chips",
+            "02 / 03",
+        )
+        ax = sheet.ax
+        sheet.set_extent(_bounds(data.soil, data.collars, data.traces), margin=0.05)
+        mappable = None
+        if len(data.soil):
+            soil = data.soil.sort_values("au_ppb")
+            mappable = ax.scatter(
+                soil.geometry.x,
+                soil.geometry.y,
+                c=soil["au_ppb"],
+                s=14,
+                cmap="YlOrRd",
+                norm=LogNorm(vmin=1, vmax=60),
+                zorder=2,
+                linewidths=0,
+            )
+        if len(data.rock):
+            data.rock.plot(
+                ax=ax,
+                marker="^",
+                color="#2e6f9e",
+                markersize=14,
+                zorder=3,
+                edgecolor="white",
+                linewidth=0.4,
+            )
+        if len(data.traces):
+            data.traces.plot(ax=ax, color="#222222", linewidth=0.7, zorder=4)
+        if len(data.collars):
+            data.collars.plot(ax=ax, color="black", markersize=7, zorder=5)
+        self._common_layers(ax, data)
+        sheet.finish_map(mine_grid_rotation_deg=data.mine_rotation_deg)
+        sheet.inset((RIGHT, 0.655, RIGHT_W, 0.295), _location_inset(data))
+        sheet.legend(
+            [
+                Line2D(
+                    [], [], marker="o", color="black", ls="", markersize=4, label="Drillhole collar"
+                ),
+                Line2D([], [], color="#222222", lw=1, label="Drillhole trace (plan view)"),
+                Line2D(
+                    [],
+                    [],
+                    marker="^",
+                    color="#2e6f9e",
+                    ls="",
+                    markersize=6,
+                    label="Rock-chip sample",
+                ),
+                Line2D(
+                    [],
+                    [],
+                    marker="o",
+                    color="#e6550d",
+                    ls="",
+                    markersize=4,
+                    label="Soil sample (Au ppb)",
+                ),
+                Line2D([], [], color="#b00020", ls="--", lw=1.4, label="Permit boundary"),
+            ],
+            (RIGHT, 0.430, RIGHT_W, 0.215),
+        )
+        if mappable is not None:
+            cax = sheet.fig.add_axes((RIGHT + 0.01, 0.34, RIGHT_W - 0.03, 0.020))
+            cb = sheet.fig.colorbar(mappable, cax=cax, orientation="horizontal")
+            cb.set_label("Soil Au (ppb), log scale", fontsize=8)
+            cb.ax.tick_params(labelsize=7)
+        sheet.text_panel(
+            (RIGHT, 0.150, RIGHT_W, 0.150),
+            f"Holes: {len(data.collars)} validated   Soil samples: {len(data.soil)}\n"
+            f"Rock chips: {len(data.rock)}\nTraces: minimum-curvature desurvey.\n"
+            "Synthetic data from a seeded generator.",
+            size=7.5,
+        )
+        sheet.title_block()
+        return self._save(sheet, "02_drill_plan_a3")
+
+    # ------------------------------------------------------------------ (c) targets
+    def target_map(self, data: MapData) -> list[Path]:
+        """Prospectivity raster with ranked drill targets."""
+        sheet = self._sheet(
+            "Prospectivity and ranked drill targets",
+            "Fuzzy gamma overlay; targets validated against the synthetic truth",
+            "03 / 03",
+        )
+        ax = sheet.ax
+        if data.prospectivity is not None:
+            grid, arr = data.prospectivity
+            bounds = (
+                grid.west,
+                grid.north - grid.ny * grid.cell,
+                grid.west + grid.nx * grid.cell,
+                grid.north,
+            )
+        else:
+            bounds = _bounds(data.collars)
+        sheet.set_extent(bounds, margin=0.04)
+        image = None
+        if data.prospectivity is not None:
+            grid, arr = data.prospectivity
+            image = ax.imshow(
+                np.ma.masked_invalid(arr),
+                extent=(
+                    grid.west,
+                    grid.west + grid.nx * grid.cell,
+                    grid.north - grid.ny * grid.cell,
+                    grid.north,
+                ),
+                origin="upper",
+                cmap="YlOrRd",
+                vmin=0,
+                vmax=1,
+                zorder=1,
+                interpolation="nearest",
+            )
+        if len(data.targets):
+            data.targets.boundary.plot(ax=ax, color="#0b3d91", linewidth=2.2, zorder=5)
+            for row in data.targets.itertuples():
+                pt = row.geometry.representative_point()
+                ax.annotate(
+                    f"T{int(row.rank):02d}",
+                    (pt.x, pt.y),
+                    fontsize=11,
+                    fontweight="bold",
+                    color="#0b3d91",
+                    ha="center",
+                    zorder=6,
+                    bbox={"facecolor": "white", "alpha": 0.8, "edgecolor": "none", "pad": 1.5},
+                )
+        if len(data.collars):
+            data.collars.plot(ax=ax, color="black", markersize=5, zorder=4)
+        self._common_layers(ax, data)
+        sheet.finish_map(mine_grid_rotation_deg=data.mine_rotation_deg)
+        sheet.inset((RIGHT, 0.655, RIGHT_W, 0.295), _location_inset(data))
+        sheet.legend(
+            [
+                Patch(
+                    facecolor="none",
+                    edgecolor="#0b3d91",
+                    linewidth=2,
+                    label="Ranked drill target (T01 = best)",
+                ),
+                Line2D(
+                    [], [], marker="o", color="black", ls="", markersize=4, label="Drillhole collar"
+                ),
+                Line2D([], [], color="#b00020", ls="--", lw=1.4, label="Permit boundary"),
+            ],
+            (RIGHT, 0.480, RIGHT_W, 0.165),
+        )
+        if image is not None:
+            cax = sheet.fig.add_axes((RIGHT + 0.01, 0.43, RIGHT_W - 0.03, 0.020))
+            cb = sheet.fig.colorbar(image, cax=cax, orientation="horizontal")
+            cb.set_label("Prospectivity (0 low, 1 high)", fontsize=8)
+            cb.ax.tick_params(labelsize=7)
+        lines = ["Targets (rank, area, mean score):"]
+        for row in data.targets.itertuples():
+            lines.append(f"T{int(row.rank):02d}  {row.area_ha:6.1f} ha  {row.score:.2f}")
+        sheet.text_panel(
+            (RIGHT, 0.150, RIGHT_W, 0.250),
+            "\n".join(lines)
+            + "\n\nMethod: docs/targeting.md\nEvidence: Au-Mo-Cu soil/rock index,\n"
+            "magnetics, drilled intrusive contact,\ndyke trend. Weights are expert\nchoices.",
+            size=7.5,
+        )
+        sheet.title_block()
+        return self._save(sheet, "03_prospectivity_targets_a3")
+
+    def render_all(self, data: MapData, permit: Permit) -> list[Path]:
+        """All three sheets; returns every file written."""
+        out = self.permit_map(data, permit) + self.drill_plan(data) + self.target_map(data)
+        plt.close("all")
+        return out

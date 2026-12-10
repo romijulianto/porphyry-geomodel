@@ -53,7 +53,7 @@ filled from it):
 | `source` | non-empty (for this project: the synthetic generator, or the public source) |
 | `crs_epsg` | equals the layer CRS; spatial layers must declare an EPSG code the theme allows |
 | `created` | ISO date `YYYY-MM-DD` |
-| `synthetic` | `1`; every dataset here is synthetic |
+| `synthetic` | `1` for synthetic data, `0` for public data (e.g. the USGS regional deposits) |
 | `license` | non-empty (synthetic data: CC BY 4.0; public data keep their own license) |
 
 ## 4. Required fields and code lists

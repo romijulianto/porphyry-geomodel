@@ -3,6 +3,9 @@
 from datetime import date
 from pathlib import Path
 
+import numpy as np
+
+from porphyry_geomodel.application.build_permit import BuildPermit, Permit, permit_layers
 from porphyry_geomodel.application.check_standards import CheckStandards
 from porphyry_geomodel.application.crs_report import ReportCrsChain
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
@@ -11,8 +14,12 @@ from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
+from porphyry_geomodel.infrastructure.external_data import fetch_all
+from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
 from porphyry_geomodel.infrastructure.geopackage import GeoPackagePublisher
 from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspector
+from porphyry_geomodel.infrastructure.maps.figures import MapRenderer, load_map_data
+from porphyry_geomodel.infrastructure.ofr_deposits import deposit_layer
 from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.infrastructure.surface_store import SurfaceCsvStore
@@ -169,3 +176,64 @@ def build_targeting(settings: Settings) -> RunTargeting:
             max_targets=t.max_targets,
         ),
     )
+
+
+def build_permit(settings: Settings) -> BuildPermit:
+    """Permit use case: fictional polygon quoted to the arc-second, two area measures."""
+    p = settings.gis.permit
+    return BuildPermit(
+        build_transform(settings),
+        build_crs_chain(settings),
+        PyprojGeodesicArea(),
+        p.permit_id,
+        p.vertices_mine,
+    )
+
+
+def maps_dir(settings: Settings) -> Path:
+    """Folder of the PDF and PNG maps."""
+    return settings.gis.maps.maps_dir or settings.paths.outputs_dir / "maps"
+
+
+def fetch_external_data(settings: Settings) -> list[tuple[str, bool]]:
+    """Download (or confirm) the checksummed public files and refresh ``SOURCES.md``."""
+    return fetch_all(settings.gis.maps.external_dir)
+
+
+def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
+    """Publish permit and regional layers, then draw the three A3 sheets.
+
+    Returns the permit, the written files and notes (for example a skipped download).
+    """
+    m, notes = settings.gis.maps, []
+    ext = m.external_dir
+    if m.download:
+        try:
+            fetch_external_data(settings)
+        except (ConnectionError, OSError) as exc:
+            notes.append(
+                f"public data not downloaded ({exc}); maps drawn without the missing parts"
+            )
+    ofr = ext / "PorCuTX2008.txt"
+    countries = ext / "ne_50m_admin_0_countries.zip"
+    permit = build_permit(settings).execute()
+    layers = permit_layers(permit, settings.gis.crs.utm_epsg)
+    if ofr.exists():
+        layers.append(deposit_layer(ofr))
+    else:
+        notes.append("PorCuTX2008.txt missing: layer ref_porphyry_deposit_pt not published")
+    publisher = build_publisher(settings)
+    publisher.publish(layers)
+    out_dir = settings.paths.outputs_dir / "permit"
+    DirectoryReportSink(out_dir).write("permit_vertices.md", permit.vertex_table_markdown())
+    transform, conv = build_transform(settings), build_crs_chain(settings)
+    lon, lat = conv.utm_to_wgs84(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
+    data = load_map_data(
+        publisher.path,
+        gis_dir(settings) / "target_prospectivity.tif",
+        countries,
+        (float(lon[0]), float(lat[0])),
+        transform.rotation_deg,
+    )
+    renderer = MapRenderer(conv, maps_dir(settings), m.figures_dir, m.dpi, m.small_dpi)
+    return permit, renderer.render_all(data, permit), notes

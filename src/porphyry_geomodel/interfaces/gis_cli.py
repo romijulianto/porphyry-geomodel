@@ -98,6 +98,29 @@ def target(config: ConfigOption = DEFAULT_CONFIG) -> None:
         raise typer.Exit(code=1)
 
 
+def external(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Download the checksummed public data (USGS OFR 2008-1155, Natural Earth) into data/external."""
+    s = Settings.from_yaml(config)
+    for name, downloaded in gc.fetch_external_data(s):
+        typer.echo(
+            f"external: {name} {'downloaded' if downloaded else 'cached'} (SHA-256 verified)"
+        )
+
+
+def maps(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Permit map, drill plan and prospectivity map as A3 PDF and PNG; permit vertex table."""
+    s = Settings.from_yaml(config)
+    started = time.perf_counter()
+    permit, files, notes = gc.render_maps(s)
+    typer.echo(
+        f"maps: permit {permit.permit_id}: geodesic {permit.area_geodesic_ha:.2f} ha, "
+        f"planar {permit.area_planar_ha:.2f} ha ({permit.difference_pct:+.3f} %); "
+        f"{len(files)} files in {gc.maps_dir(s)} ({time.perf_counter() - started:.1f} s)"
+    )
+    for note in notes:
+        typer.echo(f"  note: {note}")
+
+
 standards_app = typer.Typer(help="Data standards as code (naming, code lists, CRS, metadata).")
 
 
@@ -128,7 +151,7 @@ def standards_check(
 
 def register(app: typer.Typer) -> None:
     """Attach the Phase 4a commands to the main application."""
-    for command in (crs, geochem, gis, target):
+    for command in (crs, geochem, gis, target, external, maps):
         app.command()(command)
     app.add_typer(standards_app, name="standards")
 
@@ -139,4 +162,5 @@ def run_chain(config: Path) -> None:
     geochem(config)
     gis(config)
     target(config)
+    maps(config)
     standards_check(None, config)

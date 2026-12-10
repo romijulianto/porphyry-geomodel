@@ -1,0 +1,241 @@
+"""AC21: permit vertex table, geodesic against planar area, regional data loaders and A3 sheets."""
+
+import hashlib
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pyogrio
+import pytest
+
+from porphyry_geomodel.infrastructure import external_data as ext
+from porphyry_geomodel.infrastructure.maps.figures import MapRenderer, load_map_data
+from porphyry_geomodel.infrastructure.maps.sheet import A3_MM, fit_extent
+from porphyry_geomodel.infrastructure.ofr_deposits import deposit_layer, read_deposits
+from porphyry_geomodel.interfaces import gis_container as gc
+from tests.integration.gis.conftest import GisWorkspace
+
+OFR_HEADER = [
+    "DepositID",
+    "NameDeposit",
+    "Country",
+    "StateProvince",
+    "Subtype",
+    "AgeMY",
+    "Tonnage",
+    "Copper grade",
+    "Molybdenum grade",
+    "Gold grade",
+    "Silver grade",
+    "LongitudeDecimal",
+    "LatitudeDecimal",
+]
+
+
+def _ofr_file(path: Path) -> Path:
+    rows = [
+        OFR_HEADER,
+        [
+            "1",
+            "Batu Hijau",
+            "Indonesia",
+            "NTB",
+            "Cu-Au",
+            "3.7",
+            "1000",
+            "0.47",
+            "0",
+            "0.4",
+            "0",
+            "116.87",
+            "-8.97",
+        ],
+        [
+            "2",
+            "Café Pit",
+            "Philippines",
+            "Benguet",
+            "Cu",
+            "0",
+            "50",
+            "0",
+            "0",
+            "0",
+            "0",
+            "120.6",
+            "16.3",
+        ],
+        [
+            "2",
+            "Duplicate Id",
+            "Philippines",
+            "Benguet",
+            "Cu",
+            "0",
+            "99",
+            "0",
+            "0",
+            "0",
+            "0",
+            "120.6",
+            "16.3",
+        ],
+        [
+            "3",
+            "Chuquicamata",
+            "Chile",
+            "II",
+            "Cu-Mo",
+            "33",
+            "9000",
+            "0.6",
+            "0.02",
+            "0",
+            "0",
+            "-68.9",
+            "-22.3",
+        ],
+    ]
+    text = "\r".join("\t".join(r) for r in rows) + "\r"
+    path.write_bytes(text.encode("mac_roman"))
+    return path
+
+
+def test_permit_has_a_closed_vertex_table_in_dms_and_both_areas(
+    gis_workspace: GisWorkspace,
+) -> None:
+    permit = gc.build_permit(gis_workspace.settings).execute()
+    assert len(permit.vertices) >= 4
+    table = permit.vertex_table_markdown()
+    assert "Longitude (WGS 84)" in table
+    assert "Easting (UTM 50S)" in table
+    assert "°" in table
+    assert "FICTIONAL" in table
+    assert permit.area_geodesic_ha > 0
+    # UTM scale factor is 0.9996 at the central meridian: planar area is larger by about 0.1 %
+    assert abs(permit.difference_pct) < 0.5
+    assert permit.area_planar_ha != pytest.approx(permit.area_geodesic_ha, rel=1e-6)
+    easting = np.array([v.easting for v in permit.vertices])
+    assert easting.min() > 100_000
+    assert easting.max() < 900_000
+
+
+def test_permit_needs_three_vertices(gis_workspace: GisWorkspace) -> None:
+    from porphyry_geomodel.application.build_permit import BuildPermit
+    from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
+
+    s = gis_workspace.settings
+    with pytest.raises(ValueError, match="three vertices"):
+        BuildPermit(
+            gc.build_transform(s), gc.build_crs_chain(s), PyprojGeodesicArea(), "X", [(0.0, 0.0)]
+        )
+
+
+def test_ofr_reader_uses_mac_roman_zero_as_missing_and_first_duplicate(tmp_path: Path) -> None:
+    deposits = read_deposits(_ofr_file(tmp_path / "ofr.txt"))
+    assert [d["deposit_id"] for d in deposits] == ["1", "2"]  # Chile excluded, duplicate dropped
+    assert deposits[1]["name"] == "Café Pit"
+    assert deposits[0]["mo_pct"] is None
+    assert deposits[0]["cu_pct"] == pytest.approx(0.47)
+    layer = deposit_layer(tmp_path / "ofr.txt")
+    assert layer.name == "ref_porphyry_deposit_pt"
+    assert layer.epsg == 4326
+    assert layer.synthetic is False
+    assert "public domain" in layer.license
+
+
+def test_external_download_is_cached_and_checksummed(tmp_path: Path) -> None:
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"hello porphyry")
+    good = ext.ExternalFile(
+        "a.bin", source.as_uri(), hashlib.sha256(b"hello porphyry").hexdigest(), "test"
+    )
+    folder = tmp_path / "cache"
+    path, downloaded = ext.fetch(good, folder)
+    assert downloaded
+    assert path.read_bytes() == b"hello porphyry"
+    source.unlink()  # a cache hit must not need the source any more
+    assert ext.fetch(good, folder) == (path, False)
+    path.write_bytes(b"corrupt")
+    source.write_bytes(b"hello porphyry")
+    assert ext.fetch(good, folder)[1] is True  # a corrupt cache entry is replaced
+    bad = ext.ExternalFile("b.bin", source.as_uri(), "0" * 64, "test")
+    with pytest.raises(ext.ChecksumError):
+        ext.fetch(bad, folder)
+    assert not (folder / "b.bin").exists()
+
+
+def test_sources_file_lists_url_checksum_retrieval_and_license(tmp_path: Path) -> None:
+    text = ext.sources_markdown(ext.FILES, date(2026, 1, 2), tmp_path)
+    for f in ext.FILES:
+        assert f.url in text
+        assert f.sha256 in text
+    assert "not retrieved" in text
+    assert "to confirm on the landing page" in text
+
+
+def test_fit_extent_picks_a_nice_scale_with_the_frame_aspect() -> None:
+    xlim, ylim, scale = fit_extent((0.0, 0.0, 3000.0, 2000.0))
+    assert scale in (10000, 15000)
+    frame_w = (xlim[1] - xlim[0]) / scale * 1000.0
+    frame_h = (ylim[1] - ylim[0]) / scale * 1000.0
+    assert frame_w / frame_h == pytest.approx(0.620 * A3_MM[0] / (0.800 * A3_MM[1]), rel=1e-6)
+    assert xlim[0] < 0.0
+    assert xlim[1] > 3000.0
+    assert ylim[0] < 0.0
+    assert ylim[1] > 2000.0
+
+
+def test_a3_sheets_are_written_as_pdf_and_png_without_external_data(
+    gis_workspace: GisWorkspace, tmp_path: Path
+) -> None:
+    s = gis_workspace.settings
+    permit = gc.build_permit(s).execute()
+    publisher = gc.build_publisher(s)
+    from porphyry_geomodel.application.build_permit import permit_layers
+
+    publisher.publish(permit_layers(permit, s.gis.crs.utm_epsg))
+    transform, conv = gc.build_transform(s), gc.build_crs_chain(s)
+    lon, lat = conv.utm_to_wgs84(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
+    data = load_map_data(
+        publisher.path, None, None, (float(lon[0]), float(lat[0])), transform.rotation_deg
+    )
+    renderer = MapRenderer(conv, tmp_path / "maps", tmp_path / "figs", 40, 30, date(2026, 1, 1))
+    written = renderer.render_all(data, permit)
+    assert len(written) == 9
+    assert {p.suffix for p in written} == {".pdf", ".png"}
+    pdf = next(p for p in written if p.suffix == ".pdf").read_bytes()
+    box = pdf.decode("latin-1").split("/MediaBox")[1][:40]
+    assert "1190.5" in box
+    assert "841.8" in box
+    big = next(p for p in written if p.parent.name == "maps" and p.suffix == ".png")
+    from matplotlib.image import imread
+
+    height, width = imread(big).shape[:2]
+    assert abs(width - 420 / 25.4 * 40) <= 1
+    assert abs(height - 297 / 25.4 * 40) <= 1
+    layers = {str(n) for n, _ in pyogrio.list_layers(publisher.path)}
+    assert {"permit_boundary_pl", "permit_vertex_pt"} <= layers
+
+
+def test_qgis_styles_are_well_formed_and_cover_the_main_layers() -> None:
+    import xml.etree.ElementTree as ET
+
+    styles = Path(__file__).resolve().parents[3] / "gis" / "styles"
+    names = {p.stem for p in styles.glob("*.qml")}
+    expected = {"dh_collar_pt", "dh_trace_ln3d", "geochem_soil_pt", "target_drill_pl"}
+    assert expected <= names
+    for qml in styles.glob("*.qml"):
+        root = ET.parse(qml).getroot()
+        assert root.tag == "qgis"
+        assert root.find("renderer-v2") is not None
+
+
+def test_qgis_layout_template_is_an_a3_landscape_layout_with_the_disclaimer() -> None:
+    import xml.etree.ElementTree as ET
+
+    qpt = Path(__file__).resolve().parents[3] / "gis" / "qgis" / "permit_layout_a3.qpt"
+    text = qpt.read_text(encoding="utf-8")
+    assert ET.fromstring(text).tag == "Layout"
+    assert "SYNTHETIC DATA" in text
+    assert "EPSG:32750" in text

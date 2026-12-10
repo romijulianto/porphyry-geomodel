@@ -1,5 +1,7 @@
 """Settings of the GIS, geoscience-database, targeting, mapping and field use cases (Phase 4a)."""
 
+from pathlib import Path
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from porphyry_geomodel.infrastructure.synthetic.surface_config import SurfaceSurveyConfig
@@ -60,6 +62,38 @@ class TargetingSettings(_Model):
     min_auc: float = 0.80
 
 
+class PermitSettings(_Model):
+    """A fictional IUP-style exploration permit, designed in the mine grid around the prospect."""
+
+    permit_id: str = "IUP-EXP-0001-FICTIONAL"
+    # (east, north) offsets in mine-grid metres from the deposit centre, clockwise from the SW
+    vertices_mine: list[tuple[float, float]] = [
+        (-1100.0, -900.0),
+        (-250.0, -950.0),
+        (350.0, -1000.0),
+        (1000.0, -850.0),
+        (1150.0, -100.0),
+        (1100.0, 700.0),
+        (500.0, 900.0),
+        (-300.0, 950.0),
+        (-1000.0, 850.0),
+        (-1150.0, 100.0),
+    ]
+
+
+class MapsSettings(_Model):
+    """A3 layouts and the public data they use."""
+
+    dpi: int = 150
+    small_dpi: int = 50
+    maps_dir: Path | None = None  # default: <outputs_dir>/maps
+    figures_dir: Path | None = Path("docs/figures")  # small PNG copies; null to skip
+    external_dir: Path = Path("data/external")
+    download: bool = (
+        True  # fetch missing public data (checksummed); false = never touch the network
+    )
+
+
 class GisSettings(_Model):
     """Phase 4a settings; every field has a documented default."""
 
@@ -67,3 +101,5 @@ class GisSettings(_Model):
     surface: SurfaceSurveyConfig = Field(default_factory=SurfaceSurveyConfig)
     geodb: GeoDbSettings = Field(default_factory=GeoDbSettings)
     targeting: TargetingSettings = Field(default_factory=TargetingSettings)
+    permit: PermitSettings = Field(default_factory=PermitSettings)
+    maps: MapsSettings = Field(default_factory=MapsSettings)
