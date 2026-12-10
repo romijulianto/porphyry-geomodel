@@ -183,7 +183,10 @@ zero nugget; the fit of the directional variograms does not move it.
 the azimuth of greatest continuity (mean of the standardised variogram over the lags up to 100 m),
 a fan in the vertical plane of that azimuth gives the plunge, and a fan across the major axis gives
 the rotation of the semi-major axis. Gold uses the copper orientation of its domain, unless the
-gold variogram fails the acceptance criteria there and passes in its own orientation.
+gold variogram fails the acceptance criteria there and passes in its own orientation. A fan
+orientation is kept only when a model fitted in it passes the acceptance criteria; otherwise the
+geological orientation (N315, flat) is used. On the default data every fit passes in its fan
+orientation.
 
 **Thin sheets (AC28).** The supergene, oxide and leached domains are sheets (median intersected
 thickness below 60 m): a vertical range in elevation would only measure the sheet thickness. Their

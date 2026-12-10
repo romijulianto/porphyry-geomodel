@@ -41,6 +41,10 @@ then the most continuous plunge in the vertical plane of that azimuth, then the 
 direction across the major axis (rotation). Continuity is the mean standardised variogram over
 the lags up to 100 m with at least 30 pairs. Gold is fitted in the copper orientation of its
 domain unless that orientation fails the acceptance criteria for gold; gold then gets its own fans.
+A fan orientation is kept only when a model fitted in it passes the acceptance criteria. When none
+does (sparse data, where a fan measures noise), the geological orientation, the configured azimuth
+(N315, the stock elongation) with no plunge, steers the model and the search, and the model
+records the fallback.
 
 **Nugget (AC27).** Fixed before the fit from the downhole correlogram (pairs in the same hole, one
 composite apart): the pair-weighted linear intercept of the first three lags, clipped to
@@ -82,6 +86,9 @@ surface, not a base interpolated from the holes. The tolerance schedule is a sea
 experimental parameters; it is bounded, recorded and judged by the same criteria, but a
 practitioner reviewing the figures still has the last word. It also has a cost: a fit that
 fails is refitted with every set of the schedule (and gold that fails in the copper orientation
-once more in its own), so sparse data that rarely pass take longer than data that do. The
-`ci-small` smoke configuration, 15 holes, therefore uses the first set only. gstools is no
+once more in its own, and in the geological orientation if neither passes), so sparse data
+that rarely pass take longer than data that do. The `ci-small` smoke configuration, 15 holes,
+therefore uses the first set only; there most fits fail and fall back to the geological
+orientation, which keeps kriging below the nearest-neighbour error against the truth (with the
+fan orientations it was above). gstools is no
 longer used for variography; it still generates the synthetic field.
