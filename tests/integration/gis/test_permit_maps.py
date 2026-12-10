@@ -170,8 +170,8 @@ def test_prospect_and_all_collars_lie_inside_the_permit(gis_workspace: GisWorksp
     assert poly.contains(Point(t.utm_e0, t.utm_n0))
     import pandas as pd
 
-    collars = pd.read_csv(s.paths.raw_dir / "collar.csv")
-    e, n = t.to_utm(collars["x_mine"].to_numpy(), collars["y_mine"].to_numpy())
+    collars = pd.read_csv(s.paths.raw_dir / "collar.csv")  # delivered SRGI2013 / UTM 50S fixes
+    e, n = collars["easting"].to_numpy(), collars["northing"].to_numpy()
     assert all(poly.contains(Point(a, b)) for a, b in zip(e, n, strict=True))
 
 

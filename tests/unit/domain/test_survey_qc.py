@@ -30,12 +30,16 @@ def test_missing_qc_values_count_as_disturbed() -> None:
 
 
 def test_interpolation_is_linear_in_depth_between_good_stations() -> None:
-    out = interpolate_azimuths([0.0, 30.0, 60.0, 90.0], [40.0, 99.0, 99.0, 46.0], [True, False, False, True])
+    out = interpolate_azimuths(
+        [0.0, 30.0, 60.0, 90.0], [40.0, 99.0, 99.0, 46.0], [True, False, False, True]
+    )
     assert out == pytest.approx([40.0, 42.0, 44.0, 46.0])
 
 
 def test_interpolation_crosses_north_the_short_way() -> None:
-    out = interpolate_azimuths([0.0, 30.0, 60.0, 90.0], [350.0, 0.0, 0.0, 10.0], [True, False, False, True])
+    out = interpolate_azimuths(
+        [0.0, 30.0, 60.0, 90.0], [350.0, 0.0, 0.0, 10.0], [True, False, False, True]
+    )
     assert out == pytest.approx([350.0, 350.0 + 20.0 / 3.0, (350.0 + 40.0 / 3.0) % 360.0, 10.0])
 
 

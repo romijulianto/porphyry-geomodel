@@ -126,24 +126,35 @@ class VerticalSettings(_Model):
 
 
 class AzimuthSettings(_Model):
-    """Magnetic declination input and the reference azimuths of the survey conventions.
+    """Reference geomagnetic field at the site and the reference azimuths of the survey conventions.
 
-    The declination is a configured input with its date and source (it changes with time and with
-    the model). ``verified`` says whether the value was read from an official calculator.
+    One WMM-2025 query gives the declination, the inclination and the total field, each with its
+    secular variation. They are configured inputs with their date and source (they change with
+    time and with the model). ``verified`` says whether the values were read from an official
+    calculator. The declination reduces magnetic readings to true north; the inclination and total
+    field are the reference of the downhole magnetic QC and drive the magnetic forward model.
     """
 
     declination_deg: float = 0.286  # east positive
     declination_uncertainty_deg: float = 0.293
     secular_variation_deg_per_yr: float = -0.0105
+    inclination_deg: float = -18.999  # down positive: the field points up south of the equator
+    inclination_rate_deg_per_yr: float = 7.0 / 60.0  # +7.0 arcmin/yr
+    total_field_nt: float = 42080.0
+    total_field_rate_nt_per_yr: float = -13.4
     date: str = "2026-12-10"
     model: str = "WMM-2025"
     source: str = (
         "NOAA NCEI geomagnetic calculator (calculateDeclination API), WMM-2025, queried "
         "2026-12-10 at 1.989 S 114.932 E, elevation 0 km"
     )
+    field_source: str = (
+        "BGS geomagnetic web service, WMM-2025 "
+        "(https://geomag.bgs.ac.uk/web_service/GMModels/wmm/2025/?latitude=-1.989"
+        "&longitude=114.932&altitude=0&date=2026-12-10&format=json), queried 2026-12-10: "
+        "D 0.286, I -18.999, F 42080 nT; SV D -0.6 arcmin/yr, I +7.0 arcmin/yr, F -13.4 nT/yr"
+    )
     verified: bool = True
-    inclination_deg: float = -26.0  # ILLUSTRATIVE: dipole estimate, not read from a calculator
-    inclination_note: str = "illustrative (dipole approximation); verify with the NCEI calculator"
     example_reading_deg: float = 315.0  # an instrument azimuth used in the report examples
 
 

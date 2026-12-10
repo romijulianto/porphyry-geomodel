@@ -12,7 +12,6 @@ import yaml
 from typer.testing import CliRunner
 
 from porphyry_geomodel.infrastructure.csv_repository import (
-    CsvDrillholeRepository,
     CuratedCsvRepository,
     CuratedDataMissingError,
 )
@@ -20,6 +19,7 @@ from porphyry_geomodel.infrastructure.mag_grid import grid_magnetics
 from porphyry_geomodel.interfaces import geomodel_container
 from porphyry_geomodel.interfaces import gis_container as gc
 from porphyry_geomodel.interfaces.cli import app
+from porphyry_geomodel.interfaces.georeference import raw_repository
 from tests.conftest import CI_SMALL, small_settings
 from tests.integration.gis.conftest import GisWorkspace
 
@@ -60,7 +60,7 @@ def test_feature_counts_match_the_published_result(gis_workspace: GisWorkspace) 
 
 def test_the_curated_database_is_published_not_the_raw_one(gis_workspace: GisWorkspace) -> None:
     ws = gis_workspace
-    raw = CsvDrillholeRepository(ws.settings.paths.raw_dir).load()
+    raw = raw_repository(ws.settings).load()
     curated = CuratedCsvRepository(geomodel_container.curated_dir(ws.settings)).load()
     collars = pyogrio.read_dataframe(ws.gpkg, layer="dh_collar_pt")
     assays = pyogrio.read_dataframe(ws.gpkg, layer="dh_assay_tbl")

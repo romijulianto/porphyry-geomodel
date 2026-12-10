@@ -10,13 +10,13 @@ from porphyry_geomodel.infrastructure.qaqc_charts import MatplotlibQaqcCharts
 from porphyry_geomodel.infrastructure.reports import FileValidationReportWriter
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
 from porphyry_geomodel.interfaces.geomodel_container import curated_repository, terrain
-from porphyry_geomodel.interfaces.georeference import raw_repository
+from porphyry_geomodel.interfaces.georeference import build_delivery_frame, raw_repository
 from porphyry_geomodel.interfaces.settings import Settings
 
 
 def build_generator(settings: Settings) -> SyntheticPorphyryGenerator:
-    """The synthetic data generator."""
-    return SyntheticPorphyryGenerator(settings.synth)
+    """The synthetic data generator, delivering collars and readings as the surveyors do."""
+    return SyntheticPorphyryGenerator(settings.synth, build_delivery_frame(settings))
 
 
 def build_validator(settings: Settings) -> ValidateDatabase:

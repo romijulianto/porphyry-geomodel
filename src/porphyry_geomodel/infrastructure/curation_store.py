@@ -24,7 +24,9 @@ class CsvCurationStore:
     The layout is the raw one, so the CSV repository can read it. Curated tables add what the
     treatments need: value flags (a below-detection value set to half the detection limit can no
     longer be told apart from a measured one), ``qc_status`` (failed batch or blank neighbour),
-    ``survey_confidence`` and the ``source`` of each survey station.
+    ``survey_confidence`` and the ``source`` of each survey station. Collars keep the surveyed fix
+    (SRGI2013 / UTM 50S, ellipsoidal height, the undulation used) next to the derived mine-grid
+    position; stations keep the reading in its own north reference next to the mine-grid azimuth.
     """
 
     def __init__(self, data_dir: Path, report_dir: Path) -> None:
@@ -51,6 +53,14 @@ class CsvCurationStore:
                 "plan_azimuth",
                 "plan_dip",
                 "survey_confidence",
+                "survey_method",
+                "easting",
+                "northing",
+                "ellipsoidal_height_m",
+                "geoid_n_m",
+                "epoch",
+                "accuracy_m",
+                "accuracy_v_m",
             ],
             [
                 [
@@ -65,15 +75,49 @@ class CsvCurationStore:
                     _num(c.plan_azimuth, 1),
                     _num(c.plan_dip, 1),
                     c.survey_confidence,
+                    c.survey_method,
+                    _num(c.easting, 3),
+                    _num(c.northing, 3),
+                    _num(c.ellipsoidal_height_m, 3),
+                    _num(c.geoid_undulation_m, 3),
+                    _num(c.survey_epoch, 4),
+                    _num(c.accuracy_m, 3),
+                    _num(c.accuracy_v_m, 3),
                 ]
                 for c in db.collars
             ],
         )
         self._write(
             "survey.csv",
-            ["hole_id", "depth", "azimuth", "dip", "source"],
             [
-                [s.hole_id, _num(s.depth, 2), _num(s.azimuth, 2), _num(s.dip, 2), s.source]
+                "hole_id",
+                "depth",
+                "azimuth",
+                "dip",
+                "source",
+                "instrument",
+                "north_ref_raw",
+                "azimuth_raw",
+                "survey_date",
+                "declination_applied",
+                "mag_field_nt",
+                "mag_dip_deg",
+            ],
+            [
+                [
+                    s.hole_id,
+                    _num(s.depth, 2),
+                    _num(s.azimuth, 2),
+                    _num(s.dip, 2),
+                    s.source,
+                    s.instrument,
+                    s.north_ref_raw,
+                    _num(s.azimuth_raw, 2),
+                    s.survey_date.isoformat() if s.survey_date else "",
+                    _num(s.declination_applied, 3),
+                    _num(s.mag_field_nt, 0),
+                    _num(s.mag_dip_deg, 2),
+                ]
                 for s in db.surveys
             ],
         )

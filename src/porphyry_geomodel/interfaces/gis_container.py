@@ -138,7 +138,7 @@ def build_geodesy_report(settings: Settings) -> ReportGeodesy:
             source=a.source,
             verified=a.verified,
             inclination_deg=a.inclination_deg,
-            inclination_note=a.inclination_note,
+            inclination_note=a.field_source,
         ),
         GeodesyParams(
             observation_epoch=c.observation_epoch,

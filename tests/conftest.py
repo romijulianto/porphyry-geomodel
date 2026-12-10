@@ -6,12 +6,15 @@ from typing import Any
 import pytest
 import yaml
 
+from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
+from porphyry_geomodel.infrastructure.synthetic.delivery import DeliveryFrame
 from porphyry_geomodel.infrastructure.synthetic.generator import (
     SyntheticDataset,
     SyntheticPorphyryGenerator,
 )
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
+from porphyry_geomodel.interfaces.georeference import build_delivery_frame, raw_repository
 from porphyry_geomodel.interfaces.settings import Settings
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,11 +43,23 @@ def small_config(seed: int | None = None) -> SyntheticConfig:
     return SyntheticConfig(**data)
 
 
+def small_frame() -> DeliveryFrame:
+    """Site georeference and reference field the synthetic surveyors deliver in."""
+    return build_delivery_frame(small_settings(ROOT / "outputs" / "ci-small-unused"))
+
+
+def small_raw_repository(directory: Path) -> CsvDrillholeRepository:
+    """Raw tables of ``directory``, converted to the mine grid with the ci-small geodesy."""
+    return raw_repository(small_settings(directory), directory)
+
+
 @pytest.fixture(scope="session")
 def defective_dir(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, SyntheticDataset]:
     """Directory with the small dataset including injected defects, plus the dataset."""
     out = tmp_path_factory.mktemp("defective")
-    dataset = SyntheticPorphyryGenerator(small_config()).generate(defects=True, truth=False)
+    dataset = SyntheticPorphyryGenerator(small_config(), small_frame()).generate(
+        defects=True, truth=False
+    )
     write_dataset(dataset, out, None)
     return out, dataset
 
@@ -53,6 +68,8 @@ def defective_dir(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Synth
 def clean_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Directory with the small defect-free dataset."""
     out = tmp_path_factory.mktemp("clean")
-    dataset = SyntheticPorphyryGenerator(small_config()).generate(defects=False, truth=False)
+    dataset = SyntheticPorphyryGenerator(small_config(), small_frame()).generate(
+        defects=False, truth=False
+    )
     write_dataset(dataset, out, None)
     return out

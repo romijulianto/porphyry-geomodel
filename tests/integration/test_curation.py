@@ -8,13 +8,14 @@ from porphyry_geomodel.domain.validation import DefectType
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.curation_store import CsvCurationStore
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticDataset
+from tests.conftest import small_raw_repository
 
 
 def test_curation_repairs_everything_except_holes_without_a_survey(
     defective_dir: tuple[Path, SyntheticDataset], tmp_path: Path
 ) -> None:
     raw_dir, dataset = defective_dir
-    raw = CsvDrillholeRepository(raw_dir)
+    raw = small_raw_repository(raw_dir)
     store = CsvCurationStore(tmp_path / "curated", tmp_path / "report")
     summary = CurateDatabase(raw, store, CurationParams()).execute()
 
@@ -36,7 +37,7 @@ def test_curated_tables_round_trip_through_the_csv_repository(
 ) -> None:
     raw_dir, _ = defective_dir
     store = CsvCurationStore(tmp_path / "curated", tmp_path / "report")
-    summary = CurateDatabase(CsvDrillholeRepository(raw_dir), store, CurationParams()).execute()
+    summary = CurateDatabase(small_raw_repository(raw_dir), store, CurationParams()).execute()
     reloaded = CsvDrillholeRepository(tmp_path / "curated").load()
     assert [c.hole_id for c in reloaded.collars] == [
         c.hole_id for c in summary.result.database.collars

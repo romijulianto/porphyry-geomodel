@@ -7,8 +7,8 @@ use case downstream receives mine-grid positions, reduced levels and mine-grid a
 tables (and older files) are already on the mine grid and need no georeference.
 """
 
-from datetime import date
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -23,7 +23,6 @@ from porphyry_geomodel.domain.core_records import (
     SequentialCopper,
 )
 from porphyry_geomodel.domain.database import DrillholeDatabase
-from porphyry_geomodel.domain.georeference import CollarPosition
 from porphyry_geomodel.domain.drillhole import (
     Assay,
     Collar,
@@ -31,6 +30,7 @@ from porphyry_geomodel.domain.drillhole import (
     SurveyStation,
     ValueFlag,
 )
+from porphyry_geomodel.domain.georeference import CollarPosition
 from porphyry_geomodel.domain.qc_records import Crm, QcSample, QcType
 
 SENTINELS = {-99.0, -999.0, -9999.0}

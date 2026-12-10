@@ -317,6 +317,33 @@ class TruthConfig(_Model):
     rl_max: float = 1640.0
 
 
+class SurveyDeliveryConfig(_Model):
+    """How the surveyors deliver collars and downhole readings (spec 004, AC64 and AC65).
+
+    Collars are picked up by GNSS (DGPS for the earliest holes, before the RTK base was set up)
+    and delivered on SRGI2013 / UTM 50S with ellipsoidal heights. Each hole is surveyed with one
+    instrument: a magnetic single-shot during drilling, a magnetic multishot or a north-seeking
+    gyro at the end of the hole. Magnetite in the potassic core disturbs some magnetic stations.
+    The accuracies are illustrative 1-sigma values typical of each method class, not a vendor
+    specification.
+    """
+
+    dgps_fraction: float = Field(default=0.15, ge=0.0, le=1.0)  # earliest holes, by DGPS
+    rtk_accuracy_m: float = 0.02
+    rtk_accuracy_v_m: float = 0.03
+    dgps_accuracy_m: float = 0.5
+    dgps_accuracy_v_m: float = 1.0
+    pickup_lag_days: int = Field(default=3, ge=0)  # collar pickup after the end of the hole
+    drill_rate_m_per_day: float = Field(default=35.0, gt=0)
+    gyro_fraction: float = Field(default=0.3, ge=0.0, le=1.0)  # holes surveyed by gyro
+    multishot_fraction: float = Field(default=0.5, ge=0.0, le=1.0)  # of the magnetic holes
+    disturbance_probability: float = Field(default=0.6, ge=0.0, le=1.0)  # magnetic station in POT
+    disturbance_min_nt: float = Field(default=600.0, gt=0)
+    disturbance_max_nt: float = Field(default=5000.0, gt=0)
+    field_noise_nt: float = Field(default=15.0, ge=0)  # magnetometer noise, total field
+    dip_noise_deg: float = Field(default=0.05, ge=0)  # magnetometer noise, field dip
+
+
 class SyntheticConfig(_Model):
     """Everything the generator needs; the seed makes every output reproducible."""
 
@@ -337,4 +364,5 @@ class SyntheticConfig(_Model):
     chemistry: ChemistryConfig = ChemistryConfig()
     qaqc: QaqcConfig = QaqcConfig()
     defects: DefectCounts = DefectCounts()
+    delivery: SurveyDeliveryConfig = SurveyDeliveryConfig()
     truth: TruthConfig = TruthConfig()

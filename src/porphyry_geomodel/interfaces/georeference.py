@@ -5,17 +5,20 @@ are read through the site georeference, so validation, QA/QC, curation and targe
 mine-grid positions, reduced levels and mine-grid azimuths (spec 004, AC64 and AC65).
 """
 
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 
 from porphyry_geomodel.domain.crs import MineGridTransform
+from porphyry_geomodel.domain.geomagnetic import GeomagneticReference
 from porphyry_geomodel.domain.helmert import ControlPoint, HelmertFit, fit_helmert_2d
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.geoid import ProjGeoid
 from porphyry_geomodel.infrastructure.georeference import SiteGeoreference
 from porphyry_geomodel.infrastructure.grid_geometry import PyprojGridGeometry
+from porphyry_geomodel.infrastructure.synthetic.delivery import DeliveryFrame
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -68,3 +71,22 @@ def raw_repository(settings: Settings, directory: Path | None = None) -> CsvDril
     return CsvDrillholeRepository(
         directory or settings.paths.raw_dir, build_site_georeference(settings)
     )
+
+
+def geomagnetic_reference(settings: Settings) -> GeomagneticReference:
+    """The configured WMM-2025 query at the site with its secular variation (``gis.azimuth``)."""
+    a = settings.gis.azimuth
+    return GeomagneticReference(
+        epoch=date.fromisoformat(a.date),
+        declination_deg=a.declination_deg,
+        inclination_deg=a.inclination_deg,
+        total_field_nt=a.total_field_nt,
+        declination_rate_deg_per_yr=a.secular_variation_deg_per_yr,
+        inclination_rate_deg_per_yr=a.inclination_rate_deg_per_yr,
+        total_field_rate_nt_per_yr=a.total_field_rate_nt_per_yr,
+    )
+
+
+def build_delivery_frame(settings: Settings) -> DeliveryFrame:
+    """What the synthetic surveyors deliver in: the site georeference and the reference field."""
+    return DeliveryFrame(build_site_georeference(settings), geomagnetic_reference(settings))

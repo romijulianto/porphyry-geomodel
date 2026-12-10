@@ -5,7 +5,9 @@ import pytest
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.georeference import collar_fix_to_mine, mine_to_collar_fix
 
-T = MineGridTransform(10000.0, 20000.0, 270000.0, 9780000.0, 27.0, rl_offset=1000.0, scale=1.0001766)
+T = MineGridTransform(
+    10000.0, 20000.0, 270000.0, 9780000.0, 27.0, rl_offset=1000.0, scale=1.0001766
+)
 
 
 def test_reference_point_maps_to_the_mine_origin_and_h_minus_n_gives_rl() -> None:
@@ -26,7 +28,9 @@ def test_known_offset_rotated_and_scaled_by_hand() -> None:
     assert rl == pytest.approx(1000.0)
 
 
-@pytest.mark.parametrize(("x", "y", "rl"), [(9300.0, 19500.0, 1400.0), (10650.25, 20410.75, 1512.33)])
+@pytest.mark.parametrize(
+    ("x", "y", "rl"), [(9300.0, 19500.0, 1400.0), (10650.25, 20410.75, 1512.33)]
+)
 def test_round_trip_mine_to_fix_and_back(x: float, y: float, rl: float) -> None:
     e, n, h = mine_to_collar_fix(x, y, rl, 47.6, T)
     assert h == pytest.approx(rl - 1000.0 + 47.6)
