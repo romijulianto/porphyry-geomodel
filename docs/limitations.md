@@ -19,6 +19,8 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   illustrative ultimate pit shell above a marginal NSR cut-off (ADR-0010), but prices, costs,
   payability, slope and flotation recoveries are assumed round numbers, not a study: no
   schedule, no discounting, no dilution or mining recovery, no metallurgical test work. The
+  recovery of each block follows its sequential-copper ratios, but the hypogene is assumed
+  primary sulphide without a sequential-copper assay. The
   densities are the mean of the synthetic core measurements per estimation domain (a domain with
   fewer than 30 measurements would keep an assumed density; on the default data every domain has
   enough, ADR-0017). Classification uses drill spacing and slope of regression, smoothed into
@@ -36,17 +38,23 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   `BRX`, and the stock domain mixes three grade populations (stock correlation with the true
   grade 0.55 at block support).
 - **The fault is not a GemPy fault object.** The contact picks are unfaulted, modelled and
-  refaulted; the fault does not displace the stock in the model.
+  refaulted; the fault does not displace the stock in the model. Its plane is interpreted from
+  the broken core and the offset host contact (ADR-0024), never taken from the generator; on
+  synthetic core it lands within a degree and a metre of the true plane, closer than real core
+  would allow. The accuracy within 50 m of the fault drops 1-2 points for a plane 10 degrees,
+  25 m or 15 m of throw off (`fault_sensitivity.md`).
 - **Sliver filter.** Contact picks ignore logged runs thinner than 4 m
   (`modelling.model.pick_min_run_m`). It removes logging slivers near contacts but can also absorb
   a real thin unit.
 - **Stock over-extension (TD-007).** The modelled stock is larger than the true one (precision
   0.75, recall 0.98 against the true geometry), so blocks that are host rock in the truth are
-  estimated as stock, the richest domain. In the stock the kriged mean is 0.317 % Cu against a true
-  0.267 % (about 19 % high; NN 0.324). The mean gate (ADR-0007) compares OK with NN, both of which
+  estimated as stock, the richest domain. In the stock the kriged mean is 0.316 % Cu against a true
+  0.262 % (about 21 % high; NN 0.331). The mean gate (ADR-0007) compares OK with NN, both of which
   inherit the domain model, so it **passes while the bias exists**: it tests the estimator, not
   the geology. Only the comparison with the generator's truth reveals it. The cause is geometric;
-  no boundary rule repairs stock volume far from any contact.
+  no boundary rule repairs stock volume far from any contact. A stock F1 gate (0.80 on the
+  default data, measured 0.85) now fails a regression of the stock geometry; it is set from the
+  current result, not as a quality target.
 - **Topography.** 120 collars constrain a ridge-and-valley surface only loosely: the modelled
   topography differs from the true one by 24.1 m RMSE.
 
@@ -56,27 +64,43 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   comes from the log-probability plot and a decile check (ADR-0008); the nugget from the downhole
   correlogram, never below the measurement error shown by the field duplicates. Both follow from
   the generator's grade populations and its duplicate noise.
-- **Trend in the halo (TD-006).** The standardised variograms, the direction fans and the unfolding
-  of the thin sheets removed the ranges at the search bound, but the halo major range still
-  carries part of the decay of grade away from the stock. Universal kriging or a distance-to-stock
-  covariate is the next step.
+- **Trend in the halo (TD-006, TD-022).** A proximal halo within 90 m of the stock is split off
+  (spec 004 AC70): the distal halo is now nearly stationary, but the proximal shell keeps a
+  gradient, and one variogram orientation per domain cannot follow a shell that wraps around the
+  stock. Universal kriging, a distance-to-stock covariate or locally varying anisotropy is the
+  next step.
+- **The realistic nugget is an assumption.** The generator's Cu nugget (about 0.12-0.29 of the
+  variance at 4 m in the stock and the halo) sits in an assumed 10-35 % range; no published range
+  for a comparable deposit was verified.
+- **Variogram models at their range bound.** The stock (Cu and Au) and proximal Cu models fail the
+  ranges-inside-bounds criterion of ADR-0008; cross-validation chose them over a stock fan model
+  that passes and cross-validates worse (ADR-0022). The plunge of the stock's continuity is
+  undetermined between 60 degrees and vertical.
+- **No grade below the drilling, but a biased Inferred (TD-023).** Blocks more than 45 m below the
+  deepest composite of their domain are not estimated. Within that reach the deep stock is still
+  overestimated: the Inferred stock blocks are 68 % above the true grade (Indicated 4 %), which
+  is why Inferred grades above Indicated in the statement.
 - **Borrowed variogram models (ADR-0017).** A domain too sparse to fit its own model (the
   supergene blanket on the default data) borrows the model of the best-drilled domain of the same
   geometry, with its sill rescaled to its own variance. The borrowed model was accepted on the
   donor, not on the borrower.
-- **Supergene mean gate missed (TD-017).** On the default data the supergene estimate is 6.2 %
-  (Cu) and 7.2 % (Au) below the NN mean, outside the 5 % gate. No principled change of nugget,
-  neighbourhood, search or orientation brings it inside; two isolated composites own about a third
-  of the volume as NN polygons. OK is closer to the truth than NN. The gate is not loosened; the
-  miss is reported as a warning. The supergene carries 0.82 Mt of the 78 Mt statement.
-- **Contact analysis covers one contact.** Only the stock/halo contact is profiled (ADR-0009); on
-  the default data its grade step makes the boundary hard. The weathering boundaries and the dyke
-  are hard by assumption.
+- **Supergene mean gate on fragile ground (TD-017).** On the spec-004 data the supergene estimate
+  passes the 5 % gate (-1.4 % Cu, -1.2 % Au against the NN mean); on the spec-003 data it missed
+  (-6.2 %, -7.2 %) with the same model and search. It rests on 86 composites in 38 holes, so another
+  seed or a few holes could move it back outside. The secondary-sulphide class carries 0.79 Mt of the
+  80 Mt statement.
+- **Two contacts are profiled.** The stock / proximal-halo contact is hard and the proximal /
+  distal one soft on the evidence of their grade profiles (ADR-0009); the weathering boundaries and
+  the dyke are hard by assumption.
 - **Estimation support (TD-015, ADR-0009).** Grades are kriged once per parent cell (20 x 20 x 10 m,
   chosen by the kriging neighbourhood analysis) and the 10 m sub-blocks inherit the parent estimate
-  of their domain: a sub-block at a contact has no estimate of its own. No change-of-support
-  correction to a selective mining unit and no conditional simulation (TD-002): the
-  grade-tonnage curve is a curve of estimated blocks.
+  of their domain: a sub-block at a contact has no estimate of its own. At typical distances from
+  the holes the kriging efficiency of that block is only 0.13; the classification, not the block
+  size, carries those blocks. No change-of-support correction to a selective mining unit and no
+  conditional simulation (TD-002): the grade-tonnage curve is a curve of estimated blocks.
+- **IDW matches OK on the error against the truth** (+2.2 % RMSE over all domains). OK is kept for
+  its kriging variance, slope of regression and kriging efficiency, which drive the classification,
+  not for a lower error.
 - **Percentile caps in the composite file (TD-016).** `pgm composite` still writes 99.5th-percentile
   capped columns for display; estimation does not use them.
 - **Small configurations warn.** `configs/ci-small.yaml` (16 holes) is a smoke test: several
