@@ -28,7 +28,7 @@ EXPECTED_LAYERS = {
     "land_parcel_pl",
     "geol_stock_footprint_pl",
     "geol_stock_contour_ln",
-    "dh_collar_pt",
+    "dh_collar_pt3d",
     "dh_trace_ln3d",
     "dh_composite_pt3d",
     "geochem_soil_pt",
@@ -156,3 +156,15 @@ def test_the_processing_model_chains_intersection_area_aggregate_and_a_table() -
     assert "$area / 10000" in text
     assert "overlap_table" in text
     assert not ABSOLUTE_PATH.findall(text)
+
+
+def test_the_protection_forest_class_says_open_pit_mining_is_prohibited(
+    project: ET.Element,
+) -> None:
+    """Spec 004 AC68: the protection-forest rule prohibits open-pit mining, not all mining."""
+    forest = next(
+        m for m in project.iter("maplayer") if m.findtext("layername", "") == "land_forest_pl"
+    )
+    labels = {c.get("value"): c.get("label", "") for c in forest.iter("category")}
+    assert "open-pit mining prohibited" in labels["HL"]
+    assert "no mining" not in " ".join(labels.values())

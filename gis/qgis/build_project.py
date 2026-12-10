@@ -85,7 +85,7 @@ MM = Qgis.LayoutUnit.Millimeters
 # layer id in the project -> (GeoPackage layer, group). Order is top to bottom in the layer tree.
 VECTORS = (
     ("target_drill_pl", "Targets"),
-    ("dh_collar_pt", "Drilling"),
+    ("dh_collar_pt3d", "Drilling"),
     ("dh_composite_pt3d", "Drilling"),
     ("dh_trace_ln3d", "Drilling"),
     ("geochem_rockchip_pt", "Surface geochemistry"),
@@ -110,13 +110,13 @@ THEMES = {
         "land_spatialplan_pl",
         "land_forest_pl",
         "geol_stock_footprint_pl",
-        "dh_collar_pt",
+        "dh_collar_pt3d",
         "target_drill_pl",
     },
     "target_atlas": {
         "target_prospectivity",
         "target_drill_pl",
-        "dh_collar_pt",
+        "dh_collar_pt3d",
         "dh_composite_pt3d",
         "dh_trace_ln3d",
         "geochem_rockchip_pt",
@@ -127,7 +127,7 @@ THEMES = {
 LEGEND_ORDER = {
     "permit_overview": (
         "target_drill_pl",
-        "dh_collar_pt",
+        "dh_collar_pt3d",
         "geol_stock_footprint_pl",
         "permit_boundary_pl",
         "land_neighbourpermit_pl",
@@ -137,7 +137,7 @@ LEGEND_ORDER = {
     ),
     "target_atlas": (
         "target_drill_pl",
-        "dh_collar_pt",
+        "dh_collar_pt3d",
         "dh_composite_pt3d",
         "dh_trace_ln3d",
         "geochem_rockchip_pt",
@@ -149,11 +149,11 @@ LEGEND_ORDER = {
 FOREST = {
     "HPT": ("Limited production forest (PPKH needed)", "#f2c14e"),
     "HP": ("Production forest (borrow-use approval held)", "#8bc34a"),
-    "HL": ("Protection forest (no mining)", "#2e7d32"),
+    "HL": ("Protection forest (open-pit mining prohibited)", "#2e7d32"),
 }
 LEGEND_LABELS = {
     "target_drill_pl": "Ranked drill target (T01 = best)",
-    "dh_collar_pt": "Drillhole collar",
+    "dh_collar_pt3d": "Drillhole collar",
     "dh_composite_pt3d": "Drill composites by Cu (%), doubling classes",
     "dh_trace_ln3d": "Drillhole trace (plan view)",
     "geochem_rockchip_pt": "Rock chip (posted, not gridded)",
@@ -291,7 +291,7 @@ def style_layer(layer: QgsVectorLayer, name: str) -> None:
         settings.placement = Qgis.LabelPlacement.OverPoint
         layer.setLabeling(QgsVectorLayerSimpleLabeling(settings))
         layer.setLabelsEnabled(True)
-    else:  # permit_boundary_pl, permit_vertex_pt, dh_collar_pt, geol_stock_footprint_pl
+    else:  # permit_boundary_pl, permit_vertex_pt, dh_collar_pt3d, geol_stock_footprint_pl
         qml = STYLES / f"{name}.qml"
         message, ok = layer.loadNamedStyle(str(qml))
         if not ok:
