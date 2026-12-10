@@ -184,8 +184,34 @@ the domains, but **are modelled as part of the stock** (`POR`): the block model 
 dilution of `PO2` or the enrichment of `BRX`. The fault is **not a GemPy fault object**: the host
 and dyke contact picks are moved back across the fault plane (unfaulted), the surfaces are
 interpolated, and the result is moved forward again (refaulted); the stock is not displaced by the
-fault. An interpreted fault is therefore an input (`modelling.model.fault`), not something the
-model finds.
+fault. The fault is therefore an input to the modeller (`modelling.model.fault`), not something
+GemPy finds.
+
+**Where the fault comes from (spec 004 AC73, ADR-0024).** The plane is interpreted from the logs
+before modelling, as a geologist would: core runs of fresh rock with recovery below 75 % and RQD
+below 30 % are fault rock, a robust (least-median-of-squares) plane is fitted through them, and
+the throw is the step of one plane fitted to the host-contact picks on both sides. **The
+generator's true fault, like the rest of the true field, is never an input to modelling**; it is
+read only to audit the result. On the default data the interpretation is accepted (382 broken
+runs in 26 holes, plane RMS 4.6 m; dip 70.5 deg toward N045, throw 34.4 m) and lands within
+0.6 deg, 0.8 m and 0.7 m of the generator's plane: synthetic core marks the fault more clearly
+than real core would. When the interpretation fails its checks, the model uses a stated plane
+if one is configured, else no fault (ci-small: 16 holes, rejected, no fault).
+
+`pgm model` also rebuilds the model with the fault moved one parameter at a time and reports the
+agreement (`outputs/model/fault_sensitivity.md`):
+
+| Variant | Lithology vs logs | vs truth | Accuracy within 50 m of the fault | Host F1 near the fault |
+|---|---:|---:|---:|---:|
+| Interpreted | 97.36 % | 98.42 % | 99.62 % | 0.997 |
+| Dip -10 / +10 deg | 97.22 / 97.13 % | 98.27 / 98.16 % | 98.48 / 98.37 % | 0.986 / 0.986 |
+| Position -25 / +25 m | 97.07 / 97.11 % | 98.09 / 98.16 % | 97.73 / 97.87 % | 0.978 / 0.978 |
+| Throw -15 / +15 m | 96.84 / 96.95 % | 97.32 / 97.84 % | 97.98 / 97.82 % | 0.980 / 0.979 |
+| No fault | 96.25 % | 96.74 % | 95.98 % | 0.957 |
+
+The headline agreement hardly moves (at most 1.1 points), so it cannot tell a good fault from a
+plausible wrong one; the accuracy near the fault can (1-2 points for a wrong position or throw,
+almost 4 without a fault). The stock is not displaced by the fault, so its F1 does not move.
 
 **Contact picks ignore log slivers.** Logging errors flip pieces of core next to a contact, and
 each flip would be picked as two contacts. Logged runs thinner than 4 m
@@ -200,7 +226,7 @@ repeats every check against the true geology, which only a synthetic deposit can
 
 | Check (default configuration) | Against the logs | Against the true geology |
 |---|---:|---:|
-| Lithology, all 120 holes (15,451 composites) | 97.40 % | 98.46 % |
+| Lithology, all 120 holes (15,451 composites) | 97.36 % | 98.42 % |
 | Lithology, 24 held-out holes (every fifth hole removed and refitted) | 96.51 % | 97.53 % |
 | Weathering zone, all holes | 97.23 % | 98.08 % |
 
@@ -208,10 +234,21 @@ The composites whose logged code differs from the true one are 1.28 % for lithol
 weathering. The weaker weathering zones are the thin, patchy ones (against the truth: oxide 80.4 %,
 supergene 72.5 %, leached 97.8 %, hypogene 99.4 %). On points sampled within 100 m of the picks the
 lithology accuracy against the true geometry is 97.9 %; the stock (porphyry, with its phases and
-breccia) has precision 0.75 and recall 0.98, so the modelled stock is still generous, as in
-Section 8. The topography RMSE is 24.1 m (it was 5.3 m on the old, gentle ground): 120 collars
-constrain a ridge-and-valley surface with about 200 m of relief only loosely. The ci-small
-configuration (16 holes) passes the gate too (97.4 % against the logs, 99.0 % against the truth).
+breccia) has precision 0.75, recall 0.98, **F1 0.85 and IoU 0.74**, so the modelled stock is
+still generous, as in Section 8. The topography RMSE is 24.1 m (it was 5.3 m on the old, gentle
+ground): 120 collars constrain a ridge-and-valley surface with about 200 m of relief only
+loosely. The ci-small configuration (16 holes) passes the agreement gate too (97.4 % against the
+logs, 99.0 % against the truth), although its stock is poorly resolved (F1 0.52).
+
+**Stock gate (spec 004 AC74).** The all-unit agreement is dominated by the host rocks, which fill
+most of the volume: it stays near 98 % even when the stock is a third too large. So `pgm model`
+also exits 1 when the stock F1 against the true stock falls below `min_stock_f1`, next to the
+AC7 agreement gate (unchanged at 90 %). The threshold is 0.80 on the default data: about 6 %
+below the measured 0.847, so a regression of the stock geometry fails while the run-to-run
+movement of the interpretation (0.847-0.849 across the fault variants) does not. It is a
+regression gate set from the current result, not a quality target: a stock with precision 0.75
+is still a known weakness (TD-007). ci-small (16 holes) resolves the stock outline poorly (F1
+0.516, IoU 0.348) and carries its own gate, 0.48, set the same way.
 
 ## 6. Estimation domains and exploratory analysis
 
