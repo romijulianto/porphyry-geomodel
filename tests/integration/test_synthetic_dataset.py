@@ -178,3 +178,17 @@ def test_committed_dataset_matches_its_manifest(tmp_path: Path) -> None:
     counts = report.counts_by_type()
     for defect in VALIDATOR_TYPES:
         assert counts.get(defect, 0) == manifest["counts"][defect.value]
+
+
+def test_certified_reference_values_survive_write_and_read_unchanged(tmp_path: Path) -> None:
+    """The CRM table keeps its certified values and SDs exactly (the other tables stay at 2 dp)."""
+    cfg = small_config(1)
+    write_dataset(SyntheticPorphyryGenerator(cfg).generate(truth=False), tmp_path, None)
+    loaded = {c.crm_id: c for c in CsvDrillholeRepository(tmp_path).load().crms}
+    assert set(loaded) == {c.crm_id for c in cfg.qaqc.crms}
+    for spec in cfg.qaqc.crms:
+        crm = loaded[spec.crm_id]
+        assert crm.cu_cert == spec.cu_cert
+        assert crm.cu_sd == spec.cu_sd
+        assert crm.au_cert == spec.au_cert
+        assert crm.au_sd == spec.au_sd

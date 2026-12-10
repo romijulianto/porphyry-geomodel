@@ -7,13 +7,20 @@ import numpy as np
 
 from porphyry_geomodel.infrastructure.synthetic.generator import TABLE_NAMES, SyntheticDataset
 
+# Certified values and SDs are small numbers (a Cu SD of 0.006 %): two decimals would turn them
+# into 0.01 and distort the QA/QC control limits. ``repr`` precision keeps them exact.
+EXACT_TABLES = frozenset({"crm"})
+
 
 def write_dataset(dataset: SyntheticDataset, raw_dir: Path, truth_dir: Path | None) -> None:
-    """Write deterministic files (LF endings, fixed decimals) so the same seed gives equal bytes."""
+    """Write deterministic files (LF endings, fixed decimals, exact CRM values) so the same seed gives equal bytes."""
     raw_dir.mkdir(parents=True, exist_ok=True)
     for name in TABLE_NAMES:
         dataset.tables[name].to_csv(
-            raw_dir / f"{name}.csv", index=False, float_format="%.2f", lineterminator="\n"
+            raw_dir / f"{name}.csv",
+            index=False,
+            float_format=None if name in EXACT_TABLES else "%.2f",
+            lineterminator="\n",
         )
     (raw_dir / "manifest.json").write_text(
         json.dumps(dataset.manifest, indent=2, sort_keys=True) + "\n",
