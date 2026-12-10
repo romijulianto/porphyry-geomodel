@@ -1,6 +1,6 @@
 -- Geoscience database schema (PostGIS 3). One schema for all stores: every table below has the
 -- same name and columns as the GeoPackage layer of the same name (naming standard
--- <theme>_<subject>_<geom>). Synthetic data, fictional location. Projected CRS: EPSG:32750.
+-- <theme>_<subject>_<geom>). Synthetic data, fictional location. Projected CRS: EPSG:9490 (SRGI2013 / UTM zone 50S).
 --
 -- Interval integrity is enforced by the database, not by convention:
 --   * CHECK (from_m < to_m)
@@ -12,6 +12,14 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE SCHEMA IF NOT EXISTS geodb;
 SET search_path TO geodb, public;
+
+-- EPSG:9490 was added to the EPSG registry after many PostGIS builds were made: register it when
+-- the build does not know it. The definition is the EPSG one (read from the PROJ database).
+INSERT INTO public.spatial_ref_sys (srid, auth_name, auth_srid, srtext, proj4text)
+SELECT 9490, 'EPSG', 9490,
+       'PROJCS["SRGI2013 / UTM zone 50S",GEOGCS["SRGI2013",DATUM["Sistem_Referensi_Geospasial_Indonesia_2013",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","1293"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","9470"]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",117],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",10000000],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],AUTHORITY["EPSG","9490"]]',
+       '+proj=utm +zone=50 +south +ellps=WGS84 +units=m +no_defs'
+WHERE NOT EXISTS (SELECT 1 FROM public.spatial_ref_sys WHERE srid = 9490);
 
 -- Code lists (loaded from src/porphyry_geomodel/standards/*.csv) ------------------------------
 CREATE TABLE IF NOT EXISTS std_lithology   (code text PRIMARY KEY, description text NOT NULL);
@@ -30,14 +38,14 @@ CREATE TABLE IF NOT EXISTS dh_collar_pt (
     elevation_m   numeric(8, 2)  NOT NULL,
     max_depth_m   numeric(8, 2)  NOT NULL CHECK (max_depth_m > 0),
     drilled_on    date,
-    geom          geometry(Point, 32750) NOT NULL
+    geom          geometry(Point, 9490) NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS dh_trace_ln3d (
     hole_id       text PRIMARY KEY REFERENCES dh_collar_pt (hole_id),
     max_depth_m   numeric(8, 2) NOT NULL CHECK (max_depth_m > 0),
     n_assays      integer NOT NULL CHECK (n_assays >= 0),
-    geom          geometry(LineStringZ, 32750) NOT NULL
+    geom          geometry(LineStringZ, 9490) NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS dh_survey_tbl (
@@ -84,7 +92,7 @@ CREATE TABLE IF NOT EXISTS dh_composite_pt3d (
     au_ppm        numeric(10, 5),
     cu_capped_pct numeric(10, 5),
     au_capped_ppm numeric(10, 5),
-    geom          geometry(PointZ, 32750) NOT NULL,
+    geom          geometry(PointZ, 9490) NOT NULL,
     PRIMARY KEY (hole_id, from_m),
     CONSTRAINT ck_composite_interval CHECK (from_m < to_m)
 );
@@ -96,7 +104,7 @@ CREATE TABLE IF NOT EXISTS dh_legacycollar_pt (
     datum_shift_m        numeric(8, 2)  NOT NULL,
     operation            text NOT NULL,
     operation_accuracy_m numeric(6, 2)  NOT NULL,
-    geom                 geometry(Point, 32750) NOT NULL
+    geom                 geometry(Point, 9490) NOT NULL
 );
 
 -- Surface geochemistry and geophysics -----------------------------------------------------------
@@ -109,7 +117,7 @@ CREATE TABLE IF NOT EXISTS geochem_soil_pt (
     elevation_m   numeric(8, 2),
     cu_ppm        numeric(10, 3), au_ppb numeric(10, 3), mo_ppm numeric(10, 3),
     as_ppm        numeric(10, 3), pb_ppm numeric(10, 3), zn_ppm numeric(10, 3),
-    geom          geometry(Point, 32750) NOT NULL
+    geom          geometry(Point, 9490) NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS geochem_rockchip_pt (
@@ -124,7 +132,7 @@ CREATE TABLE IF NOT EXISTS geochem_rockchip_pt (
     weathering    text NOT NULL REFERENCES std_weathering (code),
     cu_ppm        numeric(10, 3), au_ppb numeric(10, 3), mo_ppm numeric(10, 3),
     as_ppm        numeric(10, 3), pb_ppm numeric(10, 3), zn_ppm numeric(10, 3),
-    geom          geometry(Point, 32750) NOT NULL
+    geom          geometry(Point, 9490) NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS geophys_mag_pt (
@@ -133,7 +141,7 @@ CREATE TABLE IF NOT EXISTS geophys_mag_pt (
     x_mine        numeric(10, 2) NOT NULL,
     y_mine        numeric(10, 2) NOT NULL,
     tmi_nt        numeric(9, 2)  NOT NULL,
-    geom          geometry(Point, 32750) NOT NULL
+    geom          geometry(Point, 9490) NOT NULL
 );
 
 -- Spatial indexes ------------------------------------------------------------------------------

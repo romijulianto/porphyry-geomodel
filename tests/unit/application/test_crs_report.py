@@ -18,7 +18,13 @@ Array = NDArray[np.float64]
 class FakeConverter:
     """Shifts legacy coordinates by a constant to emulate a datum shift."""
 
-    utm_epsg = 32750
+    utm_epsg = 9490
+
+    def utm_to_geographic(self, easting: Array, northing: Array) -> tuple[Array, Array]:
+        return easting / 1e4, northing / 1e6
+
+    def geographic_to_utm(self, lon: Array, lat: Array) -> tuple[Array, Array]:
+        return lon * 1e4, lat * 1e6
 
     def utm_to_wgs84(self, easting: Array, northing: Array) -> tuple[Array, Array]:
         return easting / 1e4, northing / 1e6

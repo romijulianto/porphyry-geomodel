@@ -94,7 +94,7 @@ def main() -> int:
     label(layout, DISCLAIMER, 10, 24, 200, 8, 14)
     label(
         layout,
-        "WGS 84 / UTM zone 50S (EPSG:32750), grid metres. Graticule: WGS 84 (EPSG:4326).",
+        "SRGI2013 / UTM zone 50S (EPSG:9490), grid metres. Graticule: SRGI2013 (EPSG:9470).",
         10,
         280,
         268,

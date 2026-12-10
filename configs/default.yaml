@@ -50,10 +50,25 @@ composite:
 gis:
   # Phase 4a: GIS, geoscience database, targeting, maps and field data (all synthetic, fictional).
   crs:
-    utm_epsg: 32750          # WGS 84 / UTM zone 50S
-    utm_e0: 270000.0         # FICTIONAL placement of the mine-grid reference point (deposit centre)
-    utm_n0: 9780000.0
-    legacy_operation_name: "ID74 to WGS 84 (3)"   # EPSG:1833, 3 m stated accuracy
+    # Horizontal datum: SRGI2013 (EPSG:9470), projected as SRGI2013 / UTM zone 50S (EPSG:9490).
+    utm_epsg: 9490
+    # The mine grid is the least-squares 2D Helmert fit to these stations (FICTIONAL, synthetic
+    # survey with 1-2 cm noise; design: rotation 27 deg, ground scale 1.0001775). Mine x/y are
+    # mine-grid metres, utm_e/utm_n are SRGI2013 / UTM 50S metres.
+    control_points:
+      - {point_id: CP01, mine_x: 9099.999, mine_y: 19199.995, utm_e: 268834.700, utm_n: 9779695.765}
+      - {point_id: CP02, mine_x: 10850.004, mine_y: 19250.019, utm_e: 270416.919, utm_n: 9778945.674}
+      - {point_id: CP03, mine_x: 10949.995, mine_y: 20820.016, utm_e: 271218.968, utm_n: 9780299.378}
+      - {point_id: CP04, mine_x: 9149.991, mine_y: 20899.999, utm_e: 269651.200, utm_n: 9781188.026}
+      - {point_id: CP05, mine_x: 10039.997, mine_y: 20029.991, utm_e: 270049.248, utm_n: 9780008.572}
+    legacy_operation_name: "ID74 to DGN95 (1)"   # then DGN95 to SRGI2013 (1): 3.2 m stated
+  vertical:
+    vertical_epsg: 3855      # EGM2008 height (orthometric elevations)
+    grid_dir: data/reference/proj   # us_nga_egm08_25.tif crop, see data/reference/SOURCES.md
+  azimuth:
+    # NOAA NCEI WMM-2025 calculator, queried 2026-12-10 for 1.989 S 114.932 E (official value)
+    declination_deg: 0.286
+    date: "2026-12-10"
   geodb:
     gpkg_name: porphyry_geomodel.gpkg
     postgis_dsn_env: PGM_POSTGIS_URL

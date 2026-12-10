@@ -43,11 +43,11 @@ def test_products_are_written_with_declared_epsg(gis_workspace: GisWorkspace) ->
     tif = gc.gis_dir(s) / "target_prospectivity.tif"
     with rasterio.open(tif) as src:
         data = src.read(1, masked=True)
-        assert src.crs.to_epsg() == 32750
+        assert src.crs.to_epsg() == 9490
     assert float(data.min()) >= 0.0
     assert float(data.max()) <= 1.0
     layer = pyogrio.read_dataframe(gis_workspace.gpkg, layer="target_drill_pl")
-    assert layer.crs.to_epsg() == 32750
+    assert layer.crs.to_epsg() == 9490
     assert layer["rank"].tolist() == sorted(layer["rank"].tolist())
     assert layer["rationale"].str.len().min() > 20
     with (s.paths.outputs_dir / "targets" / "targets.csv").open(encoding="utf-8") as fh:

@@ -13,16 +13,28 @@ from porphyry_geomodel.application.block_layers import (
 from porphyry_geomodel.application.build_permit import BuildPermit, Permit, permit_layers
 from porphyry_geomodel.application.check_standards import CheckStandards
 from porphyry_geomodel.application.crs_report import ReportCrsChain
+from porphyry_geomodel.application.geodesy_report import (
+    DeclinationInput,
+    GeodesyParams,
+    ReportGeodesy,
+)
 from porphyry_geomodel.application.import_field_data import ImportFieldData
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
 from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
 from porphyry_geomodel.domain.crs import MineGridTransform
+from porphyry_geomodel.domain.geodesy import from_dms
+from porphyry_geomodel.domain.helmert import ControlPoint, HelmertFit, fit_helmert_2d
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.contours import ContourpyTracer
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
 from porphyry_geomodel.infrastructure.csv_repository import (
     CsvDrillholeRepository,
     CuratedCsvRepository,
+)
+from porphyry_geomodel.infrastructure.datums import (
+    HorizontalDatumSpec,
+    LegacyDatumSpec,
+    PyprojDatumCatalogue,
 )
 from porphyry_geomodel.infrastructure.estimation.stores import FileGradeBlockStore
 from porphyry_geomodel.infrastructure.external_data import fetch_all
@@ -33,8 +45,10 @@ from porphyry_geomodel.infrastructure.field_gpkg import (
     write_field_dataset,
 )
 from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
+from porphyry_geomodel.infrastructure.geoid import ProjGeoid
 from porphyry_geomodel.infrastructure.geopackage import GeoPackagePublisher
 from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspector
+from porphyry_geomodel.infrastructure.grid_geometry import PyprojGridGeometry
 from porphyry_geomodel.infrastructure.interop.footprint import GeoJsonFootprintSource
 from porphyry_geomodel.infrastructure.maps.figures import MapRenderer, load_map_data
 from porphyry_geomodel.infrastructure.ofr_deposits import deposit_layer
@@ -56,18 +70,20 @@ from porphyry_geomodel.interfaces.geomodel_container import curated_dir
 from porphyry_geomodel.interfaces.settings import Settings
 
 
-def build_transform(settings: Settings) -> MineGridTransform:
-    """Mine grid <-> UTM similarity transform from the synthetic grid and the CRS settings."""
-    g, c = settings.synth.mine_grid, settings.gis.crs
-    return MineGridTransform(
-        mine_e0=g.centre_e,
-        mine_n0=g.centre_n,
-        utm_e0=c.utm_e0,
-        utm_n0=c.utm_n0,
-        rotation_deg=g.rotation_deg_to_utm,
-        rl_offset=g.rl_offset,
-        scale=c.scale,
+def build_fit(settings: Settings) -> HelmertFit:
+    """Least-squares 2D Helmert of the mine grid from the surveyed control points."""
+    return fit_helmert_2d(
+        [
+            ControlPoint(p.point_id, p.mine_x, p.mine_y, p.utm_e, p.utm_n)
+            for p in settings.gis.crs.control_points
+        ]
     )
+
+
+def build_transform(settings: Settings) -> MineGridTransform:
+    """Mine grid <-> UTM similarity transform: the fitted result, anchored at the deposit centre."""
+    g = settings.synth.mine_grid
+    return build_fit(settings).to_transform(g.centre_e, g.centre_n, g.rl_offset)
 
 
 def build_crs_chain(settings: Settings) -> PyprojCrsChain:
@@ -83,6 +99,30 @@ def build_crs_chain(settings: Settings) -> PyprojCrsChain:
     )
 
 
+def build_datum_catalogue(settings: Settings) -> PyprojDatumCatalogue:
+    """SRGI2013 identities, the WGS 84 difference and the legacy datums of the configuration."""
+    c = settings.gis.crs
+    return PyprojDatumCatalogue(
+        HorizontalDatumSpec(
+            projected_epsg=c.utm_epsg,
+            geographic_2d_epsg=c.geographic_2d_epsg,
+            geographic_3d_epsg=c.geographic_3d_epsg,
+            geocentric_epsg=c.geocentric_epsg,
+            compound_epsg=c.compound_epsg,
+        ),
+        tuple(
+            LegacyDatumSpec(d.key, d.role, d.geographic_epsg, d.projected_epsg, d.caveat)
+            for d in c.legacy_datums
+        ),
+    )
+
+
+def build_geoid(settings: Settings) -> ProjGeoid:
+    """EGM2008 geoid through PROJ from the committed grid crop."""
+    v = settings.gis.vertical
+    return ProjGeoid(v.grid_dir, v.vertical_epsg)
+
+
 def curated_source(settings: Settings) -> CuratedCsvRepository:
     """The curated drillhole tables written by ``pgm curate``: what the project database holds."""
     return CuratedCsvRepository(curated_dir(settings))
@@ -96,6 +136,40 @@ def build_crs_report(settings: Settings) -> ReportCrsChain:
         build_crs_chain(settings),
         DirectoryReportSink(settings.paths.outputs_dir / "crs"),
         settings.gis.crs.n_legacy_collars,
+    )
+
+
+def build_geodesy_report(settings: Settings) -> ReportGeodesy:
+    """Geodesy use case on the curated collars; writes ``outputs/crs/geodesy_report.md``."""
+    a, c, g = settings.gis.azimuth, settings.gis.crs, settings.synth.mine_grid
+    return ReportGeodesy(
+        curated_source(settings),
+        build_fit(settings),
+        build_transform(settings),
+        build_crs_chain(settings),
+        PyprojGridGeometry(c.utm_epsg),
+        build_geoid(settings),
+        build_datum_catalogue(settings),
+        DeclinationInput(
+            declination_deg=a.declination_deg,
+            uncertainty_deg=a.declination_uncertainty_deg,
+            secular_variation_deg_per_yr=a.secular_variation_deg_per_yr,
+            date=a.date,
+            model=a.model,
+            source=a.source,
+            verified=a.verified,
+            inclination_deg=a.inclination_deg,
+            inclination_note=a.inclination_note,
+        ),
+        GeodesyParams(
+            observation_epoch=c.observation_epoch,
+            plate_rate_m_per_yr=c.plate_rate_m_per_yr,
+            rl_offset=g.rl_offset,
+            national_geoid_model=settings.gis.vertical.national_model,
+            national_geoid_status=settings.gis.vertical.national_model_status,
+            example_reading_deg=a.example_reading_deg,
+        ),
+        DirectoryReportSink(settings.paths.outputs_dir / "crs"),
     )
 
 
@@ -244,14 +318,11 @@ def build_targeting(settings: Settings) -> RunTargeting:
 
 
 def build_permit(settings: Settings) -> BuildPermit:
-    """Permit use case: fictional polygon quoted to the arc-second, two area measures."""
+    """Permit use case: rectilinear WIUP-style polygon on SRGI2013, two area measures."""
     p = settings.gis.permit
+    corners = [(from_dms(lon), from_dms(lat)) for lon, lat in p.vertices_dms]
     return BuildPermit(
-        build_transform(settings),
-        build_crs_chain(settings),
-        PyprojGeodesicArea(),
-        p.permit_id,
-        p.vertices_mine,
+        build_crs_chain(settings), PyprojGeodesicArea(), p.permit_id, corners, p.densify_m
     )
 
 
@@ -292,7 +363,7 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
     out_dir = settings.paths.outputs_dir / "permit"
     DirectoryReportSink(out_dir).write("permit_vertices.md", permit.vertex_table_markdown())
     transform, conv = build_transform(settings), build_crs_chain(settings)
-    lon, lat = conv.utm_to_wgs84(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
+    lon, lat = conv.utm_to_geographic(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
     data = load_map_data(
         publisher.path,
         gis_dir(settings) / "target_prospectivity.tif",

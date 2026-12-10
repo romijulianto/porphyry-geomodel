@@ -11,7 +11,7 @@ T = MineGridTransform(10000, 20000, 790000, 9540000, 27.0)
 
 @pytest.fixture(scope="module")
 def chain() -> PyprojCrsChain:
-    return PyprojCrsChain(32750)
+    return PyprojCrsChain(9490)
 
 
 def test_mine_utm_wgs84_round_trip_below_one_millimetre(chain: PyprojCrsChain) -> None:
@@ -33,9 +33,11 @@ def test_fictional_placement_is_inside_utm_zone_50_south(chain: PyprojCrsChain) 
 
 def test_legacy_operation_is_named_with_stated_accuracy(chain: PyprojCrsChain) -> None:
     op = chain.legacy_operation()
-    assert "ID74 to WGS 84" in op.name
-    assert op.authority_code == "EPSG:1833"
-    assert op.accuracy_m == pytest.approx(3.0)
+    assert "ID74 to DGN95" in op.name
+    assert "DGN95 to SRGI2013" in op.name
+    assert "EPSG:9472" in op.authority_code
+    assert op.target_crs == "SRGI2013"
+    assert op.accuracy_m == pytest.approx(3.2)
 
 
 def test_legacy_datum_shift_is_tens_of_metres_and_inverts_exactly(chain: PyprojCrsChain) -> None:
@@ -47,3 +49,24 @@ def test_legacy_datum_shift_is_tens_of_metres_and_inverts_exactly(chain: PyprojC
     shift = np.hypot(naive_e - e, naive_n - n)
     assert np.all(shift > 10.0)
     assert np.all(shift < 100.0)
+
+
+def test_project_crs_is_srgi2013_utm_zone_50s(chain: PyprojCrsChain) -> None:
+    assert chain.utm_epsg == 9490
+    assert chain.geographic_epsg == 9470
+
+
+def test_geographic_conversion_is_the_pure_projection(chain: PyprojCrsChain) -> None:
+    lon, lat = chain.utm_to_geographic(np.array([270000.0]), np.array([9780000.0]))
+    assert lon[0] == pytest.approx(114.93226, abs=2e-5)
+    assert lat[0] == pytest.approx(-1.98910, abs=2e-5)
+    e, n = chain.geographic_to_utm(lon, lat)
+    assert float(np.hypot(e[0] - 270000.0, n[0] - 9780000.0)) < 1e-6
+
+
+def test_wgs84_differs_from_srgi2013_by_the_stated_datum_operation(chain: PyprojCrsChain) -> None:
+    e, n = np.array([270000.0]), np.array([9780000.0])
+    lon_s, lat_s = chain.utm_to_geographic(e, n)
+    lon_w, lat_w = chain.utm_to_wgs84(e, n)
+    metres = float(np.hypot((lon_w[0] - lon_s[0]) * 111_320.0, (lat_w[0] - lat_s[0]) * 110_574.0))
+    assert 0.05 < metres < 0.5  # about 0.18 m at the site

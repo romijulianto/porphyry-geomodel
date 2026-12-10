@@ -25,8 +25,8 @@ from porphyry_geomodel.infrastructure.raster import Grid, read_geotiff
 
 PROJECT = "Bukit Hijau porphyry Cu-Au prospect (fictional) - porphyry-geomodel, synthetic data"
 CRS_NOTE = (
-    "WGS 84 / UTM zone 50S (EPSG:32750), grid metres.\nGraticule: WGS 84 (EPSG:4326), dashed.\n"
-    "Mine grid: rotated, RL = elevation + 1000 m (see crs_report.md).\nFictional location."
+    "SRGI2013 / UTM zone 50S (EPSG:9490), grid metres.\nGraticule: SRGI2013 (EPSG:9470), dashed.\n"
+    "Mine grid: rotated, RL = elevation (EGM2008) + 1000 m (geodesy_report.md).\nFictional location."
 )
 RIGHT = 0.700  # left edge of the right-hand panel (figure fraction)
 RIGHT_W = 0.275
@@ -54,7 +54,7 @@ class MapData:
 def _read(gpkg: Path, layer: str, available: set[str]) -> gpd.GeoDataFrame:
     if layer in available:
         return pyogrio.read_dataframe(gpkg, layer=layer)
-    return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=32750)
+    return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=9490)
 
 
 def load_map_data(
@@ -219,7 +219,7 @@ class MapRenderer:
                     marker="s",
                     color="#b00020",
                     ls="",
-                    label='Permit vertex (WGS 84, to 1")',
+                    label='Permit vertex (SRGI2013, to 1")',
                 ),
                 Line2D(
                     [],
@@ -230,7 +230,7 @@ class MapRenderer:
                     markersize=4,
                     label="Drillhole collar",
                 ),
-                Line2D([], [], color="#7a7a7a", ls="--", lw=0.6, label="Graticule WGS 84"),
+                Line2D([], [], color="#7a7a7a", ls="--", lw=0.6, label="Graticule SRGI2013"),
             ],
             (RIGHT, 0.515, RIGHT_W, 0.130),
         )
@@ -241,13 +241,13 @@ class MapRenderer:
         ]
         rows += [
             "",
-            f"Geodesic area: {permit.area_geodesic_ha:,.2f} ha (WGS 84 ellipsoid)",
+            f"Geodesic area: {permit.area_geodesic_ha:,.2f} ha (ellipsoid)",
             f"Planar area  : {permit.area_planar_ha:,.2f} ha (UTM grid, {permit.difference_pct:+.3f} %)",
             f"Perimeter    : {permit.perimeter_m:,.0f} m",
         ]
         sheet.text_panel(
             (RIGHT, 0.150, RIGHT_W, 0.355),
-            "Coordinates (WGS 84 DMS; UTM 50S, m)\n" + "\n".join(rows),
+            "Coordinates (SRGI2013 DMS; UTM 50S, m)\n" + "\n".join(rows),
             size=6.2,
         )
         sheet.title_block()

@@ -87,7 +87,7 @@ class A3Sheet:
         ax = self.ax
         ax.tick_params(labelsize=7, direction="in", top=False, right=False)
         ax.ticklabel_format(useOffset=False, style="plain")
-        ax.set_xlabel("Easting (m), WGS 84 / UTM zone 50S", fontsize=7)
+        ax.set_xlabel("Easting (m), SRGI2013 / UTM zone 50S", fontsize=7)
         ax.set_ylabel("Northing (m)", fontsize=7)
         for label in ax.get_yticklabels():
             label.set_rotation(90)
@@ -160,7 +160,7 @@ class A3Sheet:
         ax, conv = self.ax, self.conv
         (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
         ee, nn = np.meshgrid(np.linspace(x0, x1, 8), np.linspace(y0, y1, 8))
-        lon, lat = conv.utm_to_wgs84(ee.ravel(), nn.ravel())
+        lon, lat = conv.utm_to_geographic(ee.ravel(), nn.ravel())
         span = max(lon.max() - lon.min(), lat.max() - lat.min()) * 3600.0
         step = (
             next((s for s in GRATICULE_STEPS_ARCSEC if span / s <= 5), GRATICULE_STEPS_ARCSEC[-1])
@@ -172,7 +172,7 @@ class A3Sheet:
         lon_span = np.linspace(lon.min() - step, lon.max() + step, 120)
         decimals = 0 if step * 3600 >= 1 else 1
         for lo in lon_lines:
-            e, n = conv.wgs84_to_utm(np.full_like(lat_span, lo), lat_span)
+            e, n = conv.geographic_to_utm(np.full_like(lat_span, lo), lat_span)
             ax.plot(e, n, color="#7a7a7a", lw=0.5, ls=(0, (4, 3)), zorder=1)
             i = int(np.argmin(np.abs(n - y1)))
             if x0 < e[i] < x1:
@@ -187,7 +187,7 @@ class A3Sheet:
                     clip_on=False,
                 )
         for la in lat_lines:
-            e, n = conv.wgs84_to_utm(lon_span, np.full_like(lon_span, la))
+            e, n = conv.geographic_to_utm(lon_span, np.full_like(lon_span, la))
             ax.plot(e, n, color="#7a7a7a", lw=0.5, ls=(0, (4, 3)), zorder=1)
             i = int(np.argmin(np.abs(e - x1)))
             if y0 < n[i] < y1:

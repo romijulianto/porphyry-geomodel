@@ -107,13 +107,14 @@ def test_permit_has_a_closed_vertex_table_in_dms_and_both_areas(
     permit = gc.build_permit(gis_workspace.settings).execute()
     assert len(permit.vertices) >= 4
     table = permit.vertex_table_markdown()
-    assert "Longitude (WGS 84)" in table
-    assert "Easting (UTM 50S)" in table
+    assert "Longitude (SRGI2013)" in table
+    assert "SRGI2013 / UTM 50S" in table
     assert "°" in table
     assert "FICTIONAL" in table
     assert permit.area_geodesic_ha > 0
-    # UTM scale factor is 0.9996 at the central meridian: planar area is larger by about 0.1 %
-    assert abs(permit.difference_pct) < 0.5
+    # the site is 2 degrees west of the central meridian: UTM scale is 1.00025, so the area on
+    # the grid is larger by about 0.05 %
+    assert 0.03 < permit.difference_pct < 0.08
     assert permit.area_planar_ha != pytest.approx(permit.area_geodesic_ha, rel=1e-6)
     easting = np.array([v.easting for v in permit.vertices])
     assert easting.min() > 100_000
@@ -126,9 +127,52 @@ def test_permit_needs_three_vertices(gis_workspace: GisWorkspace) -> None:
 
     s = gis_workspace.settings
     with pytest.raises(ValueError, match="three vertices"):
-        BuildPermit(
-            gc.build_transform(s), gc.build_crs_chain(s), PyprojGeodesicArea(), "X", [(0.0, 0.0)]
-        )
+        BuildPermit(gc.build_crs_chain(s), PyprojGeodesicArea(), "X", [(114.9, -2.0)])
+
+
+def test_permit_follows_wiup_practice_with_a_geodesic_area_in_hectares(
+    gis_workspace: GisWorkspace,
+) -> None:
+    permit = gc.build_permit(gis_workspace.settings).execute()
+    assert permit.edges_follow_graticule
+    corners = {(v.lon_dms, v.lat_dms) for v in permit.vertices}
+    assert ("114°55'20\"E", "1°59'55\"S") in corners
+
+    # independent estimate: exact ellipsoidal area of a lon/lat rectangle (authalic function q)
+    def band_m2(dlon_arcsec: float, lat1: float, lat2: float) -> float:
+        a_, e2 = 6_378_137.0, 0.00669437999014
+        e = e2**0.5
+
+        def q(phi_deg: float) -> float:
+            s_ = np.sin(np.radians(phi_deg))
+            return float(
+                (1 - e2) * (s_ / (1 - e2 * s_**2) - np.log((1 - e * s_) / (1 + e * s_)) / (2 * e))
+            )
+
+        return 0.5 * a_**2 * np.radians(dlon_arcsec / 3600) * abs(q(lat2) - q(lat1))
+
+    south = -(1 + 59 / 60 + 55 / 3600)
+    north = -(1 + 58 / 60 + 45 / 3600)
+    notch_south = -(1 + 59 / 60 + 5 / 3600)
+    expected_ha = (band_m2(80, south, north) - band_m2(25, notch_south, north)) / 10_000.0
+    assert permit.area_geodesic_ha == pytest.approx(expected_ha, rel=0.0005)
+    assert 400.0 < permit.area_geodesic_ha < 600.0
+    assert "PP 96/2021" in permit.vertex_table_markdown()
+
+
+def test_prospect_and_all_collars_lie_inside_the_permit(gis_workspace: GisWorkspace) -> None:
+    from shapely.geometry import Point, Polygon
+
+    s = gis_workspace.settings
+    permit = gc.build_permit(s).execute()
+    poly = Polygon(permit.outline_utm)
+    t = gc.build_transform(s)
+    assert poly.contains(Point(t.utm_e0, t.utm_n0))
+    import pandas as pd
+
+    collars = pd.read_csv(s.paths.raw_dir / "collar.csv")
+    e, n = t.to_utm(collars["x_mine"].to_numpy(), collars["y_mine"].to_numpy())
+    assert all(poly.contains(Point(a, b)) for a, b in zip(e, n, strict=True))
 
 
 def test_ofr_reader_uses_mac_roman_zero_as_missing_and_first_duplicate(tmp_path: Path) -> None:
@@ -196,7 +240,7 @@ def test_a3_sheets_are_written_as_pdf_and_png_without_external_data(
 
     publisher.publish(permit_layers(permit, s.gis.crs.utm_epsg))
     transform, conv = gc.build_transform(s), gc.build_crs_chain(s)
-    lon, lat = conv.utm_to_wgs84(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
+    lon, lat = conv.utm_to_geographic(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
     data = load_map_data(
         publisher.path, None, None, (float(lon[0]), float(lat[0])), transform.rotation_deg
     )
@@ -238,4 +282,4 @@ def test_qgis_layout_template_is_an_a3_landscape_layout_with_the_disclaimer() ->
     text = qpt.read_text(encoding="utf-8")
     assert ET.fromstring(text).tag == "Layout"
     assert "SYNTHETIC DATA" in text
-    assert "EPSG:32750" in text
+    assert "EPSG:9490" in text

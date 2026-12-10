@@ -256,7 +256,7 @@ def test_the_ddl_parser_finds_every_table_and_rule() -> None:
     assert tables["dh_assay_tbl"].no_overlap
     assert tables["dh_lithology_tbl"].no_overlap
     assert tables["dh_lithology_tbl"].primary_key == ("hole_id", "from_m")
-    assert tables["dh_collar_pt"].srid == 32750
+    assert tables["dh_collar_pt"].srid == 9490
     assert tables["dh_assay_tbl"].columns["hole_id"].references == ("dh_collar_pt", "hole_id")
     assert tables["dh_collar_pt"].columns["max_depth_m"].numeric == (8, 2)
     assert tables["dh_assay_tbl"].columns["cu_pct"].not_null is False
@@ -312,7 +312,7 @@ def _collar(*hole_ids: str) -> LayerData:
     return LayerData(
         name="dh_collar_pt",
         geometry_type="Point",
-        epsg=32750,
+        epsg=9490,
         columns={
             "hole_id": list(hole_ids),
             "hole_type": ["DD"] * n,
@@ -379,7 +379,7 @@ def test_the_rules_catch_each_class_of_defect() -> None:
         columns=dict(_collar("H1").columns),
         geometries=[wkt_point(0.0, 0.0)],
     )
-    assert any("SRID 4326 is not 32750" in v for v in violations([wrong_srid]))
+    assert any("SRID 4326 is not 9490" in v for v in violations([wrong_srid]))
     survey = _table(
         "dh_survey_tbl",
         hole_id=["H1", "H1"],

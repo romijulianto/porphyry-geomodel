@@ -26,7 +26,7 @@ CONFIGS = sorted((ROOT / "configs").glob("*.yaml"))
 LAND_EXTRACT = ROOT / "tests" / "data" / "land_borneo_sulawesi.geojson"
 NATURAL_EARTH = ROOT / "data" / "external" / "ne_50m_admin_0_countries.zip"
 BUFFER_M = 25_000.0
-UTM_50S = 32750
+UTM_50S = 9490
 # Capital area (IKN/Nusantara), Balikpapan and Samarinda: the prospect keeps well away from them.
 KEEP_AWAY_KM = 30.0
 CITIES_LONLAT = {"IKN": (116.7, -0.97), "Balikpapan": (116.83, -1.27), "Samarinda": (117.15, -0.50)}
@@ -67,13 +67,12 @@ def _land(name: str) -> BaseGeometry:
 def footprint(settings: Settings) -> BaseGeometry:
     """Permit polygon plus the raw collars in UTM, as one convex footprint."""
     transform = gc.build_transform(settings)
-    permit = settings.gis.permit.vertices_mine
-    cx, cy = settings.synth.mine_grid.centre_e, settings.synth.mine_grid.centre_n
-    pts = [(cx + dx, cy + dy) for dx, dy in permit]
+    permit = gc.build_permit(settings).execute()
+    pts = [(e, n) for e, n in permit.outline_utm]
     collars = pd.read_csv(ROOT / "data" / "raw" / "collar.csv")
-    pts += list(zip(collars["x_mine"], collars["y_mine"], strict=True))
-    e, n = transform.to_utm([p[0] for p in pts], [p[1] for p in pts])
-    return MultiPoint(list(zip(e, n, strict=True))).convex_hull
+    e, n = transform.to_utm(collars["x_mine"].to_numpy(), collars["y_mine"].to_numpy())
+    pts += list(zip(e.tolist(), n.tolist(), strict=True))
+    return MultiPoint(pts).convex_hull
 
 
 def _footprint_on_land(footprint_utm: BaseGeometry, land: BaseGeometry) -> bool:

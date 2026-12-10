@@ -691,7 +691,7 @@
    </dd_properties>
   </text-style>
  </LayoutItem>
- <LayoutItem background="false" blendMode="0" excludeFromExports="0" frame="false" frameJoinStyle="miter" groupUuid="" halign="1" htmlState="0" id="" itemRotation="0" labelText="WGS 84 / UTM zone 50S (EPSG:32750), grid metres. Graticule: WGS 84 (EPSG:4326)." marginX="0" marginY="0" opacity="1" outlineWidthM="0.3,mm" position="10,280,mm" positionLock="false" positionOnPage="10,280,mm" referencePoint="0" size="268,6,mm" templateUuid="{23345c6e-b4e9-49cb-a98d-6864ddbf7744}" type="65641" uuid="{23345c6e-b4e9-49cb-a98d-6864ddbf7744}" valign="32" visibility="1" zValue="4">
+ <LayoutItem background="false" blendMode="0" excludeFromExports="0" frame="false" frameJoinStyle="miter" groupUuid="" halign="1" htmlState="0" id="" itemRotation="0" labelText="SRGI2013 / UTM zone 50S (EPSG:9490), grid metres. Graticule: SRGI2013 (EPSG:9470)." marginX="0" marginY="0" opacity="1" outlineWidthM="0.3,mm" position="10,280,mm" positionLock="false" positionOnPage="10,280,mm" referencePoint="0" size="268,6,mm" templateUuid="{23345c6e-b4e9-49cb-a98d-6864ddbf7744}" type="65641" uuid="{23345c6e-b4e9-49cb-a98d-6864ddbf7744}" valign="32" visibility="1" zValue="4">
   <FrameColor alpha="255" blue="0" green="0" red="0"/>
   <BackgroundColor alpha="255" blue="255" green="255" red="255"/>
   <LayoutObject>

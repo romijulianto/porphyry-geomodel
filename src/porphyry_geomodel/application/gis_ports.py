@@ -29,15 +29,23 @@ class LegacyOperation:
 
 
 class GeographicConverter(Protocol):
-    """UTM <-> WGS 84 <-> legacy datum conversions (projection library adapter)."""
+    """UTM <-> geographic (project datum) <-> WGS 84 <-> legacy datum conversions."""
 
     @property
     def utm_epsg(self) -> int:
         """EPSG code of the project UTM zone."""
         ...
 
+    def utm_to_geographic(self, easting: Array, northing: Array) -> tuple[Array, Array]:
+        """Inverse projection to longitude, latitude of the project datum (SRGI2013), no shift."""
+        ...
+
+    def geographic_to_utm(self, lon: Array, lat: Array) -> tuple[Array, Array]:
+        """Longitude, latitude of the project datum to project UTM."""
+        ...
+
     def utm_to_wgs84(self, easting: Array, northing: Array) -> tuple[Array, Array]:
-        """Project UTM coordinates to longitude, latitude (EPSG:4326)."""
+        """Project UTM coordinates to WGS 84 longitude, latitude (EPSG:4326), datum op applied."""
         ...
 
     def wgs84_to_utm(self, lon: Array, lat: Array) -> tuple[Array, Array]:
