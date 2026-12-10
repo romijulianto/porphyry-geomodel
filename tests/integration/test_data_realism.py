@@ -259,6 +259,46 @@ def test_wax_coating_follows_the_weathering_state_not_the_measured_density(
     assert (d.loc[weathered_heavy, "method"] == "ARCH-WAX").mean() > 0.9
 
 
+def _downhole_relative_nugget(z: pd.DataFrame, units: list[str]) -> float:
+    """Relative nugget of 4 m Cu composites along the holes (hypogene ``units``).
+
+    Pairs of consecutive 2 m samples make 4 m composites (the estimation support); the
+    semivariogram of the composites along each hole at 4, 8 and 12 m, divided by their variance, is
+    extrapolated to zero distance, as the variography fixes its nugget (ADR-0008).
+    """
+    s = z[(z["zone"] == "HYP") & z["unit"].isin(units)].sort_values(["hole_id", "from_m"])
+    pairs: dict[int, list[np.ndarray]] = {1: [], 2: [], 3: []}
+    comps = []
+    for _, g in s.groupby("hole_id"):
+        cu, f = g["cu_pct"].astype(float).to_numpy(), g["from_m"].to_numpy(float)
+        n = len(cu) // 2
+        whole = (f[1 : 2 * n : 2] - f[0 : 2 * n : 2]) == 2.0
+        c = (0.5 * (cu[0 : 2 * n : 2] + cu[1 : 2 * n : 2]))[whole]
+        comps.append(c)
+        for k in pairs:
+            if len(c) > k:
+                pairs[k].append(0.5 * (c[k:] - c[:-k]) ** 2)
+    var = float(np.concatenate(comps).var())
+    gamma = np.array([np.concatenate(pairs[k]).mean() for k in pairs]) / var
+    intercept = np.polyfit([4.0, 8.0, 12.0], gamma, 1)[1]
+    return float(np.clip(intercept, 0.0, gamma[0]))
+
+
+def test_copper_nugget_is_in_a_realistic_porphyry_range(clean: SyntheticDataset) -> None:
+    """Spec 004 AC75: short-scale Cu variability is a realistic share of the sill.
+
+    The generator used to give 2-6 % in the pipeline's variograms (4 % and 2 % by this measure on
+    this set): too smooth for porphyry copper. The target, 10-35 % of the sill for 4 m Cu
+    composites, is a stated assumption (``GradeConfig.nugget_sd``, ``docs/methodology.md``
+    Section 1), not a value read from a cited deposit.
+    """
+    z = _zoned_samples(clean)
+    stock = _downhole_relative_nugget(z, ["POR", "PO2", "BRX"])
+    halo = _downhole_relative_nugget(z, ["AND", "VCL"])
+    assert 0.10 <= stock <= 0.35
+    assert 0.10 <= halo <= 0.35
+
+
 def test_sequential_copper_exists_only_where_copper_is_oxidised(clean: SyntheticDataset) -> None:
     z = _zoned_samples(clean)
     seq = clean.tables["seqcu"]
