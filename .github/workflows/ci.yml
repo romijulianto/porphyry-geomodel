@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Install Python and dependencies
@@ -42,21 +42,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Off-screen rendering libraries (PyVista)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgl1 libxrender1
       - name: Install Python and dependencies
         run: uv sync
-      - name: Tests with coverage gate on domain and application (includes both notebooks)
+      # One run measures the whole package. The gate is on domain and application only (as before);
+      # infrastructure is reported, not gated (AC63): it is exercised by the integration tests and
+      # by the live PostGIS job, and a number here would reward the wrong thing.
+      - name: Tests with coverage data (includes both notebooks)
+        run: xvfb-run -a uv run pytest --cov=porphyry_geomodel --cov-report=
+      - name: Coverage gate on domain and application
         run: >
-          xvfb-run -a uv run pytest
-          --cov=porphyry_geomodel.domain
-          --cov=porphyry_geomodel.application
-          --cov-report=term-missing
-          --cov-fail-under=85
+          uv run coverage report --show-missing --fail-under=85
+          --include="*/porphyry_geomodel/domain/*,*/porphyry_geomodel/application/*"
+      - name: Coverage of infrastructure (reported, not gated)
+        run: |
+          uv run coverage report --include="*/porphyry_geomodel/infrastructure/*" | tee infrastructure-coverage.txt
+          uv run coverage xml --include="*/porphyry_geomodel/infrastructure/*" -o infrastructure-coverage.xml
+          {
+            echo '### Coverage of `infrastructure/` (not gated)'
+            echo '```'
+            tail -n 1 infrastructure-coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: infrastructure-coverage
+          path: |
+            infrastructure-coverage.txt
+            infrastructure-coverage.xml
       - name: End-to-end run on the small configuration
         run: xvfb-run -a uv run pgm all --config configs/ci-small.yaml
       - name: Build the static site from that run
@@ -65,9 +83,9 @@ jobs:
         run: find site -maxdepth 2 -type f | sort && du -sh site
 
   postgis:
-    name: PostGIS integration (AC16)
+    name: PostGIS integration (AC16, AC57-AC60)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       postgis:
         image: postgis/postgis:16-3.4
@@ -86,11 +104,18 @@ jobs:
     env:
       PGM_POSTGIS_URL: postgresql+psycopg://pgm:pgm-ci-${{ github.run_id }}@localhost:5432/pgm
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Install Python and dependencies, including the PostGIS extra
         run: uv sync --extra postgis
       - name: Live PostGIS tests (must not be skipped)
-        run: uv run pytest tests/integration/gis/test_postgis.py -v -rs
+        run: >
+          uv run pytest tests/integration/gis/test_postgis.py
+          tests/integration/gis/test_postgis_spatial.py -v -rs --junitxml=postgis-junit.xml
+      - name: No live test was skipped
+        run: >
+          python3 -c "import xml.etree.ElementTree as E; r = E.parse('postgis-junit.xml').getroot();
+          s = r if r.tag == 'testsuite' else r[0];
+          assert int(s.get('skipped')) == 0 and int(s.get('tests')) >= 15, dict(s.attrib)"
