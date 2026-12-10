@@ -17,7 +17,7 @@
 
 <h2>Key numbers</h2>
 <div class="stats">
-  {% if facts.n_holes %}<div class="stat"><div class="v">{{ "{:,}".format(facts.n_holes) }}</div><div class="l">diamond drillholes ({{ "{:,}".format(facts.n_samples) }} assay samples, {{ "{:,}".format(facts.n_qc_samples) }} QA/QC samples)</div></div>{% endif %}
+  {% if facts.n_holes %}<div class="stat"><div class="v">{{ "{:,}".format(facts.n_holes) }}</div><div class="l">drillholes, diamond core and RC pre-collars ({{ "{:,}".format(facts.n_samples) }} assay samples, {{ "{:,}".format(facts.n_qc_samples) }} QA/QC samples)</div></div>{% endif %}
   {% if facts.n_defects %}<div class="stat"><div class="v">{{ facts.n_defects }}</div><div class="l">injected data defects of {{ facts.n_defect_types }} types, all detected by validation or QA/QC</div></div>{% endif %}
   {% if facts.lithology_agreement_pct %}<div class="stat"><div class="v">{{ facts.lithology_agreement_pct }} %</div><div class="l">model agrees with the logged lithology{% if facts.holdout_agreement_pct %}; {{ facts.holdout_agreement_pct }} % on held-out holes{% endif %}</div></div>{% endif %}
   {% if facts.true_accuracy_pct %}<div class="stat"><div class="v">{{ facts.true_accuracy_pct }} %</div><div class="l">model accuracy against the true (synthetic) geometry</div></div>{% endif %}
