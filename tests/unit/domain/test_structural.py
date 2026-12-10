@@ -6,6 +6,7 @@ from porphyry_geomodel.domain.desurvey import desurvey
 from porphyry_geomodel.domain.drillhole import Collar, Drillhole, LithologyInterval, SurveyStation
 from porphyry_geomodel.domain.structural import (
     Contact,
+    FaultSurface,
     StructuralParams,
     build_structural_inputs,
     fit_plane,
@@ -40,6 +41,31 @@ def test_same_unit_runs_are_merged_and_log_gaps_are_not_contacts() -> None:
     )  # fmt: skip
     assert pick_contacts(hole, trace, "lithology") == []
     assert len(pick_contacts(hole, trace, "weathering")) == 1  # LCH to OXD only
+
+
+def test_logging_slivers_are_not_picked_as_contacts() -> None:
+    """A run thinner than ``min_run_m`` (a mis-logged piece next to a contact) is absorbed.
+
+    Without the filter the sliver adds two false contacts and the model gains a surface the
+    deposit does not have; the real contact stays where the long runs meet.
+    """
+    hole, trace = _hole(
+        "H1", 0.0, 0.0, 1400.0, 0.0, -90.0,
+        [(0, 20, "AND", "HYP"), (20, 21, "POR", "HYP"), (21, 24, "AND", "HYP"), (24, 60, "POR", "HYP")],
+        60.0,
+    )  # fmt: skip
+    assert len(pick_contacts(hole, trace, "lithology")) == 3  # no filter: sliver and its two edges
+    (c,) = pick_contacts(hole, trace, "lithology", min_run_m=4.0)
+    assert (c.above, c.below) == ("AND", "POR")
+    assert np.allclose(c.xyz, (0.0, 0.0, 1400.0 - 24.0))  # the contact that has 36 m of POR below
+
+
+def test_a_thin_dyke_is_not_removed_by_the_sliver_filter() -> None:
+    hole, trace = _hole(
+        "H1", 0.0, 0.0, 1400.0, 0.0, -90.0,
+        [(0, 20, "AND", "HYP"), (20, 32, "DYK", "HYP"), (32, 60, "AND", "HYP")], 60.0,
+    )  # fmt: skip
+    assert len(pick_contacts(hole, trace, "lithology", min_run_m=4.0)) == 2
 
 
 def test_host_contact_orientation_is_the_fitted_plane_pointing_up() -> None:
@@ -132,3 +158,54 @@ def test_fit_plane_needs_three_points() -> None:
     centre, normal = fit_plane(np.array([[0, 0, 5.0], [1, 0, 5.0], [0, 1, 5.0], [1, 1, 5.0]]))
     assert np.isclose(abs(normal[2]), 1.0)
     assert np.isclose(centre[2], 5.0)
+
+
+def _scattered_host(n: int = 30) -> list[Contact]:
+    rng = np.random.default_rng(5)
+    contacts = []
+    for i in range(n):
+        x, y = rng.uniform(0.0, 400.0, 2)
+        z = 1300.0 + 0.1 * x + rng.normal(0.0, 2.0)  # a logging error of a few metres
+        if i == 0:
+            z += 30.0  # one gross mis-pick
+        contacts.append(Contact(f"H{i}", 50.0, (x, y, z), (0, 0, -1), "VCL", "AND"))
+    return contacts
+
+
+def test_host_contact_is_a_robust_plane_the_gross_pick_is_dropped_and_the_scatter_removed() -> None:
+    """Noisy picks of a planar contact must not make the interpolated field oscillate."""
+    inputs = build_structural_inputs(
+        _scattered_host(), [], np.array([[0.0, 0.0, 1400.0]]), np.array([[0, 0, 1300.0]]),
+        StructuralParams(),
+    )  # fmt: skip
+    host = inputs.host
+    assert host is not None
+    assert len(host.points) == 29  # the +30 m pick is rejected
+    centre = host.orientations[0, :3]
+    normal = host.orientations[0, 3:]
+    assert np.allclose(host.points @ normal - centre @ normal, 0.0, atol=1e-9)  # on the plane
+    assert np.allclose(normal, np.array([-0.1, 0.0, 1.0]) / np.hypot(0.1, 1.0), atol=0.01)
+
+
+def test_fault_restoration_moves_hanging_wall_host_and_dyke_picks_but_not_the_stock() -> None:
+    fault = FaultSurface.from_dip((100.0, 0.0, 1300.0), 70.0, 90.0, 35.0)  # dips east
+    assert np.allclose(fault.restore(np.array([[500.0, 0.0, 1300.0]])), [[500.0, 0.0, 1335.0]])
+    assert np.allclose(fault.restore(np.array([[-500.0, 0.0, 1300.0]])), [[-500.0, 0.0, 1300.0]])
+    contacts = [
+        Contact("A", 5.0, (0.0, y, 1300.0), (0, 0, -1), "VCL", "AND") for y in (0.0, 50.0, 100.0)
+    ] + [Contact("B", 5.0, (300.0, y, 1265.0), (0, 0, -1), "VCL", "AND") for y in (0.0, 50.0)]
+    params = StructuralParams(fault=fault)
+    inputs = build_structural_inputs(
+        contacts, [], np.array([[0.0, 0.0, 1400.0]]), np.array([[0, 0, 1300.0]]), params
+    )
+    assert inputs.host is not None
+    assert inputs.fault is fault
+    assert np.allclose(inputs.host.points[:, 2], 1300.0)  # the dropped block is lifted back
+    assert np.allclose(inputs.host.orientations[0, 3:], [0.0, 0.0, 1.0], atol=1e-9)
+    stock_only = [Contact("S", 5.0, (300.0, 0.0, 1265.0), (0, 0, -1), "AND", "POR")]
+    assert (
+        build_structural_inputs(
+            stock_only, [], np.array([[0.0, 0.0, 1400.0]]), np.array([[0, 0, 1300.0]]), params
+        ).stock
+        is None
+    )  # too few contacts, and a stock contact is never moved

@@ -62,6 +62,30 @@ class FileModelReportStore:
             self._markdown(report), encoding="utf-8", newline="\n"
         )
 
+    @staticmethod
+    def _truth_section(v: ModelValidation) -> list[str]:
+        """Agreement restated against the true geology (synthetic data only)."""
+        if v.lithology_vs_truth is None:
+            return []
+        lines = [
+            "## Agreement against the true geology (synthetic data only)",
+            "",
+            "The logs carry logging errors near contacts, so agreement with the logs is not",
+            "agreement with the geology. The same checks, restated against the true geology",
+            "written by the generator (the stock phases and the breccia count as the stock):",
+            "",
+            "| Test | Composites | Agreement | By true unit |",
+            "|---|---:|---:|---|",
+            *_agreement_rows("Lithology, all holes", v.lithology_vs_truth),
+            *_agreement_rows(f"Lithology, {v.n_holdout_holes} held-out holes", v.holdout_vs_truth),
+            *_agreement_rows("Weathering zone, all holes", v.weathering_vs_truth),
+            "",
+            "Share of composites whose logged code differs from the true one: "
+            + ", ".join(f"{k} {_pct(x)}" for k, x in sorted(v.log_vs_truth.items())),
+            "",
+        ]
+        return lines
+
     def _markdown(self, v: ModelValidation) -> str:
         passed = v.lithology.fraction >= self._min
         lines = [
@@ -77,6 +101,7 @@ class FileModelReportStore:
             *_agreement_rows(f"Lithology, {v.n_holdout_holes} held-out holes", v.holdout),
             *_agreement_rows("Weathering zone, all holes", v.weathering),
             "",
+            *self._truth_section(v),
             "The first row is a consistency check: the model is built from the same logs. The",
             "held-out row refits the model without every fifth hole and tests it on those holes.",
             "",

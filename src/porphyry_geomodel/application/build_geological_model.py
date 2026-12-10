@@ -10,6 +10,7 @@ from porphyry_geomodel.application.geomodel_ports import (
     ModelAuditor,
     ModelReportStore,
     StructuralModeller,
+    TrueGeologySource,
 )
 from porphyry_geomodel.application.ports import DrillholeRepository
 from porphyry_geomodel.application.settings import CompositeSettings
@@ -23,10 +24,11 @@ from porphyry_geomodel.domain.structural import (
     StructuralInputs,
     StructuralParams,
     build_structural_inputs,
+    modelled_lithology,
     pick_contacts,
 )
 
-Located = list[tuple[str, np.ndarray, str, str]]
+Located = list[tuple[str, np.ndarray, str, str, float]]
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,12 @@ class ModelValidation:
     n_holdout_holes: int
     n_contacts: dict[str, int]
     audit: dict[str, float] = field(default_factory=dict)
+    # The same checks restated against the true geology (synthetic data only): logs carry
+    # logging errors near contacts, so agreement with the logs is not agreement with the truth.
+    lithology_vs_truth: Agreement | None = None
+    weathering_vs_truth: Agreement | None = None
+    holdout_vs_truth: Agreement | None = None
+    log_vs_truth: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -78,8 +86,8 @@ def build_inputs(
     lith, weath = [], []
     for h in holes:
         t = traces[h.collar.hole_id]
-        lith += pick_contacts(h, t, "lithology")
-        weath += pick_contacts(h, t, "weathering")
+        lith += pick_contacts(h, t, "lithology", params.min_run_m)
+        weath += pick_contacts(h, t, "weathering", params.min_run_m)
     collars = np.array([[h.collar.x, h.collar.y, h.collar.z] for h in holes], dtype=float)
     stations = np.vstack(
         [
@@ -95,7 +103,7 @@ def build_inputs(
 def _located_composites(
     holes: list[Drillhole], traces: dict[str, DesurveyedTrace], settings: CompositeSettings
 ) -> Located:
-    """Composite midpoints with their logged lithology and weathering (``UNLOGGED`` dropped)."""
+    """Composite midpoints with their logged lithology (as modelled), weathering and depth."""
     out: Located = []
     for h in holes:
         comps = composite_hole(h, settings.compositing, settings.detection_limits)
@@ -103,11 +111,30 @@ def _located_composites(
         if not len(mids):
             continue
         xyz = traces[h.collar.hole_id].positions_at(mids)
-        for c, p in zip(comps, xyz, strict=True):
+        for c, p, depth in zip(comps, xyz, mids, strict=True):
             lith, _, weath = c.domain.partition("-")
+            lith = modelled_lithology(lith)
             if lith in LITHOLOGY_CODES and weath in WEATHERING_CODES:
-                out.append((c.hole_id, p, lith, weath))
+                out.append((c.hole_id, p, lith, weath, float(depth)))
     return out
+
+
+def _truth_codes(
+    located: Located, truth: TrueGeologySource
+) -> tuple[Located, list[str], list[str]]:
+    """True lithology (as modelled) and weathering at the located composites."""
+    keep: Located = []
+    lith: list[str] = []
+    weath: list[str] = []
+    for hole_id in sorted({x[0] for x in located}):
+        rows = [x for x in located if x[0] == hole_id]
+        codes = truth.codes_at(hole_id, [x[4] for x in rows])
+        if codes is None:
+            continue
+        keep += rows
+        lith += [modelled_lithology(c) for c in codes[0]]
+        weath += codes[1]
+    return keep, lith, weath
 
 
 def _agreement(predicted: np.ndarray, logged: list[str], codes: tuple[str, ...]) -> Agreement:
@@ -140,6 +167,7 @@ class BuildGeologicalModel:
         store: ModelReportStore | None = None,
         auditor: ModelAuditor | None = None,
         holdout_every: int = 5,
+        truth: TrueGeologySource | None = None,
     ) -> None:
         """Wire the curated repository, the modeller and the optional store and auditor."""
         self._repository = repository
@@ -149,6 +177,7 @@ class BuildGeologicalModel:
         self._store = store
         self._auditor = auditor
         self._holdout_every = holdout_every
+        self._truth = truth
 
     def execute(self, validate: bool = True) -> GeologicalModelResult:
         """Fit the model on all holes; validate at composites and on held-out holes."""
@@ -162,10 +191,12 @@ class BuildGeologicalModel:
             val = ModelValidation(empty, empty, None, len(holes), 0, inputs.n_contacts)
             return GeologicalModelResult(model, inputs, val, tuple(holes))
         located = _located_composites(holes, traces, self._composite)
-        xyz = np.array([p for _, p, _, _ in located])
+        xyz = np.array([x[1] for x in located])
         lith = _agreement(model.lithology_at(xyz), [x[2] for x in located], LITHOLOGY_CODES)
+        vs_truth = self._against_truth(model, located)
         weath = _agreement(model.weathering_at(xyz), [x[3] for x in located], WEATHERING_CODES)
         holdout = None
+        holdout_truth: Agreement | None = None
         held_ids: list[str] = []
         if self._holdout_every > 0:
             fit_ids, held_ids = holdout_split(
@@ -176,14 +207,49 @@ class BuildGeologicalModel:
             cv_model = self._modeller.build(build_inputs(fit, traces, self._structural))
             cv_located = _located_composites(held, traces, self._composite)
             if cv_located:
-                cv_xyz = np.array([p for _, p, _, _ in cv_located])
+                cv_xyz = np.array([x[1] for x in cv_located])
                 holdout = _agreement(
                     cv_model.lithology_at(cv_xyz), [x[2] for x in cv_located], LITHOLOGY_CODES
                 )
+                holdout_truth = self._against_truth(cv_model, cv_located)[0]
         audit = self._auditor.audit(model, inputs) if self._auditor else {}
         validation = ModelValidation(
-            lith, weath, holdout, len(holes), len(held_ids), inputs.n_contacts, audit
+            lith,
+            weath,
+            holdout,
+            len(holes),
+            len(held_ids),
+            inputs.n_contacts,
+            audit,
+            vs_truth[0],
+            vs_truth[1],
+            holdout_truth,
+            vs_truth[2],
         )
         if self._store:
             self._store.save(validation, inputs)
         return GeologicalModelResult(model, inputs, validation, tuple(holes))
+
+    def _against_truth(
+        self, model: GeologicalModel, located: Located
+    ) -> tuple[Agreement | None, Agreement | None, dict[str, float]]:
+        """Lithology and weathering agreement against the true geology.
+
+        Also reports how far the logs are from it (the share of composites whose logged code
+        differs from the true one).
+        """
+        if self._truth is None or not located:
+            return None, None, {}
+        kept, true_lith, true_weath = _truth_codes(located, self._truth)
+        if not kept:
+            return None, None, {}
+        xyz = np.array([x[1] for x in kept])
+        lith = _agreement(model.lithology_at(xyz), true_lith, LITHOLOGY_CODES)
+        weath = _agreement(model.weathering_at(xyz), true_weath, WEATHERING_CODES)
+        wrong = {
+            "lithology": float(np.mean([x[2] != t for x, t in zip(kept, true_lith, strict=True)])),
+            "weathering": float(
+                np.mean([x[3] != t for x, t in zip(kept, true_weath, strict=True)])
+            ),
+        }
+        return lith, weath, wrong

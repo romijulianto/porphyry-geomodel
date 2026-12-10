@@ -34,6 +34,18 @@ class GeologicalModel(Protocol):
         ...
 
 
+class TrueGeologySource(Protocol):
+    """The true lithology and weathering along the holes (synthetic data only).
+
+    A real project has no such source; the synthetic generator writes one so that the agreement of
+    the model with the logs can be restated against the true geology.
+    """
+
+    def codes_at(self, hole_id: str, depths: Sequence[float]) -> tuple[list[str], list[str]] | None:
+        """True lithology and weathering codes at depths (``None`` if the hole is unknown)."""
+        ...
+
+
 class StructuralModeller(Protocol):
     """Builds a geological model from contact points and orientations."""
 

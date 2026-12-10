@@ -5,12 +5,16 @@ from pathlib import Path
 from porphyry_geomodel.application.assemble_bundle import AssembleBundle
 from porphyry_geomodel.application.build_block_model import BuildBlockModel
 from porphyry_geomodel.application.build_geological_model import BuildGeologicalModel
-from porphyry_geomodel.application.curate_database import CurateDatabase, CuratedRepository
+from porphyry_geomodel.application.curate_database import CurateDatabase
 from porphyry_geomodel.application.export_interop import ExportInterop, ImportSurface
 from porphyry_geomodel.application.geomodel_ports import InteropExporter
 from porphyry_geomodel.application.render_views import RenderViews
+from porphyry_geomodel.domain.curation import Terrain
 from porphyry_geomodel.domain.structural import StructuralParams
-from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
+from porphyry_geomodel.infrastructure.csv_repository import (
+    CsvDrillholeRepository,
+    CuratedCsvRepository,
+)
 from porphyry_geomodel.infrastructure.curation_store import CsvCurationStore
 from porphyry_geomodel.infrastructure.interop.block_csv import BlockCsvExporter
 from porphyry_geomodel.infrastructure.interop.drillhole_csv import PROFILES, DrillholeCsvExporter
@@ -31,6 +35,8 @@ from porphyry_geomodel.infrastructure.modelling.stores import (
 )
 from porphyry_geomodel.infrastructure.modelling.surfaces import GempySurfaceExtractor
 from porphyry_geomodel.infrastructure.modelling.truth_audit import SyntheticTruthAuditor
+from porphyry_geomodel.infrastructure.modelling.truth_log import CsvTrueGeologyLog
+from porphyry_geomodel.infrastructure.synthetic.dtm import SyntheticDtm
 from porphyry_geomodel.infrastructure.viz.pyvista_renderer import PyVistaRenderer
 from porphyry_geomodel.interfaces.settings import Settings
 
@@ -40,12 +46,18 @@ def curated_dir(settings: Settings) -> Path:
     return settings.paths.processed_dir / "curated"
 
 
-def curated_repository(settings: Settings) -> CuratedRepository:
-    """The raw CSV database seen through the curation rules."""
-    return CuratedRepository(
-        CsvDrillholeRepository(settings.paths.raw_dir),
-        settings.modelling.curation.params(settings.detection_limits()),
-    )
+def terrain(settings: Settings) -> Terrain:
+    """The project DTM (the synthetic ground surface with its survey error)."""
+    return SyntheticDtm(settings.synth)
+
+
+def curated_repository(settings: Settings) -> CuratedCsvRepository:
+    """The frozen modelling extract written by ``pgm curate``.
+
+    Everything downstream (compositing, modelling, publication) reads this one dated and versioned
+    extract; none of it re-curates the raw database on the fly.
+    """
+    return CuratedCsvRepository(curated_dir(settings))
 
 
 def build_curator(settings: Settings) -> CurateDatabase:
@@ -53,7 +65,8 @@ def build_curator(settings: Settings) -> CurateDatabase:
     return CurateDatabase(
         CsvDrillholeRepository(settings.paths.raw_dir),
         CsvCurationStore(curated_dir(settings), settings.paths.outputs_dir / "curation"),
-        settings.modelling.curation.params(settings.detection_limits()),
+        settings.modelling.curation.params(settings.qaqc_thresholds()),
+        terrain(settings),
     )
 
 
@@ -68,15 +81,24 @@ def build_geological_model(settings: Settings, audit: bool = True) -> BuildGeolo
     return BuildGeologicalModel(
         curated_repository(settings),
         GempyModeller(
-            m.support_radius_m, m.field_spacing_m, m.topography_smoothing, m.depth_smoothing
+            m.support_radius_m,
+            m.field_spacing_m,
+            m.topography_smoothing,
+            m.depth_smoothing,
+            m.stock_top_margin_m,
         ),
         settings.composite_settings(),
         StructuralParams(
-            stock_neighbours=m.stock_neighbours, padding_m=m.padding_m, z_padding_m=m.z_padding_m
+            stock_neighbours=m.stock_neighbours,
+            min_run_m=m.pick_min_run_m,
+            padding_m=m.padding_m,
+            z_padding_m=m.z_padding_m,
+            fault=None if m.fault is None else m.fault.surface(),
         ),
         FileModelReportStore(model_dir(settings), m.min_agreement),
         SyntheticTruthAuditor(settings.synth, m.audit_points) if audit else None,
         m.holdout_every,
+        CsvTrueGeologyLog(settings.paths.truth_dir / "true_log.csv"),
     )
 
 

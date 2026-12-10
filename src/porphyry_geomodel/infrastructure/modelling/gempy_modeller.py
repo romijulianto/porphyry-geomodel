@@ -120,9 +120,17 @@ class GempyGeologicalModel:
         profile: WeatheringProfile,
         support_radius_m: float = 150.0,
         field_spacing_m: float = 30.0,
+        stock_top_margin_m: float = 25.0,
     ) -> None:
         """Fit the GemPy models and the weathering profile from the structural inputs."""
         self._inputs = inputs
+        # the stock is not extended above its shallowest logged contact (plus a margin for a blind
+        # apex): an implicit field is not closed above the data and would otherwise fill the host
+        self._stock_top = (
+            float(inputs.stock.points[:, 2].max()) + stock_top_margin_m
+            if inputs.stock is not None
+            else float("inf")
+        )
         self.profile = profile
         self._spacing = field_spacing_m
         self._support = cKDTree(inputs.support_points) if len(inputs.support_points) else None
@@ -136,6 +144,7 @@ class GempyGeologicalModel:
             groups.append(("host", [inputs.host]))
         if groups:
             self._body = _Field(groups, inputs.extent)
+        self._fault = inputs.fault
         self._has_stock = inputs.stock is not None
         self._has_host = inputs.host is not None
         self._dyke: _Field | None = None
@@ -143,25 +152,38 @@ class GempyGeologicalModel:
             self._dyke = _Field([("dyke", [inputs.dyke_upper, inputs.dyke_lower])], inputs.extent)
 
     def _classify(
-        self, xyz: Array, body: list[Array] | None, dyke: list[Array] | None
+        self,
+        xyz: Array,
+        stock: list[Array] | None,
+        body_restored: list[Array] | None,
+        dyke_restored: list[Array] | None,
     ) -> NDArray[np.int8]:
-        """Combine the fields by GemPy's erosion order: dyke over stock over host over basement."""
+        """Combine the fields by GemPy's erosion order: dyke over stock over host over basement.
+
+        The stock field is read at the points themselves; the host and dyke fields are read at the
+        points restored across the interpreted fault (the same points when there is no fault).
+        """
         code = np.full(len(xyz), _AND, dtype=np.int8)
-        if body is not None and self._body is not None:
+        if stock is not None and body_restored is not None and self._body is not None:
             k = 0
             stock_inside = np.zeros(len(xyz), dtype=bool)
             if self._has_stock:
-                stock_inside = body[0] >= self._body.isovalues[0][0]
+                stock_inside = stock[0] >= self._body.isovalues[0][0]
                 stock_inside &= self._near_data(xyz)
+                stock_inside &= xyz[:, 2] <= self._stock_top
                 k = 1
             if self._has_host:
-                vcl = body[k] >= self._body.isovalues[k][0]
+                vcl = body_restored[k] >= self._body.isovalues[k][0]
                 code[vcl] = _VCL
             code[stock_inside] = _POR
-        if dyke is not None and self._dyke is not None:
+        if dyke_restored is not None and self._dyke is not None:
             iso = np.sort(self._dyke.isovalues[0])  # lower wall first
-            code[(dyke[0] >= iso[0]) & (dyke[0] < iso[-1])] = _DYK
+            code[(dyke_restored[0] >= iso[0]) & (dyke_restored[0] < iso[-1])] = _DYK
         return code
+
+    def _restored(self, xyz: Array) -> Array:
+        """Query points moved back across the interpreted fault (unchanged without one)."""
+        return xyz if self._fault is None else self._fault.restore(xyz)
 
     def _near_data(self, xyz: Array) -> NDArray[np.bool_]:
         """Extrapolation guard: the stock is not allowed farther than the support radius from data."""
@@ -172,9 +194,14 @@ class GempyGeologicalModel:
 
     def lithology_at(self, xyz: Array) -> NDArray[np.int8]:
         """Lithology codes at points by direct GemPy evaluation; ``AIR`` above topography."""
-        body = self._body.evaluate(xyz) if self._body is not None else None
-        dyke = self._dyke.evaluate(xyz) if self._dyke is not None else None
-        return self._apply_air(xyz, self._classify(xyz, body, dyke))
+        stock = self._body.evaluate(xyz) if self._body is not None else None
+        if self._fault is None:
+            body, dyke = stock, self._dyke.evaluate(xyz) if self._dyke is not None else None
+        else:
+            moved = self._restored(xyz)
+            body = self._body.evaluate(moved) if self._body is not None else None
+            dyke = self._dyke.evaluate(moved) if self._dyke is not None else None
+        return self._apply_air(xyz, self._classify(xyz, stock, body, dyke))
 
     def _apply_air(self, xyz: Array, code: NDArray[np.int8]) -> NDArray[np.int8]:
         air = xyz[:, 2] > self.profile.topography(xyz[:, :2])
@@ -217,7 +244,9 @@ class GempyGeologicalModel:
         shape = tuple(len(a) for a in axes)
         centroids = definition.centroids()
 
-        def interpolate(fields: list[Array] | None) -> list[Array] | None:
+        moved = self._restored(centroids)
+
+        def interpolate(fields: list[Array] | None, at: Array) -> list[Array] | None:
             if fields is None:
                 return None
             return [
@@ -228,13 +257,19 @@ class GempyGeologicalModel:
                         method="linear",
                         bounds_error=False,
                         fill_value=None,
-                    )(centroids)
+                    )(at)
                 )
                 for v in fields
             ]
 
         return self._apply_air(
-            centroids, self._classify(centroids, interpolate(body_n), interpolate(dyke_n))
+            centroids,
+            self._classify(
+                centroids,
+                interpolate(body_n, centroids),
+                interpolate(body_n, moved),
+                interpolate(dyke_n, moved),
+            ),
         )
 
     @property
@@ -283,9 +318,11 @@ class GempyModeller:
         field_spacing_m: float = 30.0,
         topography_smoothing: float = 0.5,
         depth_smoothing: float = 5.0,
+        stock_top_margin_m: float = 25.0,
     ) -> None:
-        """Parameters of the stock extrapolation guard, the grid field spacing and the smoothing."""
+        """Parameters of the stock extrapolation guards, the grid field spacing and the smoothing."""
         self._support = support_radius_m
+        self._stock_top_margin = stock_top_margin_m
         self._spacing = field_spacing_m
         self._topo_smooth = topography_smoothing
         self._depth_smooth = depth_smoothing
@@ -295,4 +332,6 @@ class GempyModeller:
         profile = WeatheringProfile(
             inputs.collars, inputs.weathering_bases, self._topo_smooth, self._depth_smooth
         )
-        return GempyGeologicalModel(inputs, profile, self._support, self._spacing)
+        return GempyGeologicalModel(
+            inputs, profile, self._support, self._spacing, self._stock_top_margin
+        )

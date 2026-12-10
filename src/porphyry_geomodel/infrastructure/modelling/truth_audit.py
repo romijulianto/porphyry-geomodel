@@ -7,10 +7,14 @@ drilling, where the model is supposed to be informed.
 
 import numpy as np
 
-from porphyry_geomodel.domain.structural import LITHOLOGY_CODES, StructuralInputs
+from porphyry_geomodel.domain.structural import (
+    LITHOLOGY_CODES,
+    StructuralInputs,
+    modelled_lithology,
+)
 from porphyry_geomodel.infrastructure.modelling.gempy_modeller import GempyGeologicalModel
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
-from porphyry_geomodel.infrastructure.synthetic.geology import GeologyModel
+from porphyry_geomodel.infrastructure.synthetic.geology import UNIT_CODES, GeologyModel
 
 
 class SyntheticTruthAuditor:
@@ -34,7 +38,11 @@ class SyntheticTruthAuditor:
         pts = pts[dist <= self._radius]
         pts = pts[pts[:, 2] < self._geo.topography(pts[:, 0], pts[:, 1])][: self._n]
         x, y, z = pts[:, 0], pts[:, 1], pts[:, 2]
-        true_lith = self._geo.unit(x, y, z)
+        # the model keeps one stock: the late phase and the breccia count as the stock
+        to_model = np.array(
+            [LITHOLOGY_CODES.index(modelled_lithology(c)) for c in UNIT_CODES], dtype=np.int8
+        )
+        true_lith = to_model[self._geo.unit(x, y, z)]
         pred_lith = model.lithology_at(pts)
         true_w = self._geo.weathering(x, y, z)
         pred_w = model.weathering_at(pts)
