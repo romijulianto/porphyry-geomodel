@@ -18,6 +18,7 @@ from porphyry_geomodel.infrastructure.interop.common import (
     mesh_from_triangles,
     safe_name,
 )
+from porphyry_geomodel.infrastructure.interop.independent_checks import ogr_read_dxf
 
 APPID = "PGM"
 TRACE_LAYER = "DH_TRACES"
@@ -84,6 +85,13 @@ class DxfExporter:
         problems = audit_dxf(path)
         if problems:
             raise ValueError(f"DXF audit reported problems: {problems[:3]}")
+        seen = ogr_read_dxf(path)  # an independent reader (GDAL/OGR) must find the same entities
+        expected_faces = sum(m.n_faces for m in bundle.surfaces)
+        if seen.n_lines != len(bundle.traces) or seen.n_polygons != expected_faces:
+            raise ValueError(
+                f"GDAL/OGR read {seen.n_lines} lines and {seen.n_polygons} polygons from the DXF, "
+                f"expected {len(bundle.traces)} and {expected_faces}"
+            )
         return [path]
 
     def read_back(self, directory: Path) -> InteropBundle:

@@ -14,6 +14,7 @@ from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.interchange import HoleTrace, InteropBundle
 from porphyry_geomodel.domain.mesh import SurfaceMesh
 from porphyry_geomodel.infrastructure.interop.common import bundle_of, safe_name
+from porphyry_geomodel.infrastructure.interop.independent_checks import omf_validate_file
 
 TRACES = "drillhole_traces"
 BLOCKS = "block_model"
@@ -97,6 +98,9 @@ class OmfExporter:
         project.validate()
         path = directory / f"{safe_name(bundle.project)}.omf"
         omf.OMFWriter(project, str(path))  # type: ignore[attr-defined]
+        problems = omf_validate_file(path)  # the saved file, re-read by the omf package
+        if problems:
+            raise ValueError(f"OMF validation reported problems: {problems[:3]}")
         return [path]
 
     def read_back(self, directory: Path) -> InteropBundle:
