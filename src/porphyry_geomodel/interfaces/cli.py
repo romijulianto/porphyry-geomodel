@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
-from porphyry_geomodel.interfaces import container
+from porphyry_geomodel.interfaces import container, gis_cli
 from porphyry_geomodel.interfaces.settings import Settings
 
 app = typer.Typer(
@@ -82,6 +82,9 @@ def composite(config: ConfigOption = DEFAULT_CONFIG) -> None:
     )
 
 
+gis_cli.register(app)
+
+
 @app.command(name="all")
 def run_all(config: ConfigOption = DEFAULT_CONFIG) -> None:
     """Run every implemented step in order (later phases extend this chain)."""
@@ -89,6 +92,7 @@ def run_all(config: ConfigOption = DEFAULT_CONFIG) -> None:
     validate(config)
     qaqc(config)
     composite(config)
+    gis_cli.run_chain(config)
 
 
 if __name__ == "__main__":  # pragma: no cover

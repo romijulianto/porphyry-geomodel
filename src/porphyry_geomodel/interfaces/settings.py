@@ -11,6 +11,7 @@ from porphyry_geomodel.application.settings import CompositeSettings, QaqcThresh
 from porphyry_geomodel.domain.compositing import CompositingParams
 from porphyry_geomodel.domain.grades import DetectionLimits
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
+from porphyry_geomodel.interfaces.gis_settings import GisSettings
 
 
 class _Model(BaseModel):
@@ -57,6 +58,7 @@ class Settings(BaseSettings):
     paths: PathsSettings = PathsSettings()
     qaqc: QaqcSettings = QaqcSettings()
     composite: CompositeConfig = CompositeConfig()
+    gis: GisSettings = GisSettings()
 
     @classmethod
     def from_yaml(cls, path: Path) -> "Settings":
