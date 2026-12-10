@@ -32,30 +32,33 @@ through several packages (database, 3D modelling, geostatistics, GIS, mine plann
 integrity, units or coordinates.
 
 **What the workflow does.** It generates a simplified but internally consistent synthetic deposit **with a known truth**, then
-treats it like a real project: validate and QA/QC the database, curate it with an audit log,
-desurvey and composite, build an implicit 3D geological model, estimate grades by ordinary kriging,
-validate the estimate against the truth, classify and report an illustrative resource, exchange the
-model with other mining software through open and documented formats, publish standards-checked GIS
-layers, rank drill targets, and deliver a web map, a 3D viewer and a technical report.
+treats it like a real project: receive collars as SRGI2013 GNSS fixes and downhole surveys in
+their instrument's north, validate and QA/QC the database, curate it with an audit log, load it
+into PostGIS, desurvey and composite, build an implicit 3D geological model with a fault
+interpreted from the data, estimate grades by ordinary kriging, validate the estimate against the
+truth, classify and report an illustrative resource, exchange the model with other mining software
+through open and documented formats, publish standards-checked GIS layers and a QGIS project, rank
+drill targets, and deliver a web map, a 3D viewer and a technical report.
 Because the truth is known, every step has a measurable result instead of an opinion.
 
-**Results** (default configuration: 120 holes, 28,905 assay samples plus 5,061 QC inserts; the hosted site is built from a coarser configuration, `configs/pages.yaml`, so its numbers differ, see [`docs/publish.md`](docs/publish.md)):
+**Results** (default configuration: 120 holes, 28,905 assay samples plus 5,061 QC inserts; the hosted site, its report and every figure here come from the same run of `configs/default.yaml`, see [`docs/publish.md`](docs/publish.md); the two training notebooks run the small configuration and say so):
 
 | Step | Result |
 |---|---|
-| Validation and curation | 46 issues found by the validator (27 errors, 0 left after curation); every treatment is logged as one of 59 queries with an owner (12 closed, 47 open); no hole excluded, and a frozen, versioned extract feeds the modelling |
-| QA/QC | The failed reference-material batch is quarantined and its bias quantified (+11.5 % Cu), 4 contaminated blanks and 2 mislabelled standards flagged, 52 re-assays requested; duplicate precision checked per type (field, coarse reject, pulp) |
-| Geological model | 97.4 % agreement with the logs and 98.5 % with the true geometry at 15,451 composites; 97.9 % lithology and 99.0 % weathering accuracy at 6,000 random points |
-| Estimation | Ordinary kriging on a 20 x 20 x 10 m parent chosen by neighbourhood analysis beats nearest neighbour in every domain: Cu RMSE 0.037 against 0.046 % at block support (19 % lower), correlation with the true grade 0.87; leave-one-hole-out cross-validation per domain |
-| Mean check | Kriged mean within 2.3 % of the nearest-neighbour declustered mean in the stock and the halo; the thin supergene blanket misses the 5 % gate (-6.2 % Cu) and the miss is reported, not tuned away (ADR-0007, ADR-0017) |
-| Illustrative resource statement | 78 Mt at 0.25 % Cu and 0.25 g/t Au (200 kt Cu, 620 koz Au) inside an illustrative pit shell above an NSR cut-off of US$9/t, with tonnage from the measured core densities; rounded to two significant figures and two decimals. **Synthetic data, illustrative only: not JORC 2012 or KCMI 2017 compliant, no Competent Person** |
-| Targeting | Fuzzy prospectivity against the true footprint: ROC AUC 0.977 (95 % seeded bootstrap interval 0.970 to 0.984 by cells, 0.960 to 0.994 by 100 m blocks) on only 18 positive cells (1.1 ha), 0.973 without the drilling-derived contact layer, 0.983 on average over four blocked spatial cross-validation folds that hold 2 to 10 positive cells each. The geochemical layer grids the soil survey alone; rock chips are posted as points. A consistency check, not a blind test: the surface data and the truth come from the same synthetic geometry |
+| Validation and curation | 46 issues found by the validator (27 errors, 0 left after curation); every treatment is logged as one of 103 queries with an owner (12 closed, 91 open), 44 of them magnetic survey azimuths interpolated where the field was disturbed; no hole excluded, and a frozen, versioned extract feeds the modelling |
+| Database and blind test | PostGIS schema with 14 code tables, CHECK constraints, 5 exclusion constraints against overlapping intervals, collars as `PointZ` on SRGI2013, a read-only and an editor role and an audit trigger; spatial SQL for permit overlap in hectares on the geography type, collars outside the permit, composites near the modelled stock and QC failures by batch; every GeoPackage layer loaded or skipped by name, tested live in CI. A blind defect set with its own seed and catalogue (87 defects of 23 types, some with no rule written for them): 61 found (70 %), 0 false positives |
+| QA/QC | The failed reference-material batch is quarantined and its bias quantified (+10.6 % Cu), 4 contaminated blanks and 2 mislabelled standards flagged, 52 re-assays requested; duplicate precision checked per type (field, coarse reject, pulp) |
+| Geological model | 97.4 % agreement with the logs and 98.4 % with the true geology at 15,451 composites, with a fault interpreted from the data (dip 70.5 degrees, throw 34 m), not taken from the generator; 97.9 % lithology and 99.0 % weathering accuracy at 6,000 random points; stock F1 0.85 against the true stock (gate 0.80) |
+| Estimation | Ordinary kriging on a 20 x 20 x 10 m parent chosen by neighbourhood analysis beats nearest neighbour in every domain: Cu RMSE 0.045 against 0.067 % at block support (32 % lower; inverse distance 0.046), correlation with the true grade 0.85; in the stock 0.158 against 0.236 (r 0.52); leave-one-hole-out cross-validation per domain; no block estimated more than 45 m below the drilling |
+| Mean check | Kriged mean within 4.4 % of the nearest-neighbour declustered mean in all four gated domains (stock, proximal and distal halo, supergene blanket); the 5 % gate passes everywhere (ADR-0007) |
+| Illustrative resource statement | 57 Mt at 0.25 % Cu and 0.25 g/t Au (140 kt Cu, 450 koz Au) inside an illustrative pit shell above an NSR cut-off of US$9/t: 56 Mt Indicated and 1.4 Mt Inferred at 0.18 % Cu, with tonnage from the measured core densities; a stock block more than 45 m from any stock intercept carries no class (ADR-0026); rounded to two significant figures and two decimals. **Synthetic data, illustrative only: not JORC 2012 or KCMI 2017 compliant, no Competent Person** |
+| Targeting | Fuzzy prospectivity against the true footprint: ROC AUC 0.983 (95 % seeded bootstrap interval 0.977 to 0.988 by cells, 0.969 to 0.996 by 100 m blocks) on only 18 positive cells (1.1 ha), 0.982 without the drilling-derived contact layer, 0.986 on average over four blocked spatial cross-validation folds that hold 2 to 10 positive cells each. The magnetic layer is the analytic signal of a field forward-modelled with the WMM inclination and total field. The geochemical layer grids the soil survey alone; rock chips are posted as points. A consistency check, not a blind test: the surface data and the truth come from the same synthetic geometry |
 | Interoperability | 6 export formats plus 4 package header profiles of the drillhole CSV, with self round-trip checks of the repository's own writers and readers (CSV, OMF, DXF, GOCAD TSurf, Surpac `.str` strings with the repository's own `.tri` table, block CSV with a JSON sidecar); dip sign and field names checked against vendor help for Leapfrog, Datamine and Micromine, Surpac unverified; no Surpac DTM is written; not tested in any mining package |
 | QGIS deliverables | `gis/qgis/` holds a QGIS 4.2.3 project (relative GeoPackage sources, A3 permit layout, one atlas page per drill target, rendered PNG and PDF) and a Processing model for permit overlap in hectares that matches the pipeline table within 0.0005 ha; built headless with a local QGIS, not a dependency of this package; a project saved by QGIS 4 may not open in QGIS 3.x (TD-025) |
-| GIS and geodesy | Project GeoPackage with 32 layers checked, 0 data-standard violations; deliverables in SRGI2013 / UTM 50S (EPSG:9490) with heights above EGM2008; collars delivered on SRGI2013 with ellipsoidal heights and downhole readings in their instrument's north, converted on load; mine grid fitted to control points (scale 1.0001765 +/- 4.1 ppm); CRS round trip below 0.0001 mm (a consistency check, not an accuracy check); a hand-coded transverse Mercator agrees with PROJ to below 1 micrometre |
+| GIS and geodesy | Project GeoPackage and field layers, 38 layers checked, 0 data-standard violations; deliverables in SRGI2013 / UTM 50S (EPSG:9490) with heights above EGM2008; collars delivered on SRGI2013 with ellipsoidal heights and downhole readings in their instrument's north, converted on load; mine grid fitted to control points (scale 1.0001765 +/- 4.1 ppm); CRS round trip below 0.0001 mm (a consistency check, not an accuracy check); a hand-coded transverse Mercator agrees with PROJ to below 1 micrometre |
 
 The one honest weakness is stated up front: the implicit model over-extends the porphyry stock
-(precision 0.75), which biases the estimate in that domain about 19 % high. See
+(precision 0.75), which biases the estimate in that domain about 20 % high (kriged 0.315 % Cu against a true 0.262 %). See
 [`docs/limitations.md`](docs/limitations.md).
 
 ## Skills demonstrated
@@ -64,13 +67,13 @@ Generic requirements of a senior GIS engineer in mineral exploration, and where 
 
 | Requirement | Where it is shown |
 |---|---|
-| Geoscience database design, PostGIS and SQL | [`sql/postgis/schema.sql`](sql/postgis/schema.sql) (constraints, foreign keys, exclusion constraint against overlapping intervals), `infrastructure/postgis.py`, live PostGIS job in [CI](.github/workflows/ci.yml); [`docs/data-dictionary.md`](docs/data-dictionary.md) |
-| QA/QC and data integrity | Validation rules and curation log (`application/validation/`, `domain/validation.py`, `domain/curation.py`), CRM, blank and duplicate review (`domain/qaqc.py`), training notebook 1 |
+| Geoscience database design, PostGIS and SQL | [`sql/postgis/schema.sql`](sql/postgis/schema.sql) (code tables, CHECK and foreign-key constraints, exclusion constraints against overlapping intervals), [`roles.sql`](sql/postgis/roles.sql) and [`audit.sql`](sql/postgis/audit.sql) (read-only and editor roles, audit trigger), [`views.sql`](sql/postgis/views.sql) and [`functions.sql`](sql/postgis/functions.sql) (overlap on geography, 3D distance to the stock TIN), `infrastructure/postgis.py`, live PostGIS job in [CI](.github/workflows/ci.yml); [`docs/data-dictionary.md`](docs/data-dictionary.md) |
+| QA/QC and data integrity | Validation rules and curation log (`application/validation/`, `domain/validation.py`, `domain/curation.py`), CRM, blank and duplicate review (`domain/qaqc.py`), training notebook 1, a blind defect set scored as measured ([`docs/data-quality.md`](docs/data-quality.md)) |
 | CRS, datums, transformations | `domain/crs.py`, `domain/helmert.py`, `domain/azimuth.py`, `domain/transverse_mercator.py`, `domain/plate_motion.py`, `infrastructure/crs_chain.py`: SRGI2013 / UTM 50S (EPSG:9490) as the project CRS, plate motion since the 2012.0 datum epoch from a cited model, orthometric heights above EGM2008 with an explicit vertical datum on every 3D layer, a mine grid fitted to control points, the azimuth chain from instrument to mine grid, legacy datums with the chosen operation and its accuracy recorded, geodesic against planar areas ([`docs/geodesy.md`](docs/geodesy.md), [`docs/data-standards.md`](docs/data-standards.md)) |
 | Spatial analysis and exploration targeting | Fuzzy-logic overlay and ROC validation (`domain/fuzzy.py`, `domain/targeting.py`, [`docs/targeting.md`](docs/targeting.md)), geochemistry and magnetics gridding |
 | 3D modelling interoperability | Open exchange formats documented for import into Leapfrog, Micromine, Datamine and Surpac (not tested in licensed software): OMF, DXF, GOCAD TSurf, Surpac-style string files, drillhole and block CSV with self round-trip tests and a UC-5 import-back ([`docs/interoperability.md`](docs/interoperability.md)) |
 | Resource modelling support | Domaining, declustering, variography, ordinary kriging, swath plots, validation against the truth, classification and grade-tonnage ([`docs/methodology.md`](docs/methodology.md)) |
-| Maps and regulatory layouts | A3 permit map with vertex table and geodesic area, synthetic overlays with an overlap table, drill plan, prospectivity map (`infrastructure/maps/`) |
+| Maps and regulatory layouts | A3 permit map with vertex table and geodesic area, synthetic overlays with an overlap table, drill plan, prospectivity map (`infrastructure/maps/`); a QGIS project with styled layers, an A3 layout, an atlas per drill target and a Processing model for the permit overlap, built headless with PyQGIS ([`gis/qgis/`](gis/qgis/README.md)); where the real Indonesian layers come from ([`docs/indonesian-data-sources.md`](docs/indonesian-data-sources.md)) |
 | Data standards | Naming, code lists, CRS and metadata rules as code, checked by `pgm standards check` ([`docs/data-standards.md`](docs/data-standards.md)) |
 | QField template and validating import (not field-tested) | Mapping template, constraints, generated sample dataset and validating import ([`docs/field-data.md`](docs/field-data.md)) |
 | Python automation | One `pgm` CLI for 20+ steps, typed config, deterministic seeds, 85 %+ coverage gate on domain and application |
@@ -106,12 +109,12 @@ official channels. Step-by-step mapping, delivery notes and comparison:
 - **Audit it.** [`docs/methodology.md`](docs/methodology.md) gives every step, parameter, number and
   the reason for each choice; [`docs/adr/`](docs/adr/) records the decisions, including why the
   global mean check compares kriging with the nearest-neighbour declustered mean (ADR-0007).
-- **Validation.** Kriging against the true field at block support: Cu bias +0.003 %, correlation
-  0.87; swath plots, a visual check section and leave-one-hole-out cross-validation accompany every
+- **Validation.** Kriging against the true field at block support: Cu bias +0.005 %, correlation
+  0.85; swath plots, a visual check section and leave-one-hole-out cross-validation accompany every
   domain.
 - **Limitations.** Synthetic data; the late porphyry phase and the breccia are modelled as part of
-  the stock; stock over-extension bias; part of the trend left in the halo variogram; supergene
-  mean gate missed; no change-of-support correction; illustrative economics, recoveries and
+  the stock; stock over-extension bias; part of the trend left in the halo variogram; one
+  variogram orientation per shell; no change-of-support correction; illustrative economics, recoveries and
   classification. Full list: [`docs/limitations.md`](docs/limitations.md).
 
 ## For engineers
@@ -134,7 +137,7 @@ flowchart TB
   ```bash
   uv sync
   uv run pgm all --config configs/ci-small.yaml    # about 1 minute, 16 holes
-  uv run pgm all --config configs/default.yaml     # full deposit, about 10 minutes
+  uv run pgm all --config configs/default.yaml     # full deposit, about 15 to 20 minutes
   uv run pgm site                                  # builds site/ (open site/index.html)
   uv run pgm --help                                # one command per step
   ```
