@@ -67,8 +67,9 @@ def test_overlapping_assay_interval_is_rejected(loaded: PostgisLoader) -> None:
             )
         ).one()
     insert = text(
-        "INSERT INTO geodb.dh_assay_tbl (sample_id, hole_id, from_m, to_m, cu_flag, au_flag) "
-        "VALUES (:s, :h, :f, :t, 'ok', 'ok')"
+        "INSERT INTO geodb.dh_assay_tbl "
+        "(sample_id, hole_id, from_m, to_m, cu_flag, au_flag, sample_status, qc_status) "
+        "VALUES (:s, :h, :f, :t, 'ok', 'ok', 'ASSAYED', 'accepted')"
     )
     with pytest.raises(IntegrityError, match="ex_assay_no_overlap"), loaded.engine.begin() as con:
         con.execute(
