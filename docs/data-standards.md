@@ -13,31 +13,32 @@ with code 1 on any violation. The rules, themes and code lists live in
 |---|---|---|
 | `pt` | Point | `3d` is appended when the geometry carries Z: `dh_composite_pt3d` |
 | `ln` | LineString | `dh_trace_ln3d` |
-| `pl` | Polygon | `permit_boundary_pl`, `target_drill_pl` |
+| `pl` | Polygon | `permit_boundary_pl`, `target_drill_pl`, `land_forest_pl` |
 | `tbl` | no geometry | attribute tables: `dh_assay_tbl` (never `tbl3d`) |
 
 | Theme | Content | Allowed EPSG |
 |---|---|---|
-| `dh` | drillholes: collars, traces, composites, downhole tables | 32750 |
-| `geol` | geology and model products | 32750 |
-| `geochem` | surface geochemistry | 32750 |
-| `geophys` | geophysical surveys | 32750 |
-| `bm` | block model products | 32750 |
-| `target` | targets and prospectivity | 32750 |
-| `permit` | permit boundary and vertices | 32750 |
+| `dh` | drillholes: collars, traces, composites, downhole tables | 9490 |
+| `geol` | geology and model products | 9490 |
+| `geochem` | surface geochemistry | 9490 |
+| `geophys` | geophysical surveys | 9490 |
+| `bm` | block model products | 9490 |
+| `target` | targets and prospectivity | 9490 |
+| `permit` | permit boundary and vertices | 9490 |
 | `ref` | regional and reference data | 4326 |
-| `field` | field data collection | 32750 or 4326 |
+| `field` | field data collection | 9490 or 4326 |
+| `land` | synthetic land-status overlays: forest area, spatial plan, neighbouring permit, parcels | 9490 |
 
 Examples: `dh_collar_pt`, `dh_trace_ln3d`, `geochem_soil_pt`, `geophys_mag_pt`,
-`target_drill_pl`, `permit_boundary_pl`, `ref_porphyry_deposit_pt`, `field_outcrop_pt`.
+`target_drill_pl`, `permit_boundary_pl`, `land_parcel_pl`, `ref_porphyry_deposit_pt`, `field_outcrop_pt`.
 The system table `meta_layer` is exempt.
 
 ## 2. Files
 
 | What | Pattern | Example |
 |---|---|---|
-| Project GeoPackage | `porphyry_geomodel.gpkg` (EPSG:32750 layers; the regional `ref_` layer is EPSG:4326) | `outputs/gis/porphyry_geomodel.gpkg` |
-| Rasters | `<theme>_<subject>_<what>[_<cell>].tif`, one band, CRS declared | `geophys_mag_tmi.tif`, `target_prospectivity.tif` |
+| Project GeoPackage | `porphyry_geomodel.gpkg` (EPSG:9490, SRGI2013 / UTM zone 50S; the regional `ref_` layer is EPSG:4326) | `outputs/gis/porphyry_geomodel.gpkg` |
+| Rasters | `<theme>_<subject>_<what>[_<cell>].tif`, one band, CRS declared | `geophys_mag_tmi.tif`, `geophys_mag_as.tif`, `target_prospectivity.tif` |
 | Web exports | `<layer>_wgs84.geojson` (EPSG:4326, RFC 7946) | `dh_collar_pt_wgs84.geojson` |
 | Maps | `<number>_<subject>_a3.pdf/.png` | `01_permit_a3.pdf` |
 | Field template | `field_mapping_template.gpkg` | `outputs/field/` |
@@ -55,6 +56,7 @@ filled from it):
 | `created` | ISO date `YYYY-MM-DD` |
 | `synthetic` | `1` for synthetic data, `0` for public data (e.g. the USGS regional deposits) |
 | `license` | non-empty (synthetic data: CC BY 4.0; public data keep their own license) |
+| `vertical_datum` | required for layers with a Z coordinate: the height reference (EGM2008 height, EPSG:3855, orthometric, and how RL relates to it) |
 
 ## 4. Required fields and code lists
 
@@ -72,6 +74,10 @@ only hold codes of that list. Attribute names are lowercase snake case, with uni
 | QC type | `qc_type.csv` | crm, blank, duplicate (as written in the QC table) |
 | hole type | `hole_type.csv` | DD, RC |
 | confidence | `confidence.csv` | HIGH, MED, LOW |
+| forest function | `forest_function.csv` | HK, HL, HPT, HP, HPK, APL |
+| borrow-use approval status | `ppkh_status.csv` | NOT_REQUIRED, REQUIRED_NOT_HELD, APPROVED_SYNTHETIC, NOT_PERMITTED |
+| spatial-plan zone | `plan_zone.csv` | MIN, PLANT, PROT, SETTLE |
+| parcel holder | `parcel_holder.csv` | COMMUNITY, PLANTATION_LEASE |
 
 ## 5. Rules checked by `pgm standards check`
 
@@ -85,9 +91,23 @@ only hold codes of that list. Attribute names are lowercase snake case, with uni
 | `STD-CODE` | values of code-list fields are in the list |
 | `STD-CRS-DECLARED` | every spatial layer declares an EPSG code |
 | `STD-CRS-ALLOWED` | the EPSG code is allowed for the theme |
+| `STD-VDATUM` | a layer with a Z coordinate names its vertical datum in `meta_layer.vertical_datum` |
 | `STD-META` | `meta_layer` row exists, is complete, ISO date, synthetic flag set, CRS consistent |
 | `STD-PK` | the key fields of `layer_keys.csv` exist and hold no duplicate key (the PostGIS primary keys; SQLite stores duplicates silently) |
 
 Each rule has a unit test with a fake inspector and an integration test against a deliberately
 broken copy of the produced GeoPackage (`tests/integration/gis/test_standards_check.py`). To add a
 rule, write a class with a `rule` attribute and a `check(ctx)` method and add it to `DEFAULT_RULES`.
+
+## 6. Coordinate reference system
+
+The horizontal datum of every deliverable is **SRGI2013 / UTM zone 50S (EPSG:9490)**; WGS 84
+(EPSG:4326) is kept only for the regional reference layer and the web GeoJSON. Heights are
+orthometric above EGM2008 (EPSG:3855), stated per 3D layer in `meta_layer.vertical_datum`
+(`STD-VDATUM`). The reasoning, the numbers at the site and the legacy datums are in
+`docs/geodesy.md` (ADR-0011).
+
+The layers of theme `land` are synthetic overlays (forest-area status with a borrow-use approval
+case, spatial plan, neighbouring permit, TM-3 parcels) and their titles say so; they are not
+statements about any real area. `permit_overlap_tbl` holds the overlap of the permit with them in
+hectares (ADR-0013).
