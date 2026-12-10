@@ -68,7 +68,7 @@ WEB_LAYERS: dict[str, tuple[str, ...] | None] = {
     "land_parcel_pl": ("zone_id", "holder_type", "overlap_ha_permit"),
     "land_neighbourpermit_pl": ("zone_id", "name", "overlap_ha_permit"),
     "permit_boundary_pl": None,
-    "dh_collar_pt": ("hole_id", "hole_type", "max_depth_m", "drilled_on"),
+    "dh_collar_pt3d": ("hole_id", "hole_type", "max_depth_m", "drilled_on"),
     "dh_trace_ln3d": ("hole_id", "max_depth_m"),
     "geochem_soil_pt": ("sample_id", "cu_ppm", "au_ppb", "mo_ppm"),
     "geochem_rockchip_pt": ("sample_id", "lith_code", "alteration", "cu_ppm", "au_ppb"),
@@ -246,7 +246,7 @@ class SiteBuilder:
             for name, keep in WEB_LAYERS.items()
             if name in present
         }
-        project = _bounds(layers, "permit_boundary_pl") or _bounds(layers, "dh_collar_pt")
+        project = _bounds(layers, "permit_boundary_pl") or _bounds(layers, "dh_collar_pt3d")
         if project is None:
             return []
         centre = [(project[0][0] + project[1][0]) / 2, (project[0][1] + project[1][1]) / 2]

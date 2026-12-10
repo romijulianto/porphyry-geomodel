@@ -1,7 +1,8 @@
 """Ports of the GIS, database, standards, targeting and field use cases (``typing.Protocol``)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -10,6 +11,7 @@ from numpy.typing import NDArray
 
 from porphyry_geomodel.application.gis_model import LayerData
 from porphyry_geomodel.domain.composite import Composite
+from porphyry_geomodel.domain.curation import Query
 
 if TYPE_CHECKING:
     from porphyry_geomodel.application.run_targeting import TargetingResult
@@ -126,6 +128,32 @@ class CompositeSource(Protocol):
 
     def load(self) -> Sequence[Composite]:
         """All composites (located and capped)."""
+        ...
+
+
+@dataclass(frozen=True)
+class ExtractRecord:
+    """One frozen modelling extract: its name, version, cut-off date and the manifest hashes."""
+
+    name: str
+    version: int
+    extract_date: date | None
+    sha256: str
+    n_holes: int
+    n_assays: int
+    n_low_confidence_holes: int
+    tables: Mapping[str, str]  # file name -> SHA-256
+
+
+class CurationRegisterSource(Protocol):
+    """Loads the curation query register and the extract manifest written by ``pgm curate``."""
+
+    def queries(self) -> Sequence[Query]:
+        """Every query raised to a data owner."""
+        ...
+
+    def extracts(self) -> Sequence[ExtractRecord]:
+        """The frozen extract versions with the SHA-256 of each file."""
         ...
 
 

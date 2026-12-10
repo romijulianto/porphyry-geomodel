@@ -49,7 +49,7 @@ def broken(gis_workspace: GisWorkspace, tmp_path_factory: pytest.TempPathFactory
         con.execute(
             "UPDATE meta_layer SET vertical_datum = '' WHERE layer_name = 'dh_composite_pt3d'"
         )  # STD-VDATUM
-        con.execute("DELETE FROM meta_layer WHERE layer_name = 'dh_collar_pt'")  # STD-META
+        con.execute("DELETE FROM meta_layer WHERE layer_name = 'dh_collar_pt3d'")  # STD-META
         con.execute(
             "UPDATE meta_layer SET license = '' WHERE layer_name = 'dh_trace_ln3d'"
         )  # STD-META
@@ -68,7 +68,7 @@ def broken(gis_workspace: GisWorkspace, tmp_path_factory: pytest.TempPathFactory
         (StandardRule.PRIMARY_KEY, "dh_assay_tbl"),
         (StandardRule.CRS_ALLOWED, "dh_wrongcrs_pt"),
         (StandardRule.CRS_DECLARED, "dh_nocrs_pt"),
-        (StandardRule.METADATA, "dh_collar_pt"),
+        (StandardRule.METADATA, "dh_collar_pt3d"),
         (StandardRule.METADATA, "dh_trace_ln3d"),
         (StandardRule.VERTICAL_DATUM, "dh_composite_pt3d"),
     ],

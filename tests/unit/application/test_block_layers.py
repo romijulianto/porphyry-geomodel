@@ -12,6 +12,7 @@ from porphyry_geomodel.domain.block_model import BlockModelDefinition
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.interchange import SurfaceFootprint
+from porphyry_geomodel.domain.mesh import SurfaceMesh
 
 TRANSFORM = MineGridTransform(1000.0, 2000.0, 790000.0, 9540000.0, 27.0, rl_offset=1000.0)
 
@@ -137,3 +138,40 @@ def test_a_block_model_without_grades_yields_no_block_layers() -> None:
 
     uc = BuildBlockLayers(Ungraded(), FakeTracer(), None, TRANSFORM, 32750, BlockLayerParams(), ())
     assert uc.execute() == []
+
+
+class StockMesh:
+    """One tetrahedral shell (4 triangles) 1000 m RL up, in the mine grid."""
+
+    def load(self) -> SurfaceMesh:
+        v = np.array(
+            [
+                [1000.0, 2000.0, 1010.0],
+                [1040.0, 2000.0, 1010.0],
+                [1000.0, 2040.0, 1010.0],
+                [1000.0, 2000.0, 1050.0],
+            ]
+        )
+        f = np.array([[0, 1, 2], [0, 1, 3], [1, 2, 3], [0, 2, 3]])
+        return SurfaceMesh("stock_contact", v, f)
+
+
+def test_the_stock_tin_is_one_polygon_z_per_triangle_in_utm_and_elevation() -> None:
+    """AC57: the stock surface is loaded as triangles so PostGIS can measure 3D distances to it."""
+    uc = BuildBlockLayers(
+        Blocks(), FakeTracer(), None, TRANSFORM, 32750, BlockLayerParams(), (), StockMesh()
+    )
+    tin = {layer.name: layer for layer in uc.execute()}["geol_stock_tin_pl3d"]
+    assert tin.geometry_type == "Polygon Z"
+    assert tin.epsg == 32750
+    assert tin.n_features == 4
+    assert tin.columns["surface"] == ["stock_contact"] * 4
+    assert tin.columns["triangle_no"] == [1, 2, 3, 4]
+    # the base triangle is a right triangle with 40 m legs (the transform is a similarity)
+    assert tin.columns["area_m2"][0] == pytest.approx(800.0 * TRANSFORM.scale**2, rel=1e-3)
+    e, n = TRANSFORM.to_utm(1000.0, 2000.0)
+    assert tin.geometries is not None
+    # RL 1010 m is elevation 10 m; the ring is closed with the first vertex
+    assert tin.geometries[0].startswith(f"POLYGON Z (({e:.4f} {n:.4f} 10.0000,")
+    assert tin.geometries[0].count(f"{e:.4f} {n:.4f} 10.0000") == 2
+    assert tin.vertical_datum is not None

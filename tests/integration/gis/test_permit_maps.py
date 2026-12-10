@@ -267,7 +267,7 @@ def test_qgis_styles_are_well_formed_and_cover_the_main_layers() -> None:
 
     styles = Path(__file__).resolve().parents[3] / "gis" / "styles"
     names = {p.stem for p in styles.glob("*.qml")}
-    expected = {"dh_collar_pt", "dh_trace_ln3d", "geochem_soil_pt", "target_drill_pl"}
+    expected = {"dh_collar_pt3d", "dh_trace_ln3d", "geochem_soil_pt", "target_drill_pl"}
     assert expected <= names
     for qml in styles.glob("*.qml"):
         root = ET.parse(qml).getroot()

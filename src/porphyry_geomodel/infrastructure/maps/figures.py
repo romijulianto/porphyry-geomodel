@@ -98,7 +98,7 @@ def load_map_data(
         grid, data, _ = read_geotiff(prospectivity_tif)
         pros = (grid, data)
     return MapData(
-        collars=_read(gpkg, "dh_collar_pt", available),
+        collars=_read(gpkg, "dh_collar_pt3d", available),
         traces=_read(gpkg, "dh_trace_ln3d", available),
         soil=_read(gpkg, "geochem_soil_pt", available),
         rock=_read(gpkg, "geochem_rockchip_pt", available),

@@ -25,6 +25,7 @@ from porphyry_geomodel.application.geodesy_report import (
     GeodesyParams,
     ReportGeodesy,
 )
+from porphyry_geomodel.application.gis_model import LayerData
 from porphyry_geomodel.application.import_field_data import ImportFieldData
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
 from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
@@ -38,6 +39,7 @@ from porphyry_geomodel.infrastructure.csv_repository import (
     CsvDrillholeRepository,
     CuratedCsvRepository,
 )
+from porphyry_geomodel.infrastructure.curation_register import CsvCurationRegister
 from porphyry_geomodel.infrastructure.datums import (
     HorizontalDatumSpec,
     LegacyDatumSpec,
@@ -68,6 +70,7 @@ from porphyry_geomodel.infrastructure.overlay_measure import (
 from porphyry_geomodel.infrastructure.raster import Grid
 from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
+from porphyry_geomodel.infrastructure.stock_surface import NpzStockSurface
 from porphyry_geomodel.infrastructure.surface_store import SurfaceCsvStore
 from porphyry_geomodel.infrastructure.synthetic.field_sample import (
     FieldSampleConfig,
@@ -241,6 +244,10 @@ def build_layer_builder(settings: Settings) -> BuildProjectLayers:
         build_transform(settings),
         settings.gis.crs.utm_epsg,
         settings.gis.geodb.trace_step_m,
+        settings.detection_limits(),
+        register=CsvCurationRegister(
+            curated_dir(settings), settings.paths.outputs_dir / "curation"
+        ),
     )
 
 
@@ -278,6 +285,7 @@ def build_block_layers(settings: Settings) -> BuildBlockLayers:
         settings.gis.crs.utm_epsg,
         BlockLayerParams(b.min_cu_pct, b.stride, b.contour_levels_pct, b.slice_interval_m),
         sections,
+        NpzStockSurface(out / "model", settings.modelling.interop.footprint_surface),
     )
 
 
@@ -286,8 +294,27 @@ def block_model_exists(settings: Settings) -> bool:
     return (settings.paths.outputs_dir / "model" / "block_model.csv").exists()
 
 
-def load_postgis(settings: Settings) -> dict[str, int]:
-    """Create the schema and load the same layers into PostGIS (optional extra ``postgis``)."""
+def collect_layers(settings: Settings) -> list[LayerData]:
+    """Every layer the project holds: drillholes, QC and register, surface data, permit, overlays
+    and, when the model step has run, the block, contour and stock-surface layers."""
+    utm = settings.gis.crs.utm_epsg
+    layers, _ = build_layer_builder(settings).execute(build_crs_report(settings).execute())
+    permit = build_permit(settings).execute()
+    layers += permit_layers(permit, utm)
+    zones, overlaps = analyse_overlaps(settings, permit)
+    measure = ShapelyOverlayMeasure(build_crs_chain(settings), PyprojGeodesicArea())
+    layers += overlay_layers(zones, overlaps, measure, utm)
+    if block_model_exists(settings):
+        layers += build_block_layers(settings).execute()
+    return layers
+
+
+def load_postgis(settings: Settings) -> tuple[dict[str, int], dict[str, str]]:
+    """Create the schema and load every layer into PostGIS (optional extra ``postgis``).
+
+    Returns the row count per loaded table and the layers left out on purpose, with the reason.
+    A layer that is neither loaded nor on the skip list raises ``UnknownLayerError``.
+    """
     import os
 
     from porphyry_geomodel.infrastructure.postgis import PostgisLoader
@@ -296,11 +323,12 @@ def load_postgis(settings: Settings) -> dict[str, int]:
     dsn = os.environ.get(env)
     if not dsn:
         raise SystemExit(f"environment variable {env} is not set (see docker/compose.postgis.yml)")
-    layers, _ = build_layer_builder(settings).execute()
+    layers = collect_layers(settings)
     loader = PostgisLoader(dsn)
     loader.reset()
     loader.create_schema()
-    return loader.load(layers)
+    counts = loader.load(layers)
+    return counts, loader.skipped
 
 
 def build_standards_check() -> CheckStandards:
