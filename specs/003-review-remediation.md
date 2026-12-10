@@ -114,8 +114,8 @@ configuration unless stated. Numbers: `docs/methodology.md`.
 | AC34-AC44 | Met | SRGI2013 (EPSG:9490), EGM2008 with `STD-VDATUM`, scale factor, Helmert mine grid, azimuth chain, legacy datums, WIUP-style permit with PP 96/2021 only, synthetic overlays, map furniture, analytic-signal magnetics, targeting validation (ADR-0011 to ADR-0013). Open items in TD-012 |
 | AC45-AC53 | Met | Realistic generator, logging errors, weathering and relief, extra tables, query register and frozen extract, acting QA/QC, no unconfirmed Surpac DTM, independent interop checks and block CSV sidecar (ADR-0014 to ADR-0016). Open items in TD-011, TD-014 |
 | AC54 | Met locally | Merged; pipeline exit 0 on default, ci-small and pages with 0 standards violations; figures and documents regenerated |
-| AC55 | Met locally, CI pending | ruff, format, mypy, import-linter, pytest with the coverage gate pass; no new dependency. Green CI, including the PostGIS job with SRID 9490 (TD-013), is confirmed only after the push |
-| AC56 | Not started | Needs a blind reviewer after publication |
+| AC55 | Met | ruff, format, mypy, import-linter, pytest with the coverage gate pass; no new dependency. CI green on 8439b5d, including the PostGIS job with SRID 9490, after one test fix for the new NOT NULL status columns |
+| AC56 | Met: 7/10, below target | The blind re-review on 37c4dd3 scored 7/10 (weighted 7.5); its gaps drive spec 004 |
 
 Carried over from spec 001: the AC9 mean gate is met in the stock and the halo but **missed in the
 supergene blanket** on the default data (TD-017). The threshold is unchanged; the miss is reported.
