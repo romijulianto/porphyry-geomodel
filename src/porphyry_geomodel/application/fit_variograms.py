@@ -5,7 +5,9 @@ sheet is unfolded against its base (``UnfoldedFrame``) before the fit and the fr
 with the fit so the estimate uses the same coordinates. The duplicates falling in the domain
 give the measurement-error floor of the nugget. Gold is fitted in the orientation found for
 copper, so both elements share one search ellipsoid per domain, unless that orientation
-fails the acceptance criteria for gold; gold then gets its own fans.
+fails the acceptance criteria for gold; gold then gets its own fans. A fan orientation is kept
+only when the data support a model in it that passes the acceptance criteria: otherwise
+(sparse data, where a fan is noise) the geological orientation (``azimuth_deg``, flat) is used.
 """
 
 from dataclasses import replace
@@ -33,6 +35,8 @@ from porphyry_geomodel.domain.variography import (
     measurement_nugget,
     relative_error_variance,
 )
+
+GEOLOGY_FALLBACK = "geology: no fit in a fan orientation passes the acceptance criteria"
 
 
 class FitVariograms:
@@ -103,11 +107,23 @@ class FitVariograms:
                 ds.domain, element, xyz, values, p, ds.hole_index, ds.along_m, ds.lengths,
                 floor, orientation, thin,
             )  # fmt: skip
-            fit = self._fitter.fit(request)
+            first = self._fitter.fit(request)
+            fit = first
             if orientation is not None and not _passed(fit):
                 own = self._fitter.fit(replace(request, orientation=None))
                 if _passed(own) or _worst(own) < _worst(fit):
                     fit = own
+            if p.use_fans and not _passed(fit):
+                # an orientation comes from the fans only when the data support a model that
+                # passes: otherwise the geological orientation steers the model and the search
+                prior = (p.azimuth_deg, 0.0, 0.0)
+                fit = (
+                    first
+                    if orientation == prior
+                    else self._fitter.fit(replace(request, orientation=prior))
+                )
+                meta = {**fit.model.meta, "orientation_from": GEOLOGY_FALLBACK}
+                fit = replace(fit, model=replace(fit.model, meta=meta))
             fit = replace(fit, frame=frame)
             out[(ds.domain, element)] = fit
             if orientation is None:

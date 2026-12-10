@@ -646,3 +646,36 @@ def test_gold_gets_its_own_orientation_when_the_copper_one_fails_its_acceptance(
     au = [r for r in fitter.requests if r.domain == "POR_HYP" and r.element == "au"]
     assert [r.orientation is None for r in au] == [False, True]
     assert fits[("POR_HYP", "au")].assessment.passed  # type: ignore[union-attr]
+
+
+class GeologyOnlyFitter(RecordingFitter):
+    """Fits in a fan orientation never pass the acceptance; the geological orientation does."""
+
+    def fit(self, request: VariogramRequest) -> FittedVariogram:
+        fit = super().fit(request)
+        o = request.orientation
+        if o is not None:
+            model = replace(fit.model, azimuth_deg=o[0], plunge_deg=o[1], rotation_deg=o[2])
+            fit = replace(fit, model=model)
+        passed = o == (315.0, 0.0, 0.0)
+        assessment = FitAssessment((0.05 if passed else 0.2,), 1.0, True, True, FitCriteria())
+        return replace(fit, assessment=assessment)
+
+
+def test_a_fan_orientation_that_no_fit_confirms_falls_back_to_the_geological_one() -> None:
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    fitter = GeologyOnlyFitter()
+    fits = FitVariograms(fitter, VariographyParams(min_composites=10)).execute(eda)
+    cu = [r.orientation for r in fitter.requests if r.domain == "POR_HYP" and r.element == "cu"]
+    assert cu == [None, (315.0, 0.0, 0.0)]
+    fit = fits[("POR_HYP", "cu")]
+    assert fit.assessment is not None
+    assert fit.assessment.passed
+    m = fit.model
+    assert (m.azimuth_deg, m.plunge_deg, m.rotation_deg) == (315.0, 0.0, 0.0)
+    assert m.meta["orientation_from"].startswith("geology")
+    # gold starts in the copper orientation, now the geological one, and passes there
+    au = [r.orientation for r in fitter.requests if r.domain == "POR_HYP" and r.element == "au"]
+    assert au == [(315.0, 0.0, 0.0)]
