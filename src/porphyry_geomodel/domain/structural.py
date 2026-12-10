@@ -14,8 +14,10 @@ needs, so that no information outside the drillhole database enters the model:
 A fault, when one is interpreted, is an *input* (``FaultSurface``): the host and dyke contacts of
 the hanging wall are moved back by the throw before the planes are fitted ("unfault, model,
 refault") and the modeller applies the same shift to query points. The stock is younger than the
-fault and is not shifted. Faults are not inferred from the picks, and a fault that is not given is
-not modelled.
+fault and is not shifted. The modeller does not look for faults: the plane is interpreted
+beforehand from the broken core and the offset host contact
+(:mod:`porphyry_geomodel.domain.fault_interpretation`, spec 004 AC73), and a fault that is not
+given is not modelled. The generator's true plane is never an input.
 """
 
 from dataclasses import dataclass, field

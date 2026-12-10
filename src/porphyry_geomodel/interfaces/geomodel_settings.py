@@ -1,11 +1,14 @@
 """Configuration of the Phase 2 steps: curation, structural model, block model, views, exchange."""
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from porphyry_geomodel.application.build_geological_model import FaultPlan
 from porphyry_geomodel.application.settings import QaqcThresholds
 from porphyry_geomodel.domain.curation import CurationParams
+from porphyry_geomodel.domain.fault_interpretation import FaultCriteria, perturbed_fault
 from porphyry_geomodel.domain.structural import FaultSurface
 
 
@@ -37,21 +40,82 @@ class CurationSettings(_Model):
 
 
 class FaultSettings(_Model):
-    """An interpreted normal fault given to the model as an input (not inferred from the picks).
+    """Where the model's fault comes from (spec 004 AC73, ADR-0024).
 
-    A plane through ``point`` (mine grid E, N, RL) dipping ``dip_deg`` toward ``dip_azimuth_deg``;
-    the hanging wall (the dip-direction side) dropped by ``throw_m``. Without it the model does not
-    know about the fault and the host contact and dyke are fitted across it.
+    The generator's fault plane is never given to the model: the true geology is used only to
+    measure the model, never to build it.
+
+    - ``derived`` (default): the fault is interpreted from the data. Core runs of fresh rock with
+      recovery below ``max_recovery_pct`` and RQD below ``max_rqd_pct`` are fault rock; a plane is
+      fitted through them and the throw is read from the host contact picked on either side
+      (``domain.fault_interpretation``). If that interpretation fails its checks (``min_holes``,
+      ``max_rms_m``, ``min_picks_per_side``, ``min_throw_m``, ``min_throw_t``), the stated plane
+      below is used when one is given, otherwise the model has no fault; the report says which.
+    - ``plane``: the stated plane (``point`` in mine grid E, N, RL, ``dip_deg`` toward
+      ``dip_azimuth_deg``, the hanging wall dropped by ``throw_m``); with ``perturb`` it is first
+      shifted by ``perturbation`` (dip degrees, position along the normal in metres, throw in
+      metres) with seeded signs, a deliberately wrong interpretation.
+    - ``none``: no fault.
+
+    ``sensitivity`` rebuilds the model with the fault shifted by ``perturbation`` one parameter
+    at a time, and without it, and reports the agreement of each (``fault_sensitivity.md``).
     """
 
-    point: tuple[float, float, float]
-    dip_deg: float
-    dip_azimuth_deg: float
-    throw_m: float
+    method: Literal["derived", "plane", "none"] = "derived"
+    max_recovery_pct: float = 75.0
+    max_rqd_pct: float = 30.0
+    min_holes: int = 4
+    max_rms_m: float = 10.0
+    min_picks_per_side: int = 3
+    min_throw_m: float = 5.0
+    min_throw_t: float = 2.0
+    point: tuple[float, float, float] | None = None
+    dip_deg: float | None = None
+    dip_azimuth_deg: float | None = None
+    throw_m: float | None = None
+    perturb: bool = False
+    perturbation: tuple[float, float, float] = (10.0, 25.0, 15.0)
+    perturbation_seed: int = 20261211
+    sensitivity: bool = True
 
-    def surface(self) -> FaultSurface:
-        """The domain fault surface."""
-        return FaultSurface.from_dip(self.point, self.dip_deg, self.dip_azimuth_deg, self.throw_m)
+    def _plane(self) -> tuple[FaultSurface, str] | None:
+        if self.point is None or self.dip_deg is None or self.dip_azimuth_deg is None:
+            return None
+        throw = self.throw_m or 0.0
+        if not self.perturb:
+            return FaultSurface.from_dip(self.point, self.dip_deg, self.dip_azimuth_deg, throw), ""
+        surface, applied = perturbed_fault(
+            self.point, self.dip_deg, self.dip_azimuth_deg, throw, self.perturbation,
+            self.perturbation_seed,
+        )  # fmt: skip
+        note = (
+            f"perturbed by {applied[0]:+g} deg of dip, {applied[1]:+g} m along the normal and "
+            f"{applied[2]:+g} m of throw (seed {self.perturbation_seed})"
+        )
+        return surface, note
+
+    def plan(self) -> FaultPlan:
+        """The application's fault plan."""
+        plane = self._plane()
+        surface, note = plane if plane is not None else (None, "")
+        criteria = FaultCriteria(
+            max_recovery_pct=self.max_recovery_pct,
+            max_rqd_pct=self.max_rqd_pct,
+            min_holes=self.min_holes,
+            max_rms_m=self.max_rms_m,
+            min_picks_per_side=self.min_picks_per_side,
+            min_throw_m=self.min_throw_m,
+            min_throw_t=self.min_throw_t,
+        )
+        if self.method == "plane" and surface is None:
+            raise ValueError("fault method 'plane' needs point, dip_deg and dip_azimuth_deg")
+        return FaultPlan(
+            method=self.method,
+            criteria=criteria,
+            plane=surface if self.method == "plane" else None,
+            fallback=surface if self.method == "derived" else None,
+            note=note,
+        )
 
 
 class ModelSettings(_Model):
@@ -69,11 +133,13 @@ class ModelSettings(_Model):
     holdout_every: int = 5
     min_agreement: float = 0.9
     audit_points: int = 6000
-    # the fault of the Bukit Hijau project as interpreted from the logs and the surface mapping;
-    # ``fault: null`` runs the model without it (a test pins this plane to the synthetic one)
-    fault: FaultSettings | None = FaultSettings(
-        point=(10123.74, 20123.74, 1250.0), dip_deg=70.0, dip_azimuth_deg=45.0, throw_m=35.0
-    )
+    # interpreted from the data (broken core and the offset host contact); ``fault: null`` runs
+    # the model without one. No plane of the generator is configured anywhere (spec 004 AC73).
+    fault: FaultSettings | None = Field(default_factory=FaultSettings)
+    # spec 004 AC74: the modelled stock against the true stock (synthetic data only), next to the
+    # AC7 agreement gate; ``pgm model`` exits 1 below it. Set just below the measured result so a
+    # regression fails; it is not a quality target (methodology Section 5).
+    min_stock_f1: float = 0.80
 
 
 class BlockSettings(_Model):

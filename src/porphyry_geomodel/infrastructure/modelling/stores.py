@@ -8,7 +8,11 @@ from pathlib import Path
 
 import numpy as np
 
-from porphyry_geomodel.application.build_geological_model import Agreement, ModelValidation
+from porphyry_geomodel.application.build_geological_model import (
+    Agreement,
+    FaultSensitivityRow,
+    ModelValidation,
+)
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.mesh import SurfaceMesh
 from porphyry_geomodel.domain.structural import LITHOLOGY_CODES, StructuralInputs
@@ -29,10 +33,13 @@ def _agreement_rows(name: str, a: Agreement | None) -> list[str]:
 class FileModelReportStore:
     """``model_validation.json``, ``model_report.md`` and the contact/orientation CSVs."""
 
-    def __init__(self, directory: Path, min_agreement: float = 0.9) -> None:
-        """Write below ``directory``; ``min_agreement`` is the AC7 threshold shown in the report."""
+    def __init__(
+        self, directory: Path, min_agreement: float = 0.9, min_stock_f1: float = 0.0
+    ) -> None:
+        """Write below ``directory``; the AC7 and stock F1 (AC74) thresholds go in the report."""
         self._dir = directory
         self._min = min_agreement
+        self._min_f1 = min_stock_f1
 
     def save(self, report: object, inputs: StructuralInputs) -> None:
         """Persist the validation and the structural input data."""
@@ -61,6 +68,38 @@ class FileModelReportStore:
         (self._dir / "model_report.md").write_text(
             self._markdown(report), encoding="utf-8", newline="\n"
         )
+
+    def _stock_gate(self, v: ModelValidation) -> list[str]:
+        """The stock geometry gate (spec 004 AC74), measured against the synthetic truth."""
+        f1 = v.audit.get("POR_f1")
+        if f1 is None:
+            return []
+        passed = f1 >= self._min_f1
+        return [
+            f"- Stock geometry (F1 of the modelled against the true stock >= {self._min_f1:.2f}): "
+            f"{'PASS' if passed else 'FAIL'} (F1 {f1:.3f}, IoU {v.audit.get('POR_iou', float('nan')):.3f}, "
+            f"precision {v.audit.get('POR_precision', float('nan')):.3f}, recall "
+            f"{v.audit.get('POR_recall', float('nan')):.3f}; synthetic data only)"
+        ]
+
+    @staticmethod
+    def _fault_lines(v: ModelValidation) -> list[str]:
+        f = v.fault
+        if not f:
+            return []
+        line = f"- Fault: {f.get('source')}"
+        if "dip_deg" in f:
+            line += (
+                f"; dip {float(f['dip_deg']):.1f} deg toward N{float(f['dip_azimuth_deg']):.0f}, "  # type: ignore[arg-type]
+                f"throw {float(f['throw_m']):.1f} m"  # type: ignore[arg-type]
+            )
+            if "throw_se_m" in f:
+                line += f" (standard error {float(f['throw_se_m']):.1f} m)"  # type: ignore[arg-type]
+        if f.get("reason"):
+            line += f". Evidence: {f['reason']}"
+        if f.get("note"):
+            line += f" ({f['note']})"
+        return [line + "."]
 
     @staticmethod
     def _truth_section(v: ModelValidation) -> list[str]:
@@ -94,6 +133,8 @@ class FileModelReportStore:
             f"- Holes used: {v.n_holes}; contacts picked: {v.n_contacts}",
             f"- AC7 (lithology agreement at composites >= {self._min:.0%}): "
             f"{'PASS' if passed else 'FAIL'} ({_pct(v.lithology.fraction)})",
+            *self._stock_gate(v),
+            *self._fault_lines(v),
             "",
             "| Test | Composites | Agreement | By logged unit |",
             "|---|---:|---:|---|",
@@ -119,6 +160,75 @@ class FileModelReportStore:
                     f"- {logged}: " + ", ".join(f"{k} {n}" for k, n in sorted(row.items()))
                 )
         return "\n".join(lines) + "\n"
+
+
+class FileFaultSensitivityWriter:
+    """``fault_sensitivity.csv`` and ``fault_sensitivity.md`` (spec 004 AC73)."""
+
+    def __init__(self, directory: Path) -> None:
+        """Write below ``directory`` (``outputs/model``)."""
+        self._dir = directory
+
+    def write(self, rows: Sequence[FaultSensitivityRow]) -> None:
+        """One row per fault variant: the plane, the agreement with logs and truth, the audit."""
+        self._dir.mkdir(parents=True, exist_ok=True)
+        keys = (
+            "lithology_accuracy",
+            "lithology_accuracy_near_fault",
+            "VCL_f1_near_fault",
+            "POR_f1",
+        )
+        header = ["variant", "dip_deg", "dip_azimuth_deg", "throw_m", "lithology_vs_logs",
+                  "lithology_vs_truth", *keys]  # fmt: skip
+        table = []
+        for r in rows:
+            dip = az = throw = float("nan")
+            if r.surface is not None:
+                n = np.array(r.surface.normal)
+                dip = float(np.degrees(np.arccos(np.clip(n[2], -1.0, 1.0))))
+                az = float(np.degrees(np.arctan2(n[0], n[1])) % 360.0)
+                throw = r.surface.throw_m
+            table.append(
+                [
+                    r.variant,
+                    dip,
+                    az,
+                    throw,
+                    r.lithology_vs_logs,
+                    r.lithology_vs_truth,
+                    *(r.audit.get(k, float("nan")) for k in keys),
+                ]
+            )
+        with (self._dir / "fault_sensitivity.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, lineterminator="\n")
+            w.writerow(header)
+            w.writerows([[row[0], *(f"{v:.4f}" for v in row[1:])] for row in table])
+        lines = [
+            "# Fault position sensitivity (synthetic, fictional deposit)",
+            "",
+            "The model is rebuilt with the interpreted fault shifted one parameter at a time, and "
+            "without a fault. Agreement with the logs is what a modeller can measure; the other "
+            "columns are measured against the generator's true geology (synthetic data only), on "
+            "points within 100 m of the holes and, for the near-fault columns, also within 50 m "
+            "of the true fault plane. The true fault is never an input to the model.",
+            "",
+            "| Variant | Dip (deg) | Throw (m) | Lithology vs logs | vs truth | Accuracy, all | "
+            "Accuracy near the fault | Host-unit F1 near the fault | Stock F1 |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for row in table:
+            lines.append(
+                f"| {row[0]} | {_f(row[1], 1)} | {_f(row[3], 1)} | {_pct(row[4])} | "
+                f"{_pct(row[5])} | {_pct(row[6])} | {_pct(row[7])} | {_f(row[8], 3)} | "
+                f"{_f(row[9], 3)} |"
+            )
+        (self._dir / "fault_sensitivity.md").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
+        )
+
+
+def _f(v: float, digits: int) -> str:
+    return "n/a" if v != v else f"{v:.{digits}f}"
 
 
 class FileBlockModelStore:
