@@ -1,0 +1,103 @@
+"""Injection of data defects with an exact record of what was injected.
+
+Every interval defect goes to a different hole, so a root cause is reported once and the
+validator count per type can be compared with the manifest.
+"""
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from porphyry_geomodel.domain.validation import DefectType
+from porphyry_geomodel.infrastructure.synthetic.config import DefectCounts
+
+Tables = dict[str, pd.DataFrame]
+Details = dict[str, list[dict[str, Any]]]
+
+
+def _take(pool: list[str], n: int, label: str) -> list[str]:
+    if len(pool) < n:
+        raise ValueError(f"not enough holes left to inject {n} x {label}")
+    taken = pool[:n]
+    del pool[:n]
+    return taken
+
+
+def inject_defects(tables: Tables, counts: DefectCounts, rng: np.random.Generator) -> Details:
+    """Mutate the (string-formatted) tables in place and return per-type injection details."""
+    assay, collar, survey = tables["assay"], tables["collar"], tables["survey"]
+    details: Details = {}
+    pool = [str(h) for h in rng.permutation(sorted(collar["hole_id"].unique()))]
+    by_hole = assay.groupby("hole_id").indices
+
+    def interval_row(hole: str, position: int) -> int:
+        rows = by_hole[hole]
+        return int(rows[position if position >= 0 else len(rows) + position])
+
+    for hole in _take(pool, counts.overlapping_interval, "overlap"):
+        row = interval_row(hole, int(rng.integers(5, len(by_hole[hole]) - 5)))
+        assay.loc[row, "to_m"] += 1.0
+        details.setdefault(DefectType.OVERLAPPING_INTERVAL, []).append(
+            {"hole_id": hole, "sample_id": assay.loc[row, "sample_id"]}
+        )
+    for hole in _take(pool, counts.interval_gap, "gap"):
+        row = interval_row(hole, int(rng.integers(5, len(by_hole[hole]) - 5)))
+        assay.loc[row, "from_m"] += 0.6
+        details.setdefault(DefectType.INTERVAL_GAP, []).append(
+            {"hole_id": hole, "sample_id": assay.loc[row, "sample_id"]}
+        )
+    for hole in _take(pool, counts.from_ge_to, "from>=to"):
+        row = interval_row(hole, int(rng.integers(5, len(by_hole[hole]) - 5)))
+        f, t = assay.loc[row, "from_m"], assay.loc[row, "to_m"]
+        assay.loc[row, ["from_m", "to_m"]] = [t, f]
+        details.setdefault(DefectType.FROM_GE_TO, []).append(
+            {"hole_id": hole, "sample_id": assay.loc[row, "sample_id"]}
+        )
+    for hole in _take(pool, counts.interval_beyond_depth, "beyond depth"):
+        row = interval_row(hole, -1)
+        assay.loc[row, "to_m"] += 2.0
+        details.setdefault(DefectType.INTERVAL_BEYOND_DEPTH, []).append(
+            {"hole_id": hole, "sample_id": assay.loc[row, "sample_id"]}
+        )
+    for hole in _take(pool, counts.missing_survey, "missing survey"):
+        tables["survey"] = survey = survey[survey["hole_id"] != hole]
+        details.setdefault(DefectType.MISSING_SURVEY, []).append({"hole_id": hole})
+    for hole in _take(pool, counts.duplicate_collar, "duplicate collar"):
+        dup = collar[collar["hole_id"] == hole].copy()
+        dup["x_mine"] = dup["x_mine"] + 0.8
+        collar = pd.concat([collar, dup], ignore_index=True)
+        details.setdefault(DefectType.DUPLICATE_COLLAR, []).append({"hole_id": hole})
+    for hole in _take(pool, counts.collar_elevation_outlier, "elevation outlier"):
+        idx = collar.index[collar["hole_id"] == hole][0]
+        collar.loc[idx, "z_rl"] += counts.elevation_shift_m
+        details.setdefault(DefectType.COLLAR_ELEVATION_OUTLIER, []).append({"hole_id": hole})
+    tables["collar"] = collar
+
+    qc = tables["qc"]
+    protected = set(qc["parent_sample_id"]) | set(qc["preceding_sample_id"])
+    free = assay.index[~assay["sample_id"].isin(protected)].to_numpy()
+    free = rng.permutation(free)
+
+    pairs = free[: 2 * counts.duplicate_sample_id].reshape(-1, 2)
+    for first, second in pairs:
+        assay.loc[second, "sample_id"] = assay.loc[first, "sample_id"]
+        details.setdefault(DefectType.DUPLICATE_SAMPLE_ID, []).append(
+            {"sample_id": assay.loc[first, "sample_id"]}
+        )
+    remaining = free[2 * counts.duplicate_sample_id :]
+    au_numeric = assay.loc[remaining, "au_ppm"].astype(float)
+    lowest = au_numeric.sort_values(kind="stable").index[: counts.bdl_string]
+    for row in lowest:
+        assay.loc[row, "au_ppm"] = "<0.005"
+        details.setdefault(DefectType.BDL_STRING, []).append(
+            {"sample_id": assay.loc[row, "sample_id"], "element": "au"}
+        )
+    rest = [r for r in remaining if r not in set(lowest)]
+    for k, row in enumerate(rest[: counts.sentinel_value]):
+        element = "cu_pct" if k % 2 == 0 else "au_ppm"
+        assay.loc[row, element] = "-99"
+        details.setdefault(DefectType.SENTINEL_VALUE, []).append(
+            {"sample_id": assay.loc[row, "sample_id"], "element": element}
+        )
+    return details

@@ -1,0 +1,32 @@
+# Small, fast configuration for CI and tests. Outputs go to git-ignored directories.
+synth:
+  seed: 20261210
+  grade:
+    mode_no: 200
+  drilling:
+    n_holes: 16
+    pad_spacing: 90.0
+    ellipse_major: 330.0
+    ellipse_minor: 220.0
+    depth_min: 150.0
+    depth_max: 300.0
+  defects:
+    overlapping_interval: 1
+    interval_gap: 1
+    from_ge_to: 1
+    interval_beyond_depth: 1
+    missing_survey: 1
+    duplicate_collar: 1
+    duplicate_sample_id: 1
+    bdl_string: 2
+    sentinel_value: 2
+    collar_elevation_outlier: 1
+    biased_crm_batch: 1
+    blank_contamination: 2
+  truth:
+    spacing: 40.0
+paths:
+  raw_dir: data/processed/ci-small/raw
+  truth_dir: data/processed/ci-small/truth
+  processed_dir: data/processed/ci-small
+  outputs_dir: outputs/ci-small

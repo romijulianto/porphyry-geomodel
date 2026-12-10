@@ -1,0 +1,238 @@
+{
+  "counts": {
+    "bdl_string": 12,
+    "biased_crm_batch": 1,
+    "blank_contamination": 4,
+    "collar_elevation_outlier": 1,
+    "duplicate_collar": 2,
+    "duplicate_sample_id": 4,
+    "from_ge_to": 4,
+    "interval_beyond_depth": 3,
+    "interval_gap": 6,
+    "missing_survey": 2,
+    "overlapping_interval": 6,
+    "sentinel_value": 6
+  },
+  "defect_free": false,
+  "details": {
+    "bdl_string": [
+      {
+        "element": "au",
+        "sample_id": "S004353"
+      },
+      {
+        "element": "au",
+        "sample_id": "S014725"
+      },
+      {
+        "element": "au",
+        "sample_id": "S017197"
+      },
+      {
+        "element": "au",
+        "sample_id": "S011520"
+      },
+      {
+        "element": "au",
+        "sample_id": "S015695"
+      },
+      {
+        "element": "au",
+        "sample_id": "S010814"
+      },
+      {
+        "element": "au",
+        "sample_id": "S003640"
+      },
+      {
+        "element": "au",
+        "sample_id": "S015692"
+      },
+      {
+        "element": "au",
+        "sample_id": "S007047"
+      },
+      {
+        "element": "au",
+        "sample_id": "S010823"
+      },
+      {
+        "element": "au",
+        "sample_id": "S004364"
+      },
+      {
+        "element": "au",
+        "sample_id": "S008683"
+      }
+    ],
+    "biased_crm_batch": [
+      {
+        "batch_id": "B0663"
+      }
+    ],
+    "blank_contamination": [
+      {
+        "sample_id": "Q000051"
+      },
+      {
+        "sample_id": "Q000003"
+      },
+      {
+        "sample_id": "Q000099"
+      },
+      {
+        "sample_id": "Q000009"
+      }
+    ],
+    "collar_elevation_outlier": [
+      {
+        "hole_id": "BH027"
+      }
+    ],
+    "duplicate_collar": [
+      {
+        "hole_id": "BH083"
+      },
+      {
+        "hole_id": "BH041"
+      }
+    ],
+    "duplicate_sample_id": [
+      {
+        "sample_id": "S006390"
+      },
+      {
+        "sample_id": "S008025"
+      },
+      {
+        "sample_id": "S021481"
+      },
+      {
+        "sample_id": "S000986"
+      }
+    ],
+    "from_ge_to": [
+      {
+        "hole_id": "BH049",
+        "sample_id": "S013247"
+      },
+      {
+        "hole_id": "BH014",
+        "sample_id": "S003924"
+      },
+      {
+        "hole_id": "BH109",
+        "sample_id": "S026697"
+      },
+      {
+        "hole_id": "BH116",
+        "sample_id": "S028041"
+      }
+    ],
+    "interval_beyond_depth": [
+      {
+        "hole_id": "BH069",
+        "sample_id": "S018195"
+      },
+      {
+        "hole_id": "BH075",
+        "sample_id": "S019541"
+      },
+      {
+        "hole_id": "BH100",
+        "sample_id": "S024915"
+      }
+    ],
+    "interval_gap": [
+      {
+        "hole_id": "BH023",
+        "sample_id": "S006618"
+      },
+      {
+        "hole_id": "BH060",
+        "sample_id": "S015894"
+      },
+      {
+        "hole_id": "BH030",
+        "sample_id": "S008465"
+      },
+      {
+        "hole_id": "BH012",
+        "sample_id": "S003314"
+      },
+      {
+        "hole_id": "BH119",
+        "sample_id": "S028529"
+      },
+      {
+        "hole_id": "BH073",
+        "sample_id": "S019018"
+      }
+    ],
+    "missing_survey": [
+      {
+        "hole_id": "BH070"
+      },
+      {
+        "hole_id": "BH111"
+      }
+    ],
+    "overlapping_interval": [
+      {
+        "hole_id": "BH066",
+        "sample_id": "S017299"
+      },
+      {
+        "hole_id": "BH034",
+        "sample_id": "S009438"
+      },
+      {
+        "hole_id": "BH081",
+        "sample_id": "S020906"
+      },
+      {
+        "hole_id": "BH117",
+        "sample_id": "S028188"
+      },
+      {
+        "hole_id": "BH032",
+        "sample_id": "S008953"
+      },
+      {
+        "hole_id": "BH039",
+        "sample_id": "S010752"
+      }
+    ],
+    "sentinel_value": [
+      {
+        "element": "cu_pct",
+        "sample_id": "S021894"
+      },
+      {
+        "element": "au_ppm",
+        "sample_id": "S013696"
+      },
+      {
+        "element": "cu_pct",
+        "sample_id": "S011035"
+      },
+      {
+        "element": "au_ppm",
+        "sample_id": "S022226"
+      },
+      {
+        "element": "cu_pct",
+        "sample_id": "S018603"
+      },
+      {
+        "element": "au_ppm",
+        "sample_id": "S015396"
+      }
+    ]
+  },
+  "n_batches": 724,
+  "n_holes": 120,
+  "n_qc_samples": 4344,
+  "n_samples": 28952,
+  "seed": 20261210
+}

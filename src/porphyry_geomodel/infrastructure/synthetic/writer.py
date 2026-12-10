@@ -1,0 +1,25 @@
+"""Write a synthetic dataset: CSV tables and manifest to ``raw``, the true field to ``truth``."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from porphyry_geomodel.infrastructure.synthetic.generator import TABLE_NAMES, SyntheticDataset
+
+
+def write_dataset(dataset: SyntheticDataset, raw_dir: Path, truth_dir: Path | None) -> None:
+    """Write deterministic files (LF endings, fixed decimals) so the same seed gives equal bytes."""
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    for name in TABLE_NAMES:
+        dataset.tables[name].to_csv(
+            raw_dir / f"{name}.csv", index=False, float_format="%.2f", lineterminator="\n"
+        )
+    (raw_dir / "manifest.json").write_text(
+        json.dumps(dataset.manifest, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    if dataset.truth and truth_dir is not None:
+        truth_dir.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(truth_dir / "true_field.npz", **dataset.truth)

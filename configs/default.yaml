@@ -1,0 +1,49 @@
+# Default configuration: the full Bukit Hijau synthetic deposit (fictional).
+# Every unspecified value falls back to the documented default in the code.
+synth:
+  seed: 20261210
+  mine_grid:
+    centre_e: 10000.0       # false origin: no negative coordinates
+    centre_n: 20000.0
+    rl_offset: 1000.0       # RL = elevation + 1000 m
+    rotation_deg_to_utm: 27.0   # used by the CRS chain in Phase 4
+  drilling:
+    n_holes: 120
+    pad_spacing: 90.0
+    depth_min: 250.0
+    depth_max: 600.0
+    sample_length: 2.0
+    survey_interval: 30.0
+  qaqc:
+    batch_size: 40
+  defects:
+    overlapping_interval: 6
+    interval_gap: 6
+    from_ge_to: 4
+    interval_beyond_depth: 3
+    missing_survey: 2
+    duplicate_collar: 2
+    duplicate_sample_id: 4
+    bdl_string: 12
+    sentinel_value: 6
+    collar_elevation_outlier: 1
+    biased_crm_batch: 1
+    blank_contamination: 4
+  truth:
+    spacing: 10.0
+paths:
+  raw_dir: data/raw
+  truth_dir: data/raw/truth
+  processed_dir: data/processed
+  outputs_dir: outputs
+qaqc:
+  warn_sd: 2.0
+  fail_sd: 3.0
+  blank_multiplier: 5.0
+  duplicate_hard_max: 0.10
+composite:
+  length_m: 4.0
+  min_residual_fraction: 0.5
+  min_coverage_fraction: 0.5
+  cap_cu_percentile: 99.5
+  cap_au_percentile: 99.5
