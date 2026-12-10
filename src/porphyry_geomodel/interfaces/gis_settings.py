@@ -248,7 +248,7 @@ class OverlayPolygonSettings(_Model):
     code: str
     name: str
     ring: list[tuple[float, float]]
-    ppkh_status: str = ""  # forest only: borrow-use approval status (synthetic)
+    ppkh_status: str = ""  # forest only: forest-area use approval (PPKH) status (synthetic)
 
 
 class ParcelSettings(_Model):
@@ -278,16 +278,16 @@ class OverlaySettings(_Model):
         OverlayPolygonSettings(
             zone_id="KH-02",
             code="HP",
-            name="Production forest with borrow-use approval (synthetic PPKH case)",
+            name="Production forest with a forest-area use approval (synthetic PPKH case)",
             ring=_rect(-700.0, 600.0, -150.0, 1400.0),
             ppkh_status="APPROVED_SYNTHETIC",
         ),
         OverlayPolygonSettings(
             zone_id="KH-03",
             code="HL",
-            name="Protection forest (synthetic): no mining",
+            name="Protection forest (synthetic): open-pit mining prohibited",
             ring=_rect(900.0, -1400.0, 1700.0, -500.0),
-            ppkh_status="NOT_PERMITTED",
+            ppkh_status="OPEN_PIT_PROHIBITED",
         ),
     ]
     # Zones of one kind never overlap, so the classes add up to the permit area. The river

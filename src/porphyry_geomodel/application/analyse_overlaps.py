@@ -1,8 +1,13 @@
 """Use case: overlap of the permit with synthetic constraint layers, in hectares per category.
 
-The overlays are SYNTHETIC and fictional: forest-area status (including a borrow-use approval
-case in the style of a PPKH), a spatial-plan (RTRW-style) zoning, a neighbouring permit and land
-parcels quoted on the TM-3 grid. Nothing here is a statement about a real area.
+The overlays are SYNTHETIC and fictional: forest-area status (including a forest-area use
+approval case in the style of a PPKH), a spatial-plan (RTRW-style) zoning, a neighbouring permit
+and land parcels quoted on the TM-3 grid. Nothing here is a statement about a real area.
+
+The protection-forest note follows UU 41/1999 Pasal 38(4), unchanged in substance by UU 6/2023:
+open-pit mining is prohibited in Hutan Lindung. PP 23/2021 Pasal 92(1)(b) allows only underground
+mining there, and Pasal 94(1) requires a Persetujuan Penggunaan Kawasan Hutan (PPKH). Sources
+and access dates: docs/indonesian-data-sources.md.
 """
 
 from collections.abc import Sequence
@@ -24,10 +29,13 @@ class OverlayKind(StrEnum):
 
 NOTES = {
     ("forest_area", "HPT", "REQUIRED_NOT_HELD"): (
-        "borrow-use approval (PPKH) needed before any ground disturbance; not held"
+        "forest-area use approval (PPKH) needed before any ground disturbance; not held"
     ),
-    ("forest_area", "HP", "APPROVED_SYNTHETIC"): "borrow-use approval held (synthetic case)",
-    ("forest_area", "HL", "NOT_PERMITTED"): "protection forest: no mining in this synthetic case",
+    ("forest_area", "HP", "APPROVED_SYNTHETIC"): "forest-area use approval held (synthetic case)",
+    ("forest_area", "HL", "OPEN_PIT_PROHIBITED"): (
+        "protection forest: open-pit mining prohibited (UU 41/1999 Pasal 38(4)); underground "
+        "mining only, under a PPKH (PP 23/2021 Pasal 92 and 94)"
+    ),
     ("forest_area", "APL", ""): "outside the forest area (remainder of the permit)",
     ("spatial_plan", "NONE", ""): "no zone assigned in the synthetic plan",
 }
