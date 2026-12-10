@@ -42,6 +42,10 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     estimation = tmp_path / "outputs" / "estimation"
     assert (estimation / "resource_report.md").exists()
     assert (estimation / "variograms" / "variogram_models.csv").exists()
+    # the curated density table sets the tonnage of the domains it samples well enough
+    report = (estimation / "resource_report.md").read_text(encoding="utf-8")
+    assert "Density by estimation domain" in report
+    assert "| measured |" in report
     assert "estimate: done" in result.output
     # block model, contours, sections and the imported stock surface reach the GeoPackage
     import pyogrio

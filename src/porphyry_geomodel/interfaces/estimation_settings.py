@@ -133,6 +133,9 @@ class ResourceSettings(_Model):
     density_hypogene: dict[str, float] = Field(
         default_factory=lambda: {"AND": 2.70, "VCL": 2.60, "POR": 2.65, "DYK": 2.70}
     )
+    # an estimation domain takes the mean of the curated density table from this count on;
+    # below it, the assumed density above stays (and the report says so)
+    density_min_measurements: int = Field(default=30, ge=2)
     indicated_max_distance_m: float = 70.0
     indicated_min_holes: int = 3
     indicated_min_slope: float = 0.5

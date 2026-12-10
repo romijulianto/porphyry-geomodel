@@ -1,14 +1,18 @@
 """Composition root of the Phase 3 steps (estimation, validation, resource report)."""
 
+from dataclasses import replace
 from pathlib import Path
 
 from porphyry_geomodel.application.analyse_contacts import AnalyseContacts
 from porphyry_geomodel.application.analyse_domains import AnalyseDomains
 from porphyry_geomodel.application.analyse_neighbourhood import AnalyseNeighbourhood
 from porphyry_geomodel.application.estimate_grades import EstimateGrades
+from porphyry_geomodel.application.estimation_models import ResourceParams
 from porphyry_geomodel.application.fit_variograms import FitVariograms
 from porphyry_geomodel.application.report_resources import ReportResources
 from porphyry_geomodel.application.validate_estimate import ValidateEstimate
+from porphyry_geomodel.domain.database import DrillholeDatabase
+from porphyry_geomodel.domain.density import density_samples_by_domain, summarise_densities
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.csv_repository import CuratedDataMissingError
 from porphyry_geomodel.infrastructure.estimation.estimators import (
@@ -90,13 +94,37 @@ def build_grade_store(settings: Settings) -> FileGradeBlockStore:
     return FileGradeBlockStore(model_dir(settings))
 
 
+def _curated(settings: Settings) -> DrillholeDatabase | None:
+    """The curated database, or ``None`` when estimation runs without a curation run."""
+    try:
+        return curated_repository(settings).load()
+    except CuratedDataMissingError:
+        return None
+
+
 def low_confidence_holes(settings: Settings) -> frozenset[str]:
     """Holes whose orientation is the plan (curation flag): their blocks are capped in class."""
-    try:
-        database = curated_repository(settings).load()
-    except CuratedDataMissingError:
-        return frozenset()  # estimation without a curation run: nothing is flagged
+    database = _curated(settings)
+    if database is None:
+        return frozenset()  # nothing is flagged
     return frozenset(c.hole_id for c in database.collars if c.survey_confidence == "LOW")
+
+
+def resource_params(settings: Settings) -> ResourceParams:
+    """Resource parameters with the measured densities of the curated density table.
+
+    A domain with fewer than ``density_min_measurements`` measurements keeps its assumed density;
+    without a curation run every domain does.
+    """
+    params = settings.estimation.resource_params()
+    database = _curated(settings)
+    if database is None:
+        return params
+    minimum = settings.estimation.resource.density_min_measurements
+    samples = density_samples_by_domain(database.densities, database.lithologies)
+    measured = summarise_densities(samples, minimum)
+    density = replace(params.density, measured=measured, min_measurements=minimum)
+    return replace(params, density=density)
 
 
 def build_estimator(settings: Settings) -> EstimateGrades:
@@ -109,7 +137,7 @@ def build_estimator(settings: Settings) -> EstimateGrades:
             "idw": InverseDistanceEstimator(),
         },
         e.search_rule(),
-        e.resource_params(),
+        resource_params(settings),
         low_confidence_holes(settings),
     )
 
@@ -132,7 +160,7 @@ def build_resource_report(settings: Settings) -> ReportResources:
     out = estimation_dir(settings)
     return ReportResources(
         build_grade_store(settings),
-        e.resource_params(),
+        resource_params(settings),
         FileResourceWriter(out, out / "validation.json", e.ofr_file),
         MaxFlowClosureSolver(),
     )

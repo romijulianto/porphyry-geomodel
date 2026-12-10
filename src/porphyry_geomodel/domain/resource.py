@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
+from porphyry_geomodel.domain.density import DomainDensity
+from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, block_domain_index
 from porphyry_geomodel.domain.structural import AIR, LITHOLOGY_CODES, WEATHERING_CODES
 
 Array = NDArray[np.float64]
@@ -26,7 +28,13 @@ OZ_PER_GRAM = 1.0 / 31.1034768
 
 @dataclass(frozen=True)
 class DensityTable:
-    """In-situ dry bulk density (t/m3): by weathering zone, and by lithology where hypogene."""
+    """In-situ dry bulk density (t/m3) of the blocks.
+
+    ``weathered`` and ``hypogene`` are the assumed densities: by weathering zone, and by
+    lithology where hypogene. ``measured`` holds the core measurements per estimation domain
+    (:mod:`porphyry_geomodel.domain.density`); a domain whose measurements are ``used`` takes
+    their mean, every other domain keeps the assumed density.
+    """
 
     weathered: dict[str, float] = field(
         default_factory=lambda: {"LCH": 2.30, "OXD": 2.40, "SUP": 2.50}
@@ -34,6 +42,8 @@ class DensityTable:
     hypogene: dict[str, float] = field(
         default_factory=lambda: {"AND": 2.70, "VCL": 2.60, "POR": 2.65, "DYK": 2.70}
     )
+    measured: tuple[DomainDensity, ...] = ()
+    min_measurements: int = 30  # the count from which ``measured`` was marked ``used``
 
     def of_blocks(self, lithology: NDArray[np.int8], weathering: NDArray[np.int8]) -> Array:
         """Density per block (``nan`` for air)."""
@@ -42,8 +52,18 @@ class DensityTable:
             for i, lith in enumerate(LITHOLOGY_CODES):
                 sel = (lithology == i) & (weathering == j)
                 out[sel] = self.hypogene[lith] if w == "HYP" else self.weathered[w]
+        if any(m.used for m in self.measured):
+            domain = block_domain_index(lithology, weathering)
+            for m in self.measured:
+                if m.used:
+                    out[domain == ALL_DOMAINS.index(m.domain)] = m.mean
         out[(lithology == AIR) | (weathering == AIR)] = np.nan
         return out
+
+    def source(self, domain: str) -> str:
+        """``measured`` when the domain takes the mean of its measurements, else ``assumed``."""
+        used = any(m.used and m.domain == domain for m in self.measured)
+        return "measured" if used else "assumed"
 
 
 @dataclass(frozen=True)

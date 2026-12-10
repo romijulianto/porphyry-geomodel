@@ -12,11 +12,12 @@ from porphyry_geomodel.application.estimation_models import (
     UNITS,
     EdaResult,
     EstimationResult,
+    ResourceParams,
     ResourceResult,
     ValidationResult,
 )
 from porphyry_geomodel.domain.blocks import BlockModel
-from porphyry_geomodel.domain.estimation_domains import MAIN_DOMAINS
+from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, MAIN_DOMAINS
 from porphyry_geomodel.domain.resource import ResourceRow
 from porphyry_geomodel.infrastructure.estimation import charts, eda_charts
 from porphyry_geomodel.infrastructure.formatting import significant as _sig
@@ -523,10 +524,14 @@ class FileResourceWriter:
             "sub-blocks inherit the parent estimate of their domain, so the volume at contacts is "
             "resolved at sub-block size. The POR / HALO boundary is hard or soft as the contact "
             "analysis decides (`contact_report.md`); the barren dyke is waste and is not estimated.",
-            f"- Tonnage: block volume x in-situ density: leached cap {p.density.weathered['LCH']}, oxide "
-            f"{p.density.weathered['OXD']}, supergene {p.density.weathered['SUP']} t/m3; hypogene by "
-            f"lithology: andesite {p.density.hypogene['AND']}, volcaniclastics {p.density.hypogene['VCL']}, "
-            f"porphyry {p.density.hypogene['POR']} t/m3 (assumed, not measured).",
+            "- Tonnage: block volume x in-situ dry bulk density. An estimation domain with enough "
+            "core measurements (Archimedes, wax-coated where porous; curated density table) takes "
+            "their mean; any other domain keeps the assumed density: leached cap "
+            f"{p.density.weathered['LCH']}, oxide {p.density.weathered['OXD']}, supergene "
+            f"{p.density.weathered['SUP']} t/m3; hypogene by lithology: andesite "
+            f"{p.density.hypogene['AND']}, volcaniclastics {p.density.hypogene['VCL']}, porphyry "
+            f"{p.density.hypogene['POR']}, dyke {p.density.hypogene['DYK']} t/m3. The table "
+            "below says which applies.",
             f"- Classes: **Indicated** if at least {rules.indicated_min_holes} holes lie within "
             f"{rules.indicated_max_distance_m:g} m on average (mean distance from the block to the nearest "
             f"sample of each of its three nearest holes) and the Cu slope of regression is at least "
@@ -552,6 +557,7 @@ class FileResourceWriter:
         ]
         lines += [f"| {k} | {_sig(v / 1e6)} |" for k, v in res.classification.items() if v > 0]
         lines += [f"| Dyke waste (not estimated) | {_sig(res.waste_tonnes / 1e6)} |", ""]
+        lines += _density_section(p)
         if self._validation is not None and self._validation.exists():
             lines += self._quality_section(json.loads(self._validation.read_text(encoding="utf-8")))
         lines += [
@@ -633,3 +639,29 @@ class FileResourceWriter:
                 )
         lines += ["", "Details: `validation_report.md`.", ""]
         return lines
+
+
+def _density_section(p: ResourceParams) -> list[str]:
+    """Measured or assumed density per estimation domain (the tonnage of section 1)."""
+    measured = {m.domain: m for m in p.density.measured}
+    lines = [
+        "### Density by estimation domain",
+        "",
+        "| Domain | Measurements | Mean (t/m3) | Used |",
+        "|---|---:|---:|---|",
+    ]
+    for name in ALL_DOMAINS:
+        m = measured.get(name)
+        n = m.n if m is not None else 0
+        mean = _f(m.mean, 2) if m is not None and m.n else "n/a"
+        lines.append(f"| {name} | {n} | {mean} | {p.density.source(name)} |")
+    assumed = [n for n in ALL_DOMAINS if p.density.source(n) == "assumed"]
+    if not p.density.measured:
+        lines += ["", "No curated density table was found: every domain uses the assumed density."]
+    elif assumed:
+        lines += [
+            "",
+            f"Fewer than {p.density.min_measurements} measurements in {', '.join(assumed)}: "
+            "these domains use the assumed density above.",
+        ]
+    return [*lines, ""]
