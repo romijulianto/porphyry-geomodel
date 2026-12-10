@@ -2,6 +2,13 @@
 
 from dataclasses import dataclass
 
+from porphyry_geomodel.domain.core_records import (
+    AlterationInterval,
+    CoreRun,
+    DensityMeasurement,
+    MultiElement,
+    SequentialCopper,
+)
 from porphyry_geomodel.domain.drillhole import (
     Assay,
     Collar,
@@ -23,6 +30,11 @@ class DrillholeDatabase:
     lithologies: tuple[LithologyInterval, ...]
     qc_samples: tuple[QcSample, ...] = ()
     crms: tuple[Crm, ...] = ()
+    alterations: tuple[AlterationInterval, ...] = ()
+    core_runs: tuple[CoreRun, ...] = ()
+    densities: tuple[DensityMeasurement, ...] = ()
+    sequential_cu: tuple[SequentialCopper, ...] = ()
+    multi_element: tuple[MultiElement, ...] = ()
 
     def build_drillholes(self) -> tuple[list[Drillhole], dict[str, str]]:
         """Assemble aggregates; holes that violate integrity are rejected with the reason.

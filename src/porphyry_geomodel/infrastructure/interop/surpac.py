@@ -1,4 +1,4 @@
-"""Surpac string (.str) and DTM (.dtm) writers and readers.
+"""Surpac-style string (.str) and project triangle table (.tri) writers and readers.
 
 String file (``.str``, free-format ASCII, comma separated)::
 
@@ -11,11 +11,19 @@ String file (``.str``, free-format ASCII, comma separated)::
 Surpac orders coordinates northing (Y), easting (X), elevation (Z). Strings of one kind share a
 string number; the end-of-string record separates them.
 
-DTM: this project writes a text string/DTM pair that follows the publicly described layout:
-``<name>.str`` holds the triangle vertices (string 1, one string, 1-based point numbers by record
-order) and ``<name>.dtm`` is an ASCII triangle table ``tri_no, p1, p2, p3``. The pair is covered
-by a round-trip test with the reader below; it has *not* been validated in Surpac, and no claim is
-made here about how Surpac itself stores or checks its own files.
+Surfaces: a Surpac ``.dtm`` is not written. The text layout this module once wrote under that
+extension could not be confirmed from an official GEOVIA/Dassault specification (the vendor help
+describes the file formats, but only third-party pages were reachable when this was checked, and
+those describe the DTM as a binary file that refers to a ``.str`` of vertices). A file that
+carries the ``.dtm`` extension but is not what the package reads would mislead, so the repository's
+own triangle table is named ``<name>.tri`` (``tri_no, p1, p2, p3``, 1-based, next to the
+``<name>.str`` of its vertices). It is a project format that happens to reuse the ``.str``
+layout for vertices; to bring a surface into Surpac, import the DXF or TSurf instead and let the
+package build its own DTM.
+
+The ``.str`` record layout follows what public third-party documentation describes (see below);
+it has not been checked against the vendor manual or opened in Surpac, so the files are labelled
+"string-style text" in the docs and are covered by a round-trip test of this module only.
 
 References: Surpac string-file layout as described in the public Kirra documentation
 (brentbuffham.github.io/kirra-docs, Surpac DTM/STR import: Y/X/Z order, 1-based indices,
@@ -78,35 +86,35 @@ def read_str(path: Path) -> list[tuple[int, str, np.ndarray]]:
     return strings
 
 
-def write_dtm(mesh: SurfaceMesh, directory: Path) -> list[Path]:
-    """Write ``<name>.str`` (vertices) and ``<name>.dtm`` (triangles) for one surface."""
+def write_triangles(mesh: SurfaceMesh, directory: Path) -> list[Path]:
+    """Write ``<name>.str`` (vertices) and ``<name>.tri`` (triangles) for one surface."""
     base = safe_name(mesh.name)
-    str_path, dtm_path = directory / f"{base}.str", directory / f"{base}.dtm"
+    str_path, tri_path = directory / f"{base}.str", directory / f"{base}.tri"
     write_str(str_path, [(1, mesh.name, mesh.vertices)], mesh.name)
-    lines = [f"{mesh.name}, {_HEADER_DATE}, triangle file for {base}.str,", f"{mesh.n_faces}"]
+    lines = [f"{mesh.name}, {_HEADER_DATE}, triangle table for {base}.str,", f"{mesh.n_faces}"]
     lines += [f"{i + 1}, {a + 1}, {b + 1}, {c + 1}" for i, (a, b, c) in enumerate(mesh.faces)]
-    dtm_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    return [str_path, dtm_path]
+    tri_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return [str_path, tri_path]
 
 
-def read_dtm(dtm_path: Path) -> SurfaceMesh:
-    """Read a ``.dtm`` together with the ``.str`` of the same name."""
-    lines = dtm_path.read_text(encoding="utf-8").splitlines()
+def read_triangles(tri_path: Path) -> SurfaceMesh:
+    """Read a ``.tri`` together with the ``.str`` of the same name."""
+    lines = tri_path.read_text(encoding="utf-8").splitlines()
     name = lines[0].split(",")[0].strip()
     faces = np.array(
         [[int(v) - 1 for v in ln.split(",")[1:4]] for ln in lines[2:] if ln.strip()], dtype=np.int64
     ).reshape(-1, 3)
-    strings = read_str(dtm_path.with_suffix(".str"))
+    strings = read_str(tri_path.with_suffix(".str"))
     return SurfaceMesh(name, strings[0][2], faces)
 
 
 class SurpacExporter:
-    """``InteropExporter`` for Surpac: traces and section lines as strings, surfaces as DTMs."""
+    """``InteropExporter`` for Surpac: traces and section lines as strings, surfaces as string plus triangle table."""
 
     format_name = "surpac"
 
     def export(self, bundle: InteropBundle, directory: Path) -> list[Path]:
-        """Write ``drillhole_traces.str``, ``section_lines.str`` and one ``.str/.dtm`` pair per surface."""
+        """Write ``drillhole_traces.str``, ``section_lines.str`` and one ``.str/.tri`` pair per surface."""
         directory.mkdir(parents=True, exist_ok=True)
         paths: list[Path] = []
         if bundle.traces:
@@ -126,7 +134,7 @@ class SurpacExporter:
             )
             paths.append(path)
         for mesh in bundle.surfaces:
-            paths += write_dtm(mesh, directory)
+            paths += write_triangles(mesh, directory)
         return paths
 
     def read_back(self, directory: Path) -> InteropBundle:
@@ -137,9 +145,9 @@ class SurpacExporter:
             for _, hole_id, xyz in read_str(trace_file):
                 seg = np.linalg.norm(np.diff(xyz, axis=0), axis=1)
                 traces.append(HoleTrace(hole_id, np.r_[0.0, np.cumsum(seg)], xyz))
-        surfaces = [read_dtm(p) for p in sorted(directory.glob("*.dtm"))]
+        surfaces = [read_triangles(p) for p in sorted(directory.glob("*.tri"))]
         return bundle_of(traces, surfaces)
 
     def read_surface(self, path: Path) -> SurfaceMesh:
-        """``SurfaceImporter`` entry point (a ``.dtm`` with its ``.str`` beside it)."""
-        return read_dtm(path)
+        """``SurfaceImporter`` entry point (a ``.tri`` with its ``.str`` beside it)."""
+        return read_triangles(path)

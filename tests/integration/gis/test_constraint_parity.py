@@ -70,8 +70,21 @@ CHECKS: dict[str, tuple[str, Callable[[Row], bool]]] = {
     ),
     "dip_deg BETWEEN -90 AND 90": ("dh_survey_tbl", lambda r: -90 <= _num(r["dip_deg"]) <= 90),
     "from_m < to_m": ("*", lambda r: _num(r["from_m"]) < _num(r["to_m"])),
+    "recovery_pct BETWEEN 0 AND 100": (
+        "dh_recovery_tbl",
+        lambda r: 0 <= _num(r["recovery_pct"]) <= 100,
+    ),
+    "rqd_pct BETWEEN 0 AND 100": ("dh_recovery_tbl", lambda r: 0 <= _num(r["rqd_pct"]) <= 100),
+    "density_t_m3 > 0": ("dh_density_tbl", lambda r: _num(r["density_t_m3"]) > 0),
 }
-INTERVAL_TABLES = ("dh_lithology_tbl", "dh_assay_tbl", "dh_composite_pt3d")
+INTERVAL_TABLES = (
+    "dh_lithology_tbl",
+    "dh_assay_tbl",
+    "dh_composite_pt3d",
+    "dh_alteration_tbl",
+    "dh_recovery_tbl",
+    "dh_density_tbl",
+)
 
 
 class _UnknownError(Exception):
@@ -260,7 +273,8 @@ def test_the_ddl_parser_finds_every_table_and_rule() -> None:
     assert tables["dh_assay_tbl"].columns["hole_id"].references == ("dh_collar_pt", "hole_id")
     assert tables["dh_collar_pt"].columns["max_depth_m"].numeric == (8, 2)
     assert tables["dh_assay_tbl"].columns["cu_pct"].not_null is False
-    assert len(tables) == 15
+    assert len(tables) == 20  # 5 code lists + 15 layer tables (5 of them added in spec 003)
+    assert tables["dh_seqcu_tbl"].columns["sample_id"].references == ("dh_assay_tbl", "sample_id")
 
 
 def test_published_layers_satisfy_every_postgis_constraint(gis_workspace: GisWorkspace) -> None:
@@ -297,7 +311,8 @@ def test_every_ddl_check_is_mirrored() -> None:
     text = SCHEMA.read_text(encoding="utf-8")
     in_ddl = set(re.findall(r"CHECK \((.*)\)(?:,|\s*$)", text, re.MULTILINE))
     assert in_ddl == set(CHECKS), "update CHECKS in this test to mirror sql/postgis/schema.sql"
-    assert len(re.findall(r"EXCLUDE USING gist", text)) == 2  # assay and lithology, see _overlaps
+    # assay, lithology, alteration and core runs: see _overlaps
+    assert len(re.findall(r"EXCLUDE USING gist", text)) == 4
 
 
 # --- the rules themselves -------------------------------------------------------------------------
@@ -322,6 +337,10 @@ def _collar(*hole_ids: str) -> LayerData:
             "elevation_m": [0.0] * n,
             "max_depth_m": [100.0] * n,
             "drilled_on": [None] * n,
+            "precollar_m": [0.0] * n,
+            "plan_azimuth_deg": [None] * n,
+            "plan_dip_deg": [None] * n,
+            "survey_confidence": ["HIGH"] * n,
         },
         geometries=[wkt_point(0.0, 0.0)] * n,
     )
@@ -342,6 +361,8 @@ def _assay(
         cu_flag=["ok"] * n,
         au_flag=["ok"] * n,
         batch_id=["B1"] * n,
+        sample_status=["ASSAYED"] * n,
+        qc_status=["accepted"] * n,
     )
 
 
@@ -386,12 +407,54 @@ def test_the_rules_catch_each_class_of_defect() -> None:
         depth_m=[0.0, 0.0],
         azimuth_deg=[360.0, 10.0],
         dip_deg=[-60.0, -95.0],
+        source=["measured", "measured"],
     )
     found = violations([_collar("H1"), survey])
     assert any("azimuth_deg" in v for v in found)
     assert any("dip_deg" in v for v in found)
     assert any("duplicate primary key" in v for v in found)
     null_depth = _table(
-        "dh_survey_tbl", hole_id=["H1"], depth_m=[None], azimuth_deg=[0.0], dip_deg=[-60.0]
+        "dh_survey_tbl",
+        hole_id=["H1"],
+        depth_m=[None],
+        azimuth_deg=[0.0],
+        dip_deg=[-60.0],
+        source=["measured"],
     )
     assert any("NULL in a NOT NULL" in v for v in violations([_collar("H1"), null_depth]))
+
+
+def test_the_rules_cover_the_core_and_chemistry_tables() -> None:
+    """Recovery bounds, density sign, alteration codes, overlaps and sample parents (spec 003)."""
+    assay = _assay(["S1"], ["H1"], [(0.0, 2.0)])
+    base = [_collar("H1"), assay]
+    runs = _table(
+        "dh_recovery_tbl",
+        hole_id=["H1", "H1"],
+        from_m=[0.0, 2.0],
+        to_m=[3.0, 5.0],
+        recovery_pct=[104.0, 90.0],
+        rqd_pct=[80.0, 70.0],
+    )
+    found = violations([*base, runs])
+    assert any("recovery_pct BETWEEN 0 AND 100" in v for v in found), found
+    assert any("overlap" in v for v in found), found
+    density = _table(
+        "dh_density_tbl",
+        hole_id=["H1"],
+        from_m=[0.0],
+        to_m=[0.3],
+        density_t_m3=[-2.6],
+        method=["ARCH"],
+    )
+    assert any("density_t_m3 > 0" in v for v in violations([*base, density]))
+    alteration = _table(
+        "dh_alteration_tbl", hole_id=["H1"], from_m=[0.0], to_m=[3.0], alt_code=["XXX"]
+    )
+    assert any(
+        "'XXX' has no parent in std_alteration" in v for v in violations([*base, alteration])
+    )
+    seqcu = _table(
+        "dh_seqcu_tbl", sample_id=["S9"], cu_t_pct=[0.5], cu_as_pct=[0.1], cu_cn_pct=[0.1]
+    )
+    assert any("'S9' has no parent in dh_assay_tbl" in v for v in violations([*base, seqcu]))

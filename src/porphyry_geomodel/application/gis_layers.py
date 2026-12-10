@@ -1,6 +1,6 @@
 """Builds the project layers (naming standard ``<theme>_<subject>_<geom>``) from domain objects."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 import numpy as np
 
@@ -14,6 +14,7 @@ from porphyry_geomodel.application.gis_model import (
 from porphyry_geomodel.application.gis_ports import GeochemSample, MagReading
 from porphyry_geomodel.domain.composite import Composite
 from porphyry_geomodel.domain.crs import MineGridTransform
+from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.desurvey import DesurveyedTrace
 from porphyry_geomodel.domain.drillhole import Drillhole, ValueFlag
 
@@ -51,6 +52,10 @@ def drillhole_layers(
             "elevation_m": [round(float(transform.rl_to_elevation(h.collar.z)), 2) for h in holes],
             "max_depth_m": [h.collar.max_depth for h in holes],
             "drilled_on": [_iso(h.collar.drilled_on) for h in holes],
+            "precollar_m": [h.collar.precollar_m for h in holes],
+            "plan_azimuth_deg": [h.collar.plan_azimuth for h in holes],
+            "plan_dip_deg": [h.collar.plan_dip for h in holes],
+            "survey_confidence": [h.collar.survey_confidence for h in holes],
         },
         geometries=[wkt_point(float(e), float(n)) for e, n in zip(ce, cn, strict=True)],
     )
@@ -124,6 +129,12 @@ def drillhole_layers(
             "cu_flag": [a.cu_flag.value for a in assays],
             "au_flag": [a.au_flag.value for a in assays],
             "batch_id": [a.batch_id for a in assays],
+            "lab_method": [a.lab_method for a in assays],
+            "certificate_no": [a.certificate_no for a in assays],
+            "received_on": [_iso(a.received_on) for a in assays],
+            "reported_on": [_iso(a.reported_on) for a in assays],
+            "sample_status": [a.sample_status for a in assays],
+            "qc_status": [a.qc_status for a in assays],
         },
     )
     lith_table = LayerData(
@@ -149,9 +160,78 @@ def drillhole_layers(
             "depth_m": [s.depth for s in surveys],
             "azimuth_deg": [s.azimuth for s in surveys],
             "dip_deg": [s.dip for s in surveys],
+            "source": [s.source for s in surveys],
         },
     )
     return [collar, trace_layer, composite_layer, assay_table, lith_table, survey_table]
+
+
+def core_table_layers(database: DrillholeDatabase, hole_ids: Collection[str]) -> list[LayerData]:
+    """Alteration log, core recovery/RQD, density, sequential Cu and Mo/S of the given holes."""
+    keep = set(hole_ids)
+    alt = [a for a in database.alterations if a.hole_id in keep]
+    runs = [r for r in database.core_runs if r.hole_id in keep]
+    dens = [d for d in database.densities if d.hole_id in keep]
+    sample_ids = {a.sample_id for a in database.assays if a.hole_id in keep}
+    seq = [q for q in database.sequential_cu if q.sample_id in sample_ids]
+    mes = [m for m in database.multi_element if m.sample_id in sample_ids]
+
+    def table(name: str, title: str, columns: dict[str, list[object]]) -> LayerData:
+        return LayerData(name=name, geometry_type="", epsg=None, title=title, columns=columns)
+
+    return [
+        table(
+            "dh_alteration_tbl",
+            "Alteration log (potassic, phyllic, argillic, propylitic zoning)",
+            {
+                "hole_id": [x.hole_id for x in alt],
+                "from_m": [x.from_m for x in alt],
+                "to_m": [x.to_m for x in alt],
+                "alt_code": [x.alt_code for x in alt],
+            },
+        ),
+        table(
+            "dh_recovery_tbl",
+            "Core recovery and RQD per run (percent of the run length)",
+            {
+                "hole_id": [x.hole_id for x in runs],
+                "from_m": [x.from_m for x in runs],
+                "to_m": [x.to_m for x in runs],
+                "recovery_pct": [x.recovery_pct for x in runs],
+                "rqd_pct": [x.rqd_pct for x in runs],
+            },
+        ),
+        table(
+            "dh_density_tbl",
+            "Measured bulk density (Archimedes; wax-coated where porous)",
+            {
+                "hole_id": [x.hole_id for x in dens],
+                "from_m": [x.from_m for x in dens],
+                "to_m": [x.to_m for x in dens],
+                "density_t_m3": [x.density_t_m3 for x in dens],
+                "method": [x.method for x in dens],
+            },
+        ),
+        table(
+            "dh_seqcu_tbl",
+            "Sequential copper (total, acid-soluble, cyanide-soluble; percent)",
+            {
+                "sample_id": [x.sample_id for x in seq],
+                "cu_t_pct": [x.cu_t_pct for x in seq],
+                "cu_as_pct": [x.cu_as_pct for x in seq],
+                "cu_cn_pct": [x.cu_cn_pct for x in seq],
+            },
+        ),
+        table(
+            "dh_multielement_tbl",
+            "Molybdenum (ppm) and sulphur (percent) of the assay samples",
+            {
+                "sample_id": [x.sample_id for x in mes],
+                "mo_ppm": [x.mo_ppm for x in mes],
+                "s_pct": [x.s_pct for x in mes],
+            },
+        ),
+    ]
 
 
 def surface_layers(

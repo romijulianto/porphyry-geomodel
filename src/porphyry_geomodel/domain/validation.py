@@ -29,6 +29,7 @@ class DefectType(StrEnum):
     # QA/QC findings (reported by the QA/QC review, not by the database validator).
     BIASED_CRM_BATCH = "biased_crm_batch"
     BLANK_CONTAMINATION = "blank_contamination"
+    CRM_MISLABEL = "crm_mislabel"
 
 
 @dataclass(frozen=True)

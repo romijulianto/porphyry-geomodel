@@ -24,9 +24,13 @@ from porphyry_geomodel.infrastructure.interop.footprint import (
     GeoJsonFootprintStore,
     ShapelyFootprintBuilder,
 )
+from porphyry_geomodel.infrastructure.interop.independent_checks import (
+    ogr_read_dxf,
+    omf_validate_file,
+)
 from porphyry_geomodel.infrastructure.interop.omf_format import OmfExporter
 from porphyry_geomodel.infrastructure.interop.report import MarkdownInteropReport
-from porphyry_geomodel.infrastructure.interop.surpac import SurpacExporter, read_dtm, read_str
+from porphyry_geomodel.infrastructure.interop.surpac import SurpacExporter, read_str, read_triangles
 from porphyry_geomodel.infrastructure.interop.tsurf import TSurfExporter, read_tsurf, write_tsurf
 from tests.unit.application.fakes import clean_database
 
@@ -153,11 +157,13 @@ def test_omf_round_trip_including_the_block_model(tmp_path: Path) -> None:
     assert np.array_equal(back.blocks.lithology, bundle.blocks.lithology)  # type: ignore[union-attr]
 
 
-def test_surpac_str_and_dtm_round_trip(tmp_path: Path) -> None:
+def test_surpac_style_str_and_project_triangle_table_round_trip(tmp_path: Path) -> None:
     bundle = _bundle()
     exporter = SurpacExporter()
     files = exporter.export(bundle, tmp_path)
-    assert {f.suffix for f in files} == {".str", ".dtm"}
+    # the .dtm extension is not used: its text layout is not confirmed by an official source
+    assert {f.suffix for f in files} == {".str", ".tri"}
+    assert not list(tmp_path.glob("*.dtm"))
     back = exporter.read_back(tmp_path)
     assert geometry_error(bundle, back)[0] <= TOLERANCE_M
     strings = read_str(tmp_path / "drillhole_traces.str")
@@ -166,7 +172,7 @@ def test_surpac_str_and_dtm_round_trip(tmp_path: Path) -> None:
     first = (tmp_path / "drillhole_traces.str").read_text(encoding="utf-8").splitlines()
     assert first[1].startswith("0, 0.000")
     assert first[-1] == "0, 0.000, 0.000, 0.000, END"
-    mesh = read_dtm(tmp_path / "stock_contact.dtm")
+    mesh = read_triangles(tmp_path / "stock_contact.tri")
     assert mesh.n_faces == bundle.surfaces[0].n_faces
 
 
@@ -235,3 +241,38 @@ def test_footprint_from_a_dxf_surface_too(tmp_path: Path) -> None:
     ).execute(path)
     assert footprint.area_m2 == pytest.approx(10_000.0)
     assert [lvl for lvl, _ in footprint.contours] == [50.0]
+
+
+def test_dxf_is_read_by_gdal_ogr_and_audited_by_ezdxf(tmp_path: Path) -> None:
+    """Independent readers: the ezdxf auditor and GDAL/OGR see every trace and triangle."""
+    bundle = _bundle()
+    [path] = DxfExporter().export(bundle, tmp_path)
+    assert audit_dxf(path) == []
+    seen = ogr_read_dxf(path)
+    assert seen.n_lines == len(bundle.traces)
+    assert seen.n_polygons == sum(s.n_faces for s in bundle.surfaces)
+    assert seen.has_z
+    assert set(seen.layers) == {"DH_TRACES", "SURF_stock_contact", "SURF_dyke_wall_lower"}
+
+
+def test_omf_file_is_valid_when_read_back_by_the_omf_package(tmp_path: Path) -> None:
+    [path] = OmfExporter().export(_bundle(), tmp_path)
+    assert omf_validate_file(path) == []
+    broken = tmp_path / "broken.omf"
+    broken.write_bytes(path.read_bytes()[:200])
+    assert omf_validate_file(broken) != []
+
+
+def test_block_csv_sidecar_carries_the_grid_definition_and_code_tables(tmp_path: Path) -> None:
+    bundle = _bundle()
+    csv, sidecar = BlockCsvExporter().export(bundle, tmp_path)
+    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    d = bundle.blocks.definition  # type: ignore[union-attr]
+    assert meta["file"] == csv.name
+    assert meta["origin_xyz_lower_corner"] == [d.x0, d.y0, d.z0]
+    assert meta["rotation_deg"] == 0.0
+    assert meta["parent_block_size_xyz"] == [d.dx, d.dy, d.dz]
+    assert meta["sub_blocked"] is False
+    assert meta["sub_block_size_xyz"] is None
+    assert meta["codes"]["lith_code"] == {"0": "AND", "1": "VCL", "2": "POR", "3": "DYK"}
+    assert meta["codes"]["domain_code"].startswith("lith_code *")

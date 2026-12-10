@@ -26,6 +26,10 @@ class PlannedHole:
     survey_depths: Array
     survey_azimuths: Array
     survey_dips: Array
+    hole_type: str = "DD"
+    precollar_m: float = 0.0
+    plan_azimuth: float = 0.0
+    plan_dip: float = -60.0
 
     def trace(self) -> DesurveyedTrace:
         """Desurveyed path used for every downstream calculation."""
@@ -59,6 +63,7 @@ def plan_holes(cfg: SyntheticConfig, geology: GeologyModel) -> list[PlannedHole]
     """Plan ``n_holes`` diamond holes: two per inner pad, one per outer pad, varied azimuths."""
     d = cfg.drilling
     rng = np.random.default_rng(cfg.seed + 1)
+    extra = np.random.default_rng(cfg.seed + 7)  # collar GPS scatter and RC pre-collars
     pads = _pads(cfg, geology, rng)
     start = date.fromisoformat(d.start_date)
     holes: list[PlannedHole] = []
@@ -94,6 +99,13 @@ def plan_holes(cfg: SyntheticConfig, geology: GeologyModel) -> list[PlannedHole]
             azimuths = (azimuth + az_walk + az_drift) % 360.0
             dips = np.clip(dip + dip_walk + flatten, -89.0, -30.0)
             z = float(geology.topography(np.array([x]), np.array([y]))[0])
+            z += float(np.clip(extra.normal(0.0, d.collar_gps_sd), -2.5, 2.5))  # DGPS scatter
+            is_rc = bool(extra.random() < d.rc_fraction)
+            precollar = (
+                float(2 * round(extra.uniform(d.rc_precollar_min, d.rc_precollar_max) / 2.0))
+                if is_rc
+                else 0.0
+            )
             hid = f"BH{len(holes) + 1:03d}"
             holes.append(
                 PlannedHole(
@@ -106,6 +118,10 @@ def plan_holes(cfg: SyntheticConfig, geology: GeologyModel) -> list[PlannedHole]
                     survey_depths=depths,
                     survey_azimuths=np.round(azimuths, 2),
                     survey_dips=np.round(dips, 2),
+                    hole_type="RCD" if is_rc else "DD",
+                    precollar_m=precollar,
+                    plan_azimuth=round(float(azimuth % 360.0), 1),
+                    plan_dip=round(float(dip), 1),
                 )
             )
     if len(holes) < d.n_holes:

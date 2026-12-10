@@ -27,7 +27,7 @@ class Crm:
 class QcSample:
     """A QC insert with its laboratory result.
 
-    ``crm_id`` is set for CRMs, ``parent_sample_id`` for field duplicates and
+    ``crm_id`` is set for CRMs, ``parent_sample_id`` for duplicates and
     ``preceding_sample_id`` is the sample processed just before (relevant for blanks).
     """
 
@@ -39,3 +39,4 @@ class QcSample:
     crm_id: str | None = None
     parent_sample_id: str | None = None
     preceding_sample_id: str | None = None
+    duplicate_type: str | None = None  # ``field``, ``coarse`` or ``pulp`` for duplicates

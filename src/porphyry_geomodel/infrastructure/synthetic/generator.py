@@ -12,20 +12,41 @@ from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.infrastructure.synthetic.defects import inject_defects
 from porphyry_geomodel.infrastructure.synthetic.drilling import plan_holes
 from porphyry_geomodel.infrastructure.synthetic.geology import (
+    OXD,
+    SUP,
     UNIT_CODES,
     WEATHERING_CODES,
     GeologyModel,
 )
 from porphyry_geomodel.infrastructure.synthetic.grade_field import GradeField
+from porphyry_geomodel.infrastructure.synthetic.logging_sim import log_holes
 from porphyry_geomodel.infrastructure.synthetic.qaqc_inserts import (
     assign_batches,
+    batch_dates,
     build_qc,
     crm_table,
 )
-from porphyry_geomodel.infrastructure.synthetic.sampling import sample_holes
+from porphyry_geomodel.infrastructure.synthetic.sampling import (
+    ASSAYED,
+    NOT_SAMPLED,
+    sample_holes,
+)
 
 Array = NDArray[np.float64]
-TABLE_NAMES = ("collar", "survey", "assay", "lithology", "qc", "crm")
+TABLE_NAMES = (
+    "collar",
+    "survey",
+    "assay",
+    "lithology",
+    "alteration",
+    "recovery",
+    "density",
+    "seqcu",
+    "multielement",
+    "qc",
+    "crm",
+)
+TRUTH_TABLE_NAMES = ("true_log",)
 
 
 @dataclass
@@ -35,6 +56,7 @@ class SyntheticDataset:
     tables: dict[str, pd.DataFrame]
     manifest: dict[str, Any]
     truth: dict[str, Array] = field(default_factory=dict)
+    truth_tables: dict[str, pd.DataFrame] = field(default_factory=dict)
 
 
 def _fmt(values: pd.Series, decimals: int) -> pd.Series:
@@ -54,19 +76,59 @@ class SyntheticPorphyryGenerator:
         cfg = self.config
         rng = np.random.default_rng(cfg.seed + 2)
         holes = plan_holes(cfg, self.geology)
+        logged = log_holes(cfg, holes, self.geology, np.random.default_rng(cfg.seed + 8))
         sampled = sample_holes(cfg, holes, self.geology, self.field, rng)
         samples = sampled.samples
-        samples["batch_id"] = assign_batches(len(samples), cfg.qaqc.batch_size)
+        routine = samples[samples["sample_status"] == ASSAYED].copy()
+        routine["batch_id"] = assign_batches(len(routine), cfg.qaqc.batch_size)
 
         biased: str | None = None
-        batches = sorted(samples["batch_id"].unique())
+        batches = sorted(routine["batch_id"].unique())
         if defects and cfg.defects.biased_crm_batch > 0:
             biased = str(np.random.default_rng(cfg.seed + 4).choice(batches[3:-3]))
-        qc = build_qc(cfg, samples, np.random.default_rng(cfg.seed + 3), biased_batch=biased)
+        if biased:  # a laboratory bias affects the whole batch, routine samples included
+            hit = routine["batch_id"] == biased
+            routine.loc[hit, "cu_pct"] *= 1.0 + cfg.qaqc.biased_cu_fraction
+            routine.loc[hit, "au_ppm"] *= 1.0 + cfg.qaqc.biased_au_fraction
+        built = build_qc(cfg, routine, np.random.default_rng(cfg.seed + 3), biased_batch=biased)
+        qc = built.qc
+        routine["sample_id"] = built.routine_ids.reindex(routine.index)
         contaminated: list[str] = []
         if defects:
-            contaminated = self._contaminate_blanks(qc, samples, biased)
+            contaminated = self._contaminate_blanks(qc, routine, biased)
 
+        samples = samples.join(routine[["sample_id", "batch_id"]])
+        samples.loc[routine.index, ["cu_pct", "au_ppm"]] = routine[["cu_pct", "au_ppm"]]  # lab bias
+        ns = samples["sample_status"] == NOT_SAMPLED
+        samples.loc[ns, "sample_id"] = [
+            f"NS-{h}-{f:07.1f}"
+            for h, f in zip(samples.loc[ns, "hole_id"], samples.loc[ns, "from_m"], strict=True)
+        ]
+        samples["batch_id"] = samples["batch_id"].fillna("")
+        dates = batch_dates(routine, {h.hole_id: h.drilled_on for h in holes}, cfg)
+        for column in ("lab_method", "certificate_no", "received_on", "reported_on"):
+            samples[column] = samples["batch_id"].map(dates[column]).fillna("")
+
+        def cell(column: str, decimals: int) -> pd.Series:
+            out = _fmt(samples[column], decimals)
+            return out.where(~ns, "")
+
+        assay = pd.DataFrame(
+            {
+                "sample_id": samples["sample_id"],
+                "hole_id": samples["hole_id"],
+                "from_m": samples["from_m"],
+                "to_m": samples["to_m"],
+                "cu_pct": cell("cu_pct", 4),
+                "au_ppm": cell("au_ppm", 3),
+                "batch_id": samples["batch_id"],
+                "lab_method": samples["lab_method"],
+                "certificate_no": samples["certificate_no"],
+                "received_on": samples["received_on"],
+                "reported_on": samples["reported_on"],
+                "sample_status": samples["sample_status"],
+            }
+        )
         tables = {
             "collar": pd.DataFrame(
                 {
@@ -75,8 +137,11 @@ class SyntheticPorphyryGenerator:
                     "y_mine": [h.y for h in holes],
                     "z_rl": [h.z for h in holes],
                     "max_depth": [h.max_depth for h in holes],
-                    "hole_type": "DD",
+                    "hole_type": [h.hole_type for h in holes],
                     "drilled_on": [h.drilled_on.isoformat() for h in holes],
+                    "precollar_m": [h.precollar_m for h in holes],
+                    "plan_azimuth": [h.plan_azimuth for h in holes],
+                    "plan_dip": [h.plan_dip for h in holes],
                 }
             ),
             "survey": pd.DataFrame(
@@ -89,16 +154,21 @@ class SyntheticPorphyryGenerator:
                 ],
                 columns=["hole_id", "depth", "azimuth", "dip"],
             ),
-            "assay": samples.assign(
-                cu_pct=_fmt(samples["cu_pct"], 4), au_ppm=_fmt(samples["au_ppm"], 3)
-            )[["sample_id", "hole_id", "from_m", "to_m", "cu_pct", "au_ppm", "batch_id"]],
-            "lithology": sampled.lithology,
+            "assay": assay,
+            "lithology": logged.lithology,
+            "alteration": logged.alteration,
+            "recovery": sampled.recovery,
+            "density": sampled.density,
+            "seqcu": self._sequential_cu_table(samples, cfg.chemistry.seq_cu_min_cu_pct),
+            "multielement": self._multielement_table(samples),
             "qc": qc.assign(cu_pct=_fmt(qc["cu_pct"], 4), au_ppm=_fmt(qc["au_ppm"], 3)),
             "crm": crm_table(cfg),
         }
         details: dict[str, list[dict[str, Any]]] = {}
         if defects:
-            details = inject_defects(tables, cfg.defects, np.random.default_rng(cfg.seed + 5))
+            details = inject_defects(
+                tables, cfg.defects, np.random.default_rng(cfg.seed + 5), biased_batch=biased
+            )
             if biased:
                 details[DefectType.BIASED_CRM_BATCH] = [{"batch_id": biased}]
             details[DefectType.BLANK_CONTAMINATION] = [{"sample_id": s} for s in contaminated]
@@ -106,16 +176,52 @@ class SyntheticPorphyryGenerator:
             "seed": cfg.seed,
             "defect_free": not defects,
             "n_holes": len(holes),
-            "n_samples": len(samples),
+            "n_rc_precollar_holes": sum(h.hole_type == "RCD" for h in holes),
+            "n_samples": int((samples["sample_status"] == ASSAYED).sum()),
+            "n_unsampled_intervals": int(ns.sum()),
             "n_qc_samples": len(qc),
             "n_batches": len(batches),
+            "logging_error_rate": {k: round(v, 4) for k, v in sorted(logged.error_rate.items())},
+            "logging_contact_error_rate": {
+                k: round(v, 4) for k, v in sorted(logged.contact_error_rate.items())
+            },
             "counts": {k: len(v) for k, v in sorted(details.items())},
             "details": dict(sorted(details.items())),
         }
         dataset = SyntheticDataset(tables=tables, manifest=manifest)
+        dataset.truth_tables = {"true_log": logged.true_log}
         if truth:
             dataset.truth = self._truth_grid()
         return dataset
+
+    @staticmethod
+    def _sequential_cu_table(samples: pd.DataFrame, min_cu: float) -> pd.DataFrame:
+        """CuT, CuAS and CuCN for oxide and supergene samples with measurable copper."""
+        run = samples[
+            (samples["sample_status"] == ASSAYED)
+            & samples["zone"].isin([OXD, SUP])
+            & (samples["cu_pct"] >= min_cu)
+        ]
+        return pd.DataFrame(
+            {
+                "sample_id": run["sample_id"],
+                "cu_t_pct": _fmt(run["cu_pct"], 4),
+                "cu_as_pct": _fmt(run["cu_as_pct"], 4),
+                "cu_cn_pct": _fmt(run["cu_cn_pct"], 4),
+            }
+        ).reset_index(drop=True)
+
+    @staticmethod
+    def _multielement_table(samples: pd.DataFrame) -> pd.DataFrame:
+        """Mo (ppm) and S (%) of every assayed sample."""
+        run = samples[samples["sample_status"] == ASSAYED]
+        return pd.DataFrame(
+            {
+                "sample_id": run["sample_id"],
+                "mo_ppm": _fmt(run["mo_ppm"], 1),
+                "s_pct": _fmt(run["s_pct"], 3),
+            }
+        ).reset_index(drop=True)
 
     def _contaminate_blanks(
         self, qc: pd.DataFrame, samples: pd.DataFrame, biased: str | None
@@ -159,6 +265,7 @@ class SyntheticPorphyryGenerator:
 
 __all__ = [
     "TABLE_NAMES",
+    "TRUTH_TABLE_NAMES",
     "UNIT_CODES",
     "WEATHERING_CODES",
     "SyntheticDataset",

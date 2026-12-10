@@ -26,6 +26,10 @@ def curate(config: ConfigOption = DEFAULT_CONFIG) -> None:
         f"{len(r.excluded)} excluded, {len(r.actions)} actions, "
         f"{summary.residual_errors} errors left -> {gc.curated_dir(s)}"
     )
+    typer.echo(
+        f"  extract {r.extract.label}; queries {len(r.queries)} {r.queries_by_status()}; "
+        f"low-confidence holes {sorted(r.low_confidence_holes)}"
+    )
     for rule, n in sorted(r.counts_by_rule().items()):
         typer.echo(f"  {rule}: {n}")
     for e in r.excluded:
@@ -49,6 +53,12 @@ def model(config: ConfigOption = DEFAULT_CONFIG) -> None:
             f"({v.holdout.n} composites)"
         )
     typer.echo(f"  weathering agreement {100 * v.weathering.fraction:.2f} %")
+    if v.lithology_vs_truth is not None and v.weathering_vs_truth is not None:
+        typer.echo(
+            f"  against the true geology: lithology {100 * v.lithology_vs_truth.fraction:.2f} %, "
+            f"weathering {100 * v.weathering_vs_truth.fraction:.2f} %; "
+            f"logs differ from truth: {v.log_vs_truth}"
+        )
     if v.audit:
         typer.echo(f"  accuracy vs true geometry {100 * v.audit['lithology_accuracy']:.1f} %")
     if v.lithology.fraction < s.modelling.model.min_agreement:

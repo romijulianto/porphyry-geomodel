@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from porphyry_geomodel.application.settings import CompositeSettings, QaqcThresholds
 from porphyry_geomodel.domain.compositing import CompositingParams
 from porphyry_geomodel.domain.grades import DetectionLimits
+from porphyry_geomodel.domain.qaqc_actions import FailedBatchPolicy
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.interfaces.estimation_settings import EstimationSettings
 from porphyry_geomodel.interfaces.geomodel_settings import ModellingSettings
@@ -38,6 +39,13 @@ class QaqcSettings(_Model):
     blank_multiplier: float = 5.0
     duplicate_hard_max: float = 0.10
     duplicate_min_dl_multiplier: float = 10.0
+    field_hard_max: float = 0.20
+    coarse_hard_max: float = 0.10
+    pulp_hard_max: float = 0.05
+    mislabel_sd: float = 3.0
+    moving_window: int = 5
+    adjacent_samples: int = 2
+    failed_batch_policy: Literal["quarantine", "include_flagged"] = "quarantine"
 
 
 class CompositeConfig(_Model):
@@ -81,6 +89,13 @@ class Settings(BaseSettings):
             blank_multiplier=q.blank_multiplier,
             duplicate_hard_max=q.duplicate_hard_max,
             duplicate_min_dl_multiplier=q.duplicate_min_dl_multiplier,
+            field_hard_max=q.field_hard_max,
+            coarse_hard_max=q.coarse_hard_max,
+            pulp_hard_max=q.pulp_hard_max,
+            mislabel_sd=q.mislabel_sd,
+            moving_window=q.moving_window,
+            adjacent_samples=q.adjacent_samples,
+            failed_batch_policy=FailedBatchPolicy(q.failed_batch_policy),
             detection_limits=self.detection_limits(),
         )
 

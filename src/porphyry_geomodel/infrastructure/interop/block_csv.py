@@ -6,8 +6,14 @@ and classification attributes of the estimation step when the model carries them
 Centroid + size is the layout intended for the "regular/sub-blocked model from CSV" imports of
 Leapfrog, Micromine, Datamine and Surpac (centroid columns and parent block size); it has not been
 tried in those packages. The grid is axis-aligned in the mine grid (rotation 0) and the origin is the lower corner.
+
+A CSV carries no grid definition, so ``<project>_blocks.json`` is written beside it: origin (lower
+corner of the grid), rotation, parent block size, sub-block size (none: the model is not
+sub-blocked), grid shape, the code definitions of ``lith_code`` / ``weath_code`` / ``domain_code``
+and the coordinate system. An importer that asks for them can read them there.
 """
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +23,7 @@ from numpy.typing import NDArray
 from porphyry_geomodel.domain.block_model import BlockModelDefinition
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.interchange import InteropBundle
-from porphyry_geomodel.domain.structural import AIR
+from porphyry_geomodel.domain.structural import AIR, LITHOLOGY_CODES, WEATHERING_CODES
 from porphyry_geomodel.infrastructure.interop.common import DECIMALS, bundle_of, safe_name
 
 COLUMNS = [
@@ -40,6 +46,30 @@ def write_block_csv(model: BlockModel, path: Path) -> None:
     pd.DataFrame(model.table()).to_csv(
         path, index=False, float_format=f"%.{DECIMALS}f", lineterminator="\n"
     )
+
+
+def block_metadata(model: BlockModel, csv_name: str) -> dict[str, object]:
+    """Grid definition and code tables that the CSV itself cannot express."""
+    d = model.definition
+    return {
+        "file": csv_name,
+        "coordinate_system": "local mine grid (RL = elevation + 1000 m); synthetic, fictional",
+        "origin_xyz_lower_corner": [d.x0, d.y0, d.z0],
+        "rotation_deg": 0.0,
+        "parent_block_size_xyz": [d.dx, d.dy, d.dz],
+        "sub_block_size_xyz": None,
+        "sub_blocked": False,
+        "grid_shape_nxnynz": [d.nx, d.ny, d.nz],
+        "centroid_columns": ["xc", "yc", "zc"],
+        "size_columns": ["dx", "dy", "dz"],
+        "air_blocks": "omitted: only in-ground blocks are rows",
+        "codes": {
+            "lith_code": dict(enumerate(LITHOLOGY_CODES)),
+            "weath_code": dict(enumerate(WEATHERING_CODES)),
+            "domain_code": f"lith_code * {len(WEATHERING_CODES)} + weath_code",
+            "modelled_units": "PO2 and BRX are modelled as POR (see ADR-0014)",
+        },
+    }
 
 
 def read_block_csv(path: Path, name: str = "bukit-hijau") -> BlockModel:
@@ -81,7 +111,13 @@ class BlockCsvExporter:
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{safe_name(bundle.project)}_blocks.csv"
         write_block_csv(bundle.blocks, path)
-        return [path]
+        sidecar = path.with_suffix(".json")
+        sidecar.write_text(
+            json.dumps(block_metadata(bundle.blocks, path.name), indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        return [path, sidecar]
 
     def read_back(self, directory: Path) -> InteropBundle:
         """Read the block CSV of the directory."""

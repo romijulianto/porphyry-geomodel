@@ -1,9 +1,12 @@
 """Configuration of the Phase 2 steps: curation, structural model, block model, views, exchange."""
 
+from datetime import date
+
 from pydantic import BaseModel, ConfigDict, Field
 
+from porphyry_geomodel.application.settings import QaqcThresholds
 from porphyry_geomodel.domain.curation import CurationParams
-from porphyry_geomodel.domain.grades import DetectionLimits
+from porphyry_geomodel.domain.structural import FaultSurface
 
 
 class _Model(BaseModel):
@@ -11,26 +14,54 @@ class _Model(BaseModel):
 
 
 class CurationSettings(_Model):
-    """Thresholds of the curation rules (detection limits come from the generator config)."""
+    """Thresholds of the curation rules; detection limits and QA/QC limits come from elsewhere.
 
-    elevation_threshold_m: float = 25.0
-    elevation_neighbours: int = 10
+    ``extract_version`` and ``extract_date`` identify the frozen modelling extract; without a date
+    the extract is dated by the latest laboratory report in the data.
+    """
 
-    def params(self, limits: DetectionLimits) -> CurationParams:
+    elevation_threshold_m: float = 10.0  # collar RL against the DTM
+    extract_version: int = 1
+    extract_date: date | None = None
+
+    def params(self, qaqc: QaqcThresholds) -> CurationParams:
         """Map onto the domain parameter object."""
         return CurationParams(
-            detection_limits=limits,
+            detection_limits=qaqc.detection_limits,
             elevation_threshold_m=self.elevation_threshold_m,
-            elevation_neighbours=self.elevation_neighbours,
+            failed_batch_policy=qaqc.failed_batch_policy,
+            qaqc_limits=qaqc.limits(),
+            extract_version=self.extract_version,
+            extract_date=self.extract_date,
         )
+
+
+class FaultSettings(_Model):
+    """An interpreted normal fault given to the model as an input (not inferred from the picks).
+
+    A plane through ``point`` (mine grid E, N, RL) dipping ``dip_deg`` toward ``dip_azimuth_deg``;
+    the hanging wall (the dip-direction side) dropped by ``throw_m``. Without it the model does not
+    know about the fault and the host contact and dyke are fitted across it.
+    """
+
+    point: tuple[float, float, float]
+    dip_deg: float
+    dip_azimuth_deg: float
+    throw_m: float
+
+    def surface(self) -> FaultSurface:
+        """The domain fault surface."""
+        return FaultSurface.from_dip(self.point, self.dip_deg, self.dip_azimuth_deg, self.throw_m)
 
 
 class ModelSettings(_Model):
     """Structural model: data support, grid field spacing, smoothing, validation."""
 
     support_radius_m: float = 150.0
+    stock_top_margin_m: float = 25.0  # the stock is not drawn above its shallowest contact + this
     field_spacing_m: float = 30.0
     stock_neighbours: int = 6
+    pick_min_run_m: float = 4.0  # logged runs thinner than this (log slivers) are not contacts
     padding_m: float = 150.0
     z_padding_m: float = 100.0
     topography_smoothing: float = 0.5
@@ -38,6 +69,11 @@ class ModelSettings(_Model):
     holdout_every: int = 5
     min_agreement: float = 0.9
     audit_points: int = 6000
+    # the fault of the Bukit Hijau project as interpreted from the logs and the surface mapping;
+    # ``fault: null`` runs the model without it (a test pins this plane to the synthetic one)
+    fault: FaultSettings | None = FaultSettings(
+        point=(10123.74, 20123.74, 1250.0), dip_deg=70.0, dip_azimuth_deg=45.0, throw_m=35.0
+    )
 
 
 class BlockSettings(_Model):

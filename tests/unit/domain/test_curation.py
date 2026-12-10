@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+import numpy as np
+
 from porphyry_geomodel.domain.curation import CurationParams, curate_database
 from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.drillhole import Collar, ValueFlag
@@ -33,15 +35,27 @@ def test_duplicate_collar_keeps_the_first_record_and_logs_it() -> None:
     assert "drop_duplicate_collar" in _rules(result)
 
 
-def test_collar_elevation_outlier_is_set_to_the_local_plane() -> None:
+def _dtm(x, y):  # type: ignore[no-untyped-def]
+    """A DTM with relief: 0.3 m rise per metre east, so neighbouring collars say nothing."""
+    return 1400.0 + 0.3 * np.asarray(x, dtype=float)
+
+
+def test_collar_elevation_is_checked_against_the_dtm_not_the_neighbours() -> None:
+    """Spec 003 (AC50): with hundreds of metres of relief a neighbour is no reference."""
     db = clean_database(16)
-    bad = replace(db.collars[5], z=db.collars[5].z + 85.0)
-    collars = list(db.collars)
-    collars[5] = bad
-    result = curate_database(replace(db, collars=tuple(collars)), PARAMS)
+    collars = [replace(c, z=float(_dtm(c.x, c.y))) for c in db.collars]
+    collars[5] = replace(collars[5], z=collars[5].z + 85.0)
+    result = curate_database(replace(db, collars=tuple(collars)), PARAMS, terrain=_dtm)
     fixed = result.database.collars[5]
-    assert abs(fixed.z - db.collars[5].z) < 1.0
-    assert "repair_collar_elevation" in _rules(result)
+    assert abs(fixed.z - float(_dtm(fixed.x, fixed.y))) < 1e-9  # provisional DTM level
+    assert [a.rule for a in result.actions].count("provisional_collar_elevation_from_dtm") == 1
+    (query,) = [q for q in result.queries if q.rule == "provisional_collar_elevation_from_dtm"]
+    assert (query.owner, query.status.value) == ("survey", "open")
+    sound = [replace(c, z=float(_dtm(c.x, c.y))) for c in db.collars]
+    untouched = curate_database(replace(db, collars=tuple(sound)), PARAMS, terrain=_dtm)
+    assert untouched.actions == ()  # a sloping surface is not an outlier
+    no_dtm = curate_database(replace(db, collars=tuple(collars)), PARAMS)
+    assert "provisional_collar_elevation_from_dtm" not in _rules(no_dtm)
 
 
 def test_reversed_interval_is_swapped() -> None:
@@ -55,24 +69,32 @@ def test_reversed_interval_is_swapped() -> None:
     assert "swap_reversed_interval" in _rules(result)
 
 
-def test_interval_beyond_hole_depth_is_clipped_or_dropped() -> None:
+def test_interval_beyond_hole_depth_is_quarantined_not_clipped() -> None:
     db = clean_database()
     last = max(i for i, a in enumerate(db.assays) if a.hole_id == "H00")
     assays = list(db.assays)
     assays[last] = replace(assays[last], to_m=assays[last].to_m + 2.0)
     result = curate_database(replace(db, assays=tuple(assays)), PARAMS)
-    fixed = [a for a in result.database.assays if a.hole_id == "H00"][-1]
-    assert fixed.to_m == 20.0
-    assert "clip_to_hole_depth" in _rules(result)
+    kept = [a for a in result.database.assays if a.hole_id == "H00"]
+    assert all(a.to_m <= 20.0 for a in kept)  # the over-long sample is held out, never shortened
+    assert len(kept) == len([a for a in db.assays if a.hole_id == "H00"]) - 1
+    assert "quarantine_interval_beyond_depth" in _rules(result)
 
 
-def test_overlap_trims_the_earlier_interval() -> None:
+def test_overlap_quarantines_both_intervals_and_trims_nothing() -> None:
     db = clean_database()
     assays = list(db.assays)
     assays[3] = replace(assays[3], to_m=assays[3].to_m + 1.0)
     result = curate_database(replace(db, assays=tuple(assays)), PARAMS)
-    assert result.database.assays[3].to_m == db.assays[3].to_m
-    assert "trim_overlap" in _rules(result)
+    kept = {a.sample_id: a for a in result.database.assays}
+    assert db.assays[3].sample_id not in kept
+    assert db.assays[4].sample_id not in kept
+    assert all(
+        a.to_m - a.from_m == db.assays[i].to_m - db.assays[i].from_m
+        for i, a in enumerate(db.assays)
+        if a.sample_id in kept
+    )  # no surviving sample changed length
+    assert "quarantine_overlapping_interval" in _rules(result)
 
 
 def test_gap_is_retained_and_logged_without_inventing_samples() -> None:
@@ -155,5 +177,7 @@ def test_result_counts_actions_by_rule() -> None:
     assays = list(db.assays)
     assays[3] = replace(assays[3], to_m=assays[3].to_m + 1.0)
     result = curate_database(replace(db, assays=tuple(assays)), PARAMS)
-    assert result.counts_by_rule()["trim_overlap"] == 1
+    assert (
+        result.counts_by_rule()["quarantine_overlapping_interval"] == 1
+    )  # one query, two held out
     assert isinstance(result.database, DrillholeDatabase)

@@ -4,7 +4,9 @@ The Phase 2 block model carries a lithology and a weathering code per block, and
 carries the same pair as ``"<LITH>-<WEATH>"`` (for example ``VCL-SUP``). Estimation merges those
 pairs into a few stationary-enough units and applies hard boundaries between them:
 
-- ``POR_HYP``   diorite porphyry stock, hypogene: the mineralised core;
+- ``POR_HYP``   diorite porphyry stock, hypogene: the mineralised core. The late low-grade phase
+  (``PO2``) and the breccia pipe (``BRX``) are logged and composited under their own codes but the
+  structural model keeps one stock, so they estimate in this domain (see ADR-0014);
 - ``HALO_HYP``  host volcanics (andesite and volcaniclastics), hypogene: the Cu-Au halo;
 - ``SUPERGENE`` supergene enrichment blanket (any host);
 - ``OXIDE``     oxide zone;
@@ -18,7 +20,12 @@ dyke wins over everything.
 import numpy as np
 from numpy.typing import NDArray
 
-from porphyry_geomodel.domain.structural import AIR, LITHOLOGY_CODES, WEATHERING_CODES
+from porphyry_geomodel.domain.structural import (
+    AIR,
+    LITHOLOGY_CODES,
+    WEATHERING_CODES,
+    modelled_lithology,
+)
 
 WASTE = "WASTE"
 ESTIMATION_DOMAINS = ("POR_HYP", "HALO_HYP", "SUPERGENE", "OXIDE", "LEACHED")
@@ -32,6 +39,7 @@ _WEATHERED = {"SUP": "SUPERGENE", "OXD": "OXIDE", "LCH": "LEACHED"}
 
 def estimation_domain(lithology: str, weathering: str) -> str:
     """Estimation domain of a lithology code and a weathering code (``WASTE`` for the dyke)."""
+    lithology = modelled_lithology(lithology)  # the stock phases are one modelled unit
     if lithology == "DYK":
         return WASTE
     if weathering in _WEATHERED:

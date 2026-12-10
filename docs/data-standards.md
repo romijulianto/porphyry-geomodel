@@ -63,16 +63,21 @@ filled from it):
 `layer_keys.csv` lists the key fields per layer (tied to the PostGIS DDL by a test);
 `layer_fields.csv` lists the required attributes per layer; a field bound to a code list may
 only hold codes of that list. Attribute names are lowercase snake case, with units as a suffix
-(`_m`, `_pct`, `_ppm`, `_ppb`, `_nt`, `_deg`, `_ha`).
+(`_m`, `_pct`, `_ppm`, `_ppb`, `_nt`, `_deg`, `_ha`, `_t_m3`).
+
+The drillhole database tables added by spec 003 (`dh_alteration_tbl`, `dh_recovery_tbl`,
+`dh_density_tbl`, `dh_seqcu_tbl`, `dh_multielement_tbl`) follow the same `dh_` theme and `_tbl`
+suffix; their keys are in `layer_keys.csv` and their required attributes in `layer_fields.csv`, and
+the PostGIS DDL is held to the same keys by the constraint-parity test.
 
 | List | File | Codes |
 |---|---|---|
-| lithology | `lithology.csv` | AND, VCL, POR, DYK |
+| lithology | `lithology.csv` | AND, VCL, POR, PO2, BRX, DYK |
 | weathering | `weathering.csv` | LCH, OXD, SUP, HYP |
 | alteration | `alteration.csv` | POT, PHY, PRO, ARG, SIL, UNA |
 | sample type | `sample_type.csv` | SOIL, ROCK_CHIP, CORE, CHANNEL |
 | QC type | `qc_type.csv` | crm, blank, duplicate (as written in the QC table) |
-| hole type | `hole_type.csv` | DD, RC |
+| hole type | `hole_type.csv` | DD, RC, RCD (RC pre-collar with a diamond tail) |
 | confidence | `confidence.csv` | HIGH, MED, LOW |
 | forest function | `forest_function.csv` | HK, HL, HPT, HP, HPK, APL |
 | borrow-use approval status | `ppkh_status.csv` | NOT_REQUIRED, REQUIRED_NOT_HELD, APPROVED_SYNTHETIC, NOT_PERMITTED |

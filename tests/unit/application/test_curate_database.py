@@ -30,8 +30,10 @@ def test_execute_saves_and_revalidates_to_zero_errors() -> None:
     summary = CurateDatabase(FakeRepository(_defective()), store, CurationParams()).execute()
     assert store.saved == [(summary.result, summary.residual)]
     assert summary.residual_errors == 0
-    # the gap is a retained warning, never silently repaired
-    assert summary.residual.counts_by_type() == {DefectType.INTERVAL_GAP: 1}
+    # Gaps are retained warnings, never silently repaired. Spec 003 (AC50): an overlap is no longer
+    # trimmed (that changed a sampled length); the overlapping sample is quarantined instead, which
+    # leaves a second gap besides the one created by the shifted interval.
+    assert summary.residual.counts_by_type() == {DefectType.INTERVAL_GAP: 2}
 
 
 def test_curated_repository_serves_the_curated_database() -> None:

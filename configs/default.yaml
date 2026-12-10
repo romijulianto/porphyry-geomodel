@@ -29,6 +29,7 @@ synth:
     collar_elevation_outlier: 1
     biased_crm_batch: 1
     blank_contamination: 4
+    crm_mislabel: 2
   truth:
     spacing: 10.0
 paths:
@@ -40,7 +41,14 @@ qaqc:
   warn_sd: 2.0
   fail_sd: 3.0
   blank_multiplier: 5.0
-  duplicate_hard_max: 0.10
+  duplicate_hard_max: 0.10     # legacy single limit; the per-type limits below apply
+  field_hard_max: 0.20         # half absolute relative difference, p90 per duplicate type
+  coarse_hard_max: 0.10
+  pulp_hard_max: 0.05
+  mislabel_sd: 3.0
+  moving_window: 5
+  adjacent_samples: 2          # neighbours checked after a contaminated blank
+  failed_batch_policy: quarantine   # ADR-0016
 composite:
   length_m: 4.0
   min_residual_fraction: 0.5
@@ -77,8 +85,8 @@ gis:
     mag: {line_spacing: 50.0, station_spacing: 10.0, grid_cell_m: 25.0}
 modelling:
   curation:
-    elevation_threshold_m: 25.0
-    elevation_neighbours: 10
+    elevation_threshold_m: 10.0   # collar RL against the DTM, not against neighbouring collars
+    extract_version: 1            # frozen modelling extract: version and date identify it
   model:
     support_radius_m: 150.0     # the stock is not extrapolated farther than this from the drilling
     field_spacing_m: 30.0       # GemPy is evaluated on this coarse grid; blocks interpolate it

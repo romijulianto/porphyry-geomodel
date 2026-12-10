@@ -6,6 +6,7 @@ from porphyry_geomodel.domain.capping import CapThresholds
 from porphyry_geomodel.domain.composite import Composite
 from porphyry_geomodel.domain.desurvey import DesurveyedTrace
 from porphyry_geomodel.domain.qaqc import QcStatus
+from porphyry_geomodel.domain.qaqc_actions import BatchImpact, Mislabel, ReassayRequest
 from porphyry_geomodel.domain.validation import DefectType, Severity, ValidationIssue
 
 
@@ -47,6 +48,7 @@ class CrmResult:
     z: float
     status: QcStatus
     run_index: int
+    matches_crm: str | None = None  # a mislabel: the CRM the value really matches
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,32 @@ class DuplicatePair:
     duplicate: float
     hard: float
     passes: bool
+    duplicate_type: str = "field"
+    limit: float = 0.10
+
+
+@dataclass(frozen=True)
+class DuplicateTypeSummary:
+    """Duplicate precision of one duplicate type and element against its own HARD limit."""
+
+    duplicate_type: str
+    element: str
+    n_pairs: int
+    hard_p90: float
+    limit: float
+    pass_fraction: float
+
+
+@dataclass(frozen=True)
+class MovingBias:
+    """Moving-average bias (% of the certified value) of one CRM and element, in run order."""
+
+    crm_id: str
+    element: str
+    window: int
+    run_index: tuple[int, ...]
+    batch_ids: tuple[str, ...]
+    bias_pct: tuple[float, ...]
 
 
 @dataclass(frozen=True)
@@ -89,6 +117,11 @@ class QaqcReview:
     hard_p90: dict[str, float]
     duplicate_pass_fraction: dict[str, float]
     batch_mean_z: dict[str, dict[str, float]]
+    mislabels: tuple[Mislabel, ...] = ()
+    reassay_requests: tuple[ReassayRequest, ...] = ()
+    impact: tuple[BatchImpact, ...] = ()
+    duplicate_summary: tuple[DuplicateTypeSummary, ...] = ()
+    moving_bias: tuple[MovingBias, ...] = ()
 
 
 @dataclass(frozen=True)

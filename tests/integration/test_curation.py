@@ -19,13 +19,16 @@ def test_curation_repairs_everything_except_holes_without_a_survey(
     summary = CurateDatabase(raw, store, CurationParams()).execute()
 
     no_survey = {d["hole_id"] for d in dataset.manifest["details"][DefectType.MISSING_SURVEY]}
-    assert {e.hole_id for e in summary.result.excluded} == no_survey
+    # A hole without a survey is no longer excluded (spec 003 AC50): it keeps its planned
+    # orientation and is flagged low-confidence so that classification can cap it.
+    assert summary.result.excluded == ()
+    assert summary.result.low_confidence_holes == no_survey
     assert summary.residual_errors == 0
     holes, rejected = summary.result.database.build_drillholes()
     assert rejected == {}
     _, raw_rejected = raw.load().build_drillholes()
     assert len(raw_rejected) > len(no_survey)  # before curation many more holes were unusable
-    assert len(holes) == summary.result.n_holes_in - len(no_survey)
+    assert len(holes) == summary.result.n_holes_in
 
 
 def test_curated_tables_round_trip_through_the_csv_repository(

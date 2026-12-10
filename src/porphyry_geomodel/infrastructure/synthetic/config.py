@@ -22,13 +22,17 @@ class MineGridConfig(_Model):
 
 
 class TopographyConfig(_Model):
-    """Smooth synthetic topography (RL, m)."""
+    """Synthetic ridge-and-valley topography of a wet, rapidly eroding volcanic arc (RL, m).
+
+    Relief over the 1.2 km model box is about 250-300 m: a regional slope plus a sinusoidal
+    ridge system, not a flat plain.
+    """
 
     mean_rl: float = 1450.0
-    slope_e: float = 0.02
-    slope_n: float = -0.015
-    amplitude: float = 14.0
-    wavelength: float = 700.0
+    slope_e: float = 0.10
+    slope_n: float = -0.08
+    amplitude: float = 55.0
+    wavelength: float = 650.0
 
 
 class StockConfig(_Model):
@@ -53,6 +57,48 @@ class HostConfig(_Model):
     dip_azimuth_deg: float = 70.0
 
 
+class LatePhaseConfig(_Model):
+    """Late, low-grade intrusive phase (PO2) that cuts the main stock and dilutes grade."""
+
+    centre_u: float = 25.0  # offset from the stock axis along the long axis, m
+    centre_v: float = -10.0  # offset along the short axis, m
+    a: float = 75.0
+    b: float = 48.0
+    apex_rl: float = 1330.0
+    cu_factor: float = 0.30
+    au_factor: float = 0.40
+
+
+class BrecciaConfig(_Model):
+    """Hydrothermal breccia pipe (BRX) inside the main stock; matrix-rich, Cu-Au enriched.
+
+    The pipe is cut off at the stock wall (it exists only where the stock does), so the single
+    modelled stock surface is also the outer limit of the breccia.
+    """
+
+    centre_u: float = -60.0
+    centre_v: float = 15.0
+    radius: float = 30.0
+    top_rl: float = 1290.0
+    base_rl: float = 1000.0
+    taper: float = 0.35  # fraction of the radius lost between the top and the base
+    cu_factor: float = 1.45
+    au_factor: float = 1.30
+
+
+class FaultConfig(_Model):
+    """One post-mineral normal fault; the hanging wall drops by ``throw_m`` (vertical offset).
+
+    The fault runs parallel to the stock's long axis, ``distance_m`` from the axis on the side it
+    dips toward, so it displaces the host contact and the dyke but not the mineralised stock.
+    """
+
+    enabled: bool = True
+    distance_m: float = 175.0
+    dip_deg: float = 70.0
+    throw_m: float = 35.0
+
+
 class DykeConfig(_Model):
     """Late barren planar dyke cutting everything."""
 
@@ -65,18 +111,33 @@ class DykeConfig(_Model):
 
 
 class WeatheringConfig(_Model):
-    """Weathering profile as depth below topography; thickness grows over the mineralised core."""
+    """Weathering profile controlled by a paleo-water-table surface that is flatter than the ground.
 
-    leach_base_min: float = 6.0
-    leach_base_max: float = 30.0
-    oxide_thickness: float = 20.0
-    supergene_thickness_min: float = 20.0
-    supergene_thickness_max: float = 40.0
-    leached_cu_factor: float = 0.12
+    Depth to the water table below the ground is ``topography - water_table`` where the water
+    table follows only ``water_table_flatness`` of the topographic relief. The leached cap lies
+    above the oxide zone, which ends at the water table; a thin, patchy supergene blanket sits just
+    below it. Rapid erosion keeps every zone thin, and in valleys the profile is stripped.
+    """
+
+    water_table_flatness: float = 0.35
+    water_table_drop_m: float = 35.0  # water table below the mean ground level
+    oxide_thickness: float = 14.0
+    leach_max_m: float = 38.0
+    profile_max_m: float = 60.0  # oxide base never deeper than this below the ground
+    supergene_max_m: float = 24.0
+    supergene_presence: float = 0.55  # share of the mineralised area with a blanket
+    patch_wavelength: float = 170.0
+    leached_cu_factor: float = 0.25
     oxide_cu_factor: float = 0.7
     supergene_cu_min: float = 1.5
     supergene_cu_max: float = 2.2
     leached_au_factor: float = 1.15
+    leached_cu_sigma: float = 1.4  # extra, independent Cu scatter where Cu is mobile (LCH, OXD)
+    # Target Cu-Au correlation of the true (log) residuals by weathering zone.
+    rho_hypogene: float = 0.82
+    rho_supergene: float = 0.55
+    rho_oxide: float = 0.25
+    rho_leached: float = 0.10
 
 
 class GradeConfig(_Model):
@@ -88,6 +149,12 @@ class GradeConfig(_Model):
     au_peak: float = 0.60
     dyke_cu: float = 0.015
     dyke_au: float = 0.010
+    # Lithology-bound grade: grade is highest inside the early porphyry (POR). At the contact it
+    # steps down to ``contact_step_*`` of the in-stock value, then decays over ``halo_length_m``.
+    contact_step_cu: float = 0.50
+    contact_step_au: float = 0.62
+    halo_length_m: float = 70.0
+    contact_transition_m: float = 6.0  # the step is a smooth ramp this wide (core-scale support)
     r_ref_major: float = 200.0
     r_ref_minor: float = 110.0
     cu_core_radius: float = 1.0
@@ -125,6 +192,13 @@ class DrillingConfig(_Model):
     dip_flatten_per_station: float = 0.2
     log_resolution: float = 0.5
     start_date: str = "2024-02-01"
+    rc_fraction: float = Field(default=0.2, ge=0.0, le=1.0)  # share of holes with an RC pre-collar
+    rc_precollar_min: float = 36.0
+    rc_precollar_max: float = 72.0
+    collar_gps_sd: float = 0.6  # DGPS elevation scatter about the DTM, m
+    run_length: float = 3.0
+    rqd_threshold_cm: float = 10.0
+    density_spacing_m: float = 10.0
 
 
 class CrmSpec(_Model):
@@ -143,9 +217,7 @@ class QaqcConfig(_Model):
     batch_size: int = Field(default=40, ge=10)
     crm_per_batch: int = 2
     blank_per_batch: int = 2
-    duplicate_per_batch: int = 2
     crm_scatter_fraction: float = 0.6
-    duplicate_sd: float = 0.08
     crms: tuple[CrmSpec, ...] = (
         CrmSpec(crm_id="CRM-L", cu_cert=0.25, cu_sd=0.006, au_cert=0.25, au_sd=0.012),
         CrmSpec(crm_id="CRM-M", cu_cert=0.60, cu_sd=0.014, au_cert=0.80, au_sd=0.030),
@@ -155,6 +227,16 @@ class QaqcConfig(_Model):
     biased_au_fraction: float = 0.10
     contamination_cu: float = 0.05
     contamination_au: float = 0.10
+    # Relative (log) sd of the three duplicate types: field (second half or quarter core),
+    # coarse (crusher reject) and pulp (second split of the pulverised sample).
+    field_duplicate_sd: float = 0.16
+    coarse_duplicate_sd: float = 0.08
+    pulp_duplicate_sd: float = 0.04
+    field_duplicates_per_batch: int = 1
+    coarse_duplicates_per_batch: int = 1
+    pulp_duplicates_per_batch: int = 1
+    lab_method: str = "FA30-AAS / 4A-ICP"
+    lab_name: str = "Laboratorium Fiktif Nusantara"
 
 
 class DefectCounts(_Model):
@@ -172,7 +254,57 @@ class DefectCounts(_Model):
     collar_elevation_outlier: int = 1
     biased_crm_batch: int = 1
     blank_contamination: int = 4
+    crm_mislabel: int = 2
     elevation_shift_m: float = 85.0
+
+
+class LoggingConfig(_Model):
+    """Geologist logging behaviour: errors cluster at contacts (within ``band_m`` of a true change).
+
+    At each logging step inside the band a code is replaced, with probability ``*_error_rate``, by
+    the code on the other side of the contact. The result is displaced contacts and short
+    misclassified intervals, the way real core logs differ from the true geology.
+    """
+
+    band_m: float = 3.0
+    lithology_error_rate: float = 0.20
+    weathering_error_rate: float = 0.35
+    alteration_error_rate: float = 0.45
+
+
+class CoreConfig(_Model):
+    """Core recovery, RQD, density, and unsampled intervals from core loss."""
+
+    recovery_fresh_mean: float = 97.0
+    recovery_leached_mean: float = 62.0
+    recovery_leached_sd: float = 22.0
+    unsampled_below_pct: float = 25.0  # a sample with core recovery below this is not sampled
+    rqd_fresh_mean: float = 84.0
+    rqd_leached_mean: float = 38.0
+    density_fresh: float = 2.72
+    density_porphyry_delta: float = 0.02
+    density_leached: float = 2.05
+    density_oxide: float = 2.25
+    density_supergene: float = 2.58
+    density_sd: float = 0.05
+    porous_below: float = 2.45  # density below this is measured wax-coated
+
+
+class ChemistryConfig(_Model):
+    """Mo, S and sequential copper (CuAS, CuCN) behaviour."""
+
+    mo_background_ppm: float = 3.0
+    mo_peak_ppm: float = 90.0
+    mo_ring_radius: float = 0.85
+    mo_ring_width: float = 0.55
+    mo_sigma: float = 0.5
+    s_potassic_pct: float = 1.4
+    s_phyllic_pct: float = 4.2
+    s_argillic_pct: float = 2.0
+    s_propylitic_pct: float = 0.8
+    s_unaltered_pct: float = 0.15
+    s_sigma: float = 0.35
+    seq_cu_min_cu_pct: float = 0.05  # sequential Cu is run on oxide and supergene samples only
 
 
 class TruthConfig(_Model):
@@ -181,7 +313,7 @@ class TruthConfig(_Model):
     spacing: float = 10.0
     half_width: float = 600.0
     rl_min: float = 850.0
-    rl_max: float = 1490.0
+    rl_max: float = 1640.0
 
 
 class SyntheticConfig(_Model):
@@ -193,9 +325,15 @@ class SyntheticConfig(_Model):
     stock: StockConfig = StockConfig()
     host: HostConfig = HostConfig()
     dyke: DykeConfig = DykeConfig()
+    late_phase: LatePhaseConfig = LatePhaseConfig()
+    breccia: BrecciaConfig = BrecciaConfig()
+    fault: FaultConfig = FaultConfig()
     weathering: WeatheringConfig = WeatheringConfig()
     grade: GradeConfig = GradeConfig()
     drilling: DrillingConfig = DrillingConfig()
+    logging: LoggingConfig = LoggingConfig()
+    core: CoreConfig = CoreConfig()
+    chemistry: ChemistryConfig = ChemistryConfig()
     qaqc: QaqcConfig = QaqcConfig()
     defects: DefectCounts = DefectCounts()
     truth: TruthConfig = TruthConfig()

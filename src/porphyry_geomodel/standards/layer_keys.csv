@@ -9,3 +9,8 @@ dh_legacycollar_pt,hole_id
 geochem_soil_pt,sample_id
 geochem_rockchip_pt,sample_id
 geophys_mag_pt,station_id
+dh_alteration_tbl,hole_id;from_m
+dh_recovery_tbl,hole_id;from_m
+dh_density_tbl,hole_id;from_m
+dh_seqcu_tbl,sample_id
+dh_multielement_tbl,sample_id

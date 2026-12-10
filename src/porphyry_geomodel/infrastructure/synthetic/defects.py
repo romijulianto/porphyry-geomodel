@@ -24,7 +24,12 @@ def _take(pool: list[str], n: int, label: str) -> list[str]:
     return taken
 
 
-def inject_defects(tables: Tables, counts: DefectCounts, rng: np.random.Generator) -> Details:
+def inject_defects(
+    tables: Tables,
+    counts: DefectCounts,
+    rng: np.random.Generator,
+    biased_batch: str | None = None,
+) -> Details:
     """Mutate the (string-formatted) tables in place and return per-type injection details."""
     assay, collar, survey = tables["assay"], tables["collar"], tables["survey"]
     details: Details = {}
@@ -76,7 +81,8 @@ def inject_defects(tables: Tables, counts: DefectCounts, rng: np.random.Generato
 
     qc = tables["qc"]
     protected = set(qc["parent_sample_id"]) | set(qc["preceding_sample_id"])
-    free = assay.index[~assay["sample_id"].isin(protected)].to_numpy()
+    sampled = assay["sample_status"] == "ASSAYED"  # unsampled (core loss) intervals carry no value
+    free = assay.index[~assay["sample_id"].isin(protected) & sampled].to_numpy()
     free = rng.permutation(free)
 
     pairs = free[: 2 * counts.duplicate_sample_id].reshape(-1, 2)
@@ -100,4 +106,27 @@ def inject_defects(tables: Tables, counts: DefectCounts, rng: np.random.Generato
         details.setdefault(DefectType.SENTINEL_VALUE, []).append(
             {"sample_id": assay.loc[row, "sample_id"], "element": element}
         )
+    _mislabel_crms(tables["qc"], counts.crm_mislabel, rng, details, biased_batch)
     return details
+
+
+def _mislabel_crms(
+    qc: pd.DataFrame, n: int, rng: np.random.Generator, details: Details, biased_batch: str | None
+) -> None:
+    """Relabel ``n`` CRM inserts as another CRM (the measured value stays that of the true CRM).
+
+    Batches that already carry a laboratory bias are skipped, so the mislabel is not confused with
+    a failed batch.
+    """
+    if n <= 0:
+        return
+    biased = {biased_batch} if biased_batch else set()
+    crm_rows = qc.index[(qc["qc_type"] == "crm") & ~qc["batch_id"].isin(biased)].to_numpy()
+    ids = sorted(set(qc.loc[qc["qc_type"] == "crm", "crm_id"]))
+    for row in rng.choice(crm_rows, size=n, replace=False):
+        true_id = qc.loc[row, "crm_id"]
+        wrong = ids[(ids.index(true_id) + 1) % len(ids)]
+        qc.loc[row, "crm_id"] = wrong
+        details.setdefault(DefectType.CRM_MISLABEL, []).append(
+            {"sample_id": qc.loc[row, "sample_id"], "labelled_as": wrong, "true_crm": true_id}
+        )

@@ -53,6 +53,10 @@ class ClassificationRules:
     ``hole_distance`` is the mean distance from the block to the nearest sample of each of its
     (up to three) nearest holes. Measured needs both a distance and a regression-slope test; the
     default is to not use it (``measured_max_distance_m = 0``).
+
+    A block with a low-confidence hole (orientation from the plan, not from a survey) within
+    ``low_confidence_radius_m`` is capped at ``low_confidence_cap``: its position is not known well
+    enough to carry a higher class.
     """
 
     indicated_max_distance_m: float = 70.0
@@ -63,6 +67,8 @@ class ClassificationRules:
     measured_max_distance_m: float = 0.0
     measured_min_holes: int = 4
     measured_min_slope: float = 0.8
+    low_confidence_radius_m: float = 70.0
+    low_confidence_cap: int = INFERRED
 
 
 def classify_blocks(
@@ -71,8 +77,13 @@ def classify_blocks(
     slope: Array,
     estimated: NDArray[np.bool_],
     rules: ClassificationRules,
+    low_confidence: NDArray[np.bool_] | None = None,
 ) -> Array:
-    """Class code per block (``nan`` where the block was not estimated)."""
+    """Class code per block (``nan`` where the block was not estimated).
+
+    ``low_confidence`` marks blocks near a hole whose orientation is only planned; their class is
+    capped at ``rules.low_confidence_cap``.
+    """
     d, s = hole_distance, slope
     code = np.full(n_holes.shape, float(UNCLASSIFIED))
     inferred = (n_holes >= rules.inferred_min_holes) & (d <= rules.inferred_max_distance_m)
@@ -90,6 +101,8 @@ def classify_blocks(
     code[inferred] = INFERRED
     code[indicated] = INDICATED
     code[measured] = MEASURED
+    if low_confidence is not None:
+        code = np.where(low_confidence, np.minimum(code, float(rules.low_confidence_cap)), code)
     return np.where(estimated, code, np.nan)
 
 

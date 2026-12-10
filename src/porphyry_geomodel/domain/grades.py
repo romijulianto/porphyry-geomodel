@@ -23,7 +23,7 @@ def effective_grade(value: float | None, flag: ValueFlag, detection_limit: float
     half the detection limit. Sentinels, missing values and negative numbers (such as -99)
     carry no grade and return ``None``.
     """
-    if flag in (ValueFlag.SENTINEL, ValueFlag.MISSING):
+    if flag in (ValueFlag.SENTINEL, ValueFlag.MISSING, ValueFlag.QUARANTINED):
         return None
     if flag is ValueFlag.BELOW_DETECTION:
         return detection_limit / 2.0

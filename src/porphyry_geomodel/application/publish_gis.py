@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from porphyry_geomodel.application.crs_report import CrsReport
 from porphyry_geomodel.application.desurvey_holes import DesurveyHoles
 from porphyry_geomodel.application.gis_layers import (
+    core_table_layers,
     drillhole_layers,
     legacy_collar_layer,
     surface_layers,
@@ -60,6 +61,7 @@ class BuildProjectLayers:
             self._utm_epsg,
             self._trace_step_m,
         )
+        layers.extend(core_table_layers(database, [h.collar.hole_id for h in holes]))
         layers.extend(
             surface_layers(
                 self._surveys.soil(),

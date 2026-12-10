@@ -72,6 +72,13 @@ def qaqc(config: ConfigOption = DEFAULT_CONFIG) -> None:
     review = container.build_qaqc_review(s).execute()
     typer.echo(f"qaqc: flagged batches {list(review.flagged_batches)}")
     typer.echo(f"  contaminated blanks {list(review.contaminated_blanks)}")
+    typer.echo(f"  CRM mislabels {[m.sample_id for m in review.mislabels]}")
+    typer.echo(f"  re-assay requests {len(review.reassay_requests)}")
+    for d in review.duplicate_summary:
+        typer.echo(
+            f"  {d.duplicate_type} duplicates {d.element}: HARD p90 {d.hard_p90 * 100:.1f} % "
+            f"(limit {d.limit * 100:.0f} %, {d.pass_fraction * 100:.0f} % within)"
+        )
     for element, p90 in review.hard_p90.items():
         typer.echo(f"  HARD p90 {element}: {p90 * 100:.1f} %")
     typer.echo(f"  charts in {s.paths.outputs_dir / 'qaqc'}")
