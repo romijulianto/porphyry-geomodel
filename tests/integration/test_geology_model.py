@@ -7,10 +7,12 @@ from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.infrastructure.synthetic.drilling import plan_holes
 from porphyry_geomodel.infrastructure.synthetic.geology import (
     AND,
+    BRX,
     DYK,
     HYP,
     LCH,
     OXD,
+    PO2,
     POR,
     SUP,
     VCL,
@@ -56,7 +58,8 @@ def test_unit_stack_dyke_cuts_everything_and_host_is_two_units(geo: GeologyModel
     y = cy + np.random.default_rng(1).uniform(-500, 500, 4000)
     z = np.random.default_rng(2).uniform(900, 1400, 4000)
     unit = geo.unit(x, y, z)
-    assert {AND, VCL, POR, DYK} == set(np.unique(unit))
+    # spec 003 AC46: two intrusive phases and a breccia join the host, the stock and the dyke
+    assert {AND, VCL, POR, DYK, PO2, BRX} == set(np.unique(unit))
     assert (unit[geo.in_dyke(x, y, z)] == DYK).all()  # the dyke wins over the stock
     # Dyke: planar, NE-striking; thickness within 10-20 m.
     line = np.linspace(-500, 500, 1001)
@@ -80,19 +83,33 @@ def test_weathering_is_parallel_to_topography_and_ordered(geo: GeologyModel) -> 
     for xi, yi, ti in zip(x[:50], y[:50], top[:50], strict=True):
         w = geo.weathering(np.full_like(depths, xi), np.full_like(depths, yi), ti - depths)
         assert (np.diff(w.astype(int)) >= 0).all()  # LCH, OXD, SUP, HYP with depth
-        assert w[0] == LCH
         assert w[-1] == HYP
-    # Over the core the profile reaches the documented thicknesses.
+        # the profile follows the (flatter) paleo-water-table: in a valley below it the rock is
+        # fresh from the ground down, so the surface zone is not always the leached cap (AC48)
+        assert w[0] in (LCH, OXD, HYP)
+    # Over the core the profile stays inside the configured thicknesses (AC48: thinner profile).
+    wcfg = geo.cfg.weathering
     d = np.linspace(0, 150, 1501)
     wc = geo.weathering(
         np.full_like(d, cx),
         np.full_like(d, cy),
         geo.topography(np.array([cx]), np.array([cy]))[0] - d,
     )
-    base = {k: d[wc == k].max() for k in (LCH, OXD, SUP)}
-    assert 25 <= base[LCH] <= 31
-    assert 45 <= base[OXD] <= 51
-    assert 85 <= base[SUP] <= 91
+    base = {k: d[wc == k].max() if (wc == k).any() else 0.0 for k in (LCH, OXD, SUP)}
+    assert base[LCH] <= wcfg.leach_max_m + 0.2
+    assert base[OXD] <= wcfg.profile_max_m + 0.2
+    assert base[SUP] <= wcfg.profile_max_m + wcfg.supergene_max_m + 0.2
+    # ... and a ridge (the highest ground of the area) does carry a leached cap
+    gx, gy = np.meshgrid(np.linspace(cx - 500, cx + 500, 41), np.linspace(cy - 500, cy + 500, 41))
+    height = geo.topography(gx.ravel(), gy.ravel())
+    ridge = int(np.argmax(height))
+    depth_ridge = np.linspace(0, 150, 1501)
+    w_ridge = geo.weathering(
+        np.full_like(depth_ridge, gx.ravel()[ridge]),
+        np.full_like(depth_ridge, gy.ravel()[ridge]),
+        height[ridge] - depth_ridge,
+    )
+    assert (w_ridge == LCH).any()
 
 
 def test_grade_trend_decays_from_the_core_and_zones_scale_copper() -> None:
@@ -107,8 +124,13 @@ def test_grade_trend_decays_from_the_core_and_zones_scale_copper() -> None:
     x = cx + distances * np.sin(np.radians(45.0))
     y = cy + distances * np.cos(np.radians(45.0))
     cu, au = field._grades(x, y, np.full_like(x, z), np.zeros_like(x), np.zeros_like(x))
-    assert (np.diff(cu) < 0).all()
-    assert (np.diff(au) < 0).all()
+    # The core at this depth is the late low-grade phase (PO2), which dilutes the trend (AC46);
+    # outside it the trend decays with distance from the core.
+    assert geo.unit(x[:1], y[:1], np.full(1, z))[0] == PO2
+    assert cu[0] < cu[1]
+    assert au[0] < au[1]
+    assert (np.diff(cu[1:]) < 0).all()
+    assert (np.diff(au[1:]) < 0).all()
     top = float(geo.topography(zero + cx, zero + cy)[0])
 
     # Supergene is richer than the hypogene trend below it, leached cap is depleted.
@@ -136,9 +158,12 @@ def test_drilling_programme_follows_the_specification() -> None:
     assert all(np.all(np.diff(h.survey_depths) == 30.0) for h in holes)
     # Realistic small deviation: less than 15 degrees of total orientation change.
     assert all(abs(h.survey_dips[-1] - h.survey_dips[0]) < 15 for h in holes)
-    # Collars sit on the topography.
+    # Collars sit on the topography, within the scatter of a DGPS elevation (AC50 checks it
+    # against the DTM, so the generator must not place collars exactly on the surface).
     topo = geo.topography(collars[:, 0], collars[:, 1])
-    assert np.allclose(topo, [h.z for h in holes], atol=0.01)
+    offset = np.array([h.z for h in holes]) - topo
+    assert np.abs(offset).max() < 5.0 * cfg.drilling.collar_gps_sd
+    assert offset.std() > 0.3 * cfg.drilling.collar_gps_sd
 
 
 def test_pad_layout_fails_loudly_when_it_cannot_place_the_holes() -> None:

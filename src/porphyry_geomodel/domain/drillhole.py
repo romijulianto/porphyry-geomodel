@@ -23,6 +23,7 @@ class ValueFlag(StrEnum):
     BELOW_DETECTION = "below_detection"
     SENTINEL = "sentinel"
     MISSING = "missing"
+    QUARANTINED = "quarantined"  # held out of the modelling extract pending a re-assay
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,10 @@ class Collar:
     max_depth: float
     hole_type: str = "DD"
     drilled_on: date | None = None
+    precollar_m: float = 0.0  # RC pre-collar depth (0 for a fully cored hole)
+    plan_azimuth: float | None = None  # planned orientation, used when no survey exists
+    plan_dip: float | None = None
+    survey_confidence: str = "HIGH"  # ``LOW`` when the orientation is the plan, not a survey
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,7 @@ class SurveyStation:
     depth: float
     azimuth: float
     dip: float
+    source: str = "measured"  # ``planned`` for a station built from the planned orientation
 
 
 @dataclass(frozen=True)
@@ -82,6 +88,12 @@ class Assay(Interval):
     batch_id: str
     cu_flag: ValueFlag = ValueFlag.OK
     au_flag: ValueFlag = ValueFlag.OK
+    lab_method: str = ""
+    certificate_no: str = ""
+    received_on: date | None = None
+    reported_on: date | None = None
+    sample_status: str = "ASSAYED"  # ``NS``: not sampled (core loss); values stay empty
+    qc_status: str = "accepted"  # ``failed_batch``, ``blank_adjacent``: see domain.qaqc_actions
 
 
 @dataclass(frozen=True)

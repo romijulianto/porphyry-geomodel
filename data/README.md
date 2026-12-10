@@ -16,16 +16,21 @@ variant is produced by `uv run pgm synth --clean`.
 
 | File | Content |
 |---|---|
-| `collar.csv` | `hole_id, x_mine, y_mine, z_rl, max_depth, hole_type, drilled_on` |
+| `collar.csv` | `hole_id, x_mine, y_mine, z_rl, max_depth, hole_type, drilled_on, precollar_m, plan_azimuth, plan_dip` (`DD` core, `RCD` RC pre-collar with a diamond tail) |
 | `survey.csv` | `hole_id, depth, azimuth, dip` (dip negative downwards, azimuth clockwise from grid north) |
-| `assay.csv` | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, batch_id` (2 m samples) |
-| `lithology.csv` | `hole_id, from_m, to_m, lith_code, weathering` |
-| `qc.csv` | `sample_id, batch_id, qc_type, crm_id, parent_sample_id, preceding_sample_id, cu_pct, au_ppm` |
+| `assay.csv` | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, batch_id, lab_method, certificate_no, received_on, reported_on, sample_status` (2 m samples; `NS` = not sampled, core loss) |
+| `lithology.csv` | `hole_id, from_m, to_m, lith_code, weathering` (logged, with logging errors near contacts) |
+| `alteration.csv` | `hole_id, from_m, to_m, alt_code` (logged downhole alteration) |
+| `recovery.csv` | `hole_id, from_m, to_m, recovery_pct, rqd_pct` (3 m core runs) |
+| `density.csv` | `hole_id, from_m, to_m, density_t_m3, method` (Archimedes, wax-coated where porous) |
+| `seqcu.csv` | `sample_id, cu_t_pct, cu_as_pct, cu_cn_pct` (sequential copper, oxide and supergene samples) |
+| `multielement.csv` | `sample_id, mo_ppm, s_pct` |
+| `qc.csv` | `sample_id, batch_id, qc_type, crm_id, parent_sample_id, preceding_sample_id, cu_pct, au_ppm, duplicate_type` (`field`, `coarse`, `pulp`) |
 | `crm.csv` | `crm_id, cu_cert, cu_sd, au_cert, au_sd` (fictional certified values) |
 | `manifest.json` | seed, counts and locations of every injected defect |
 
-Codes: `AND` andesite lava, `VCL` andesitic volcaniclastic, `POR` diorite porphyry, `DYK` late
-dyke; `LCH` leached cap, `OXD` oxide, `SUP` supergene enrichment, `HYP` hypogene.
+Codes: `AND` andesite lava, `VCL` andesitic volcaniclastic, `POR` diorite porphyry, `PO2` late
+low-grade porphyry phase, `BRX` hydrothermal breccia, `DYK` late dyke; `LCH` leached cap, `OXD` oxide, `SUP` supergene enrichment, `HYP` hypogene.
 Detection limits: Cu 0.001 %, Au 0.005 g/t.
 
 ## Local mine grid

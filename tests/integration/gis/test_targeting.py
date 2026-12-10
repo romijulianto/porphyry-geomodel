@@ -16,7 +16,9 @@ def test_prospectivity_validates_against_the_true_footprint(gis_workspace: GisWo
     s = gis_workspace.settings
     result = gc.build_targeting(s).execute()
     assert result.auc >= s.gis.targeting.min_auc
-    assert result.n_footprint_cells > 10
+    # The leached cap (spec 003 AC48) strips Cu from the top of the stock, so the true footprint
+    # (mean Cu above 0.30 % in the top 100 m) is now a few cells on the 50 m grid, not tens of cells.
+    assert result.n_footprint_cells >= 3
     assert result.targets
     assert result.targets[0].rank == 1
     assert result.targets[0].region.integrated_score >= result.targets[-1].region.integrated_score

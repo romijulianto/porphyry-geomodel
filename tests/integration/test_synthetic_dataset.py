@@ -9,6 +9,7 @@ import pytest
 from porphyry_geomodel.application.review_qaqc import ReviewQaqc
 from porphyry_geomodel.application.settings import QaqcThresholds
 from porphyry_geomodel.application.validate_database import ValidateDatabase
+from porphyry_geomodel.application.validation import default_rules
 from porphyry_geomodel.domain.drillhole import ValueFlag
 from porphyry_geomodel.domain.validation import DefectType
 from porphyry_geomodel.infrastructure.csv_repository import (
@@ -17,6 +18,8 @@ from porphyry_geomodel.infrastructure.csv_repository import (
 )
 from porphyry_geomodel.infrastructure.qaqc_charts import MatplotlibQaqcCharts
 from porphyry_geomodel.infrastructure.reports import FileValidationReportWriter
+from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
+from porphyry_geomodel.infrastructure.synthetic.dtm import SyntheticDtm
 from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticPorphyryGenerator
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
 from tests.conftest import small_config
@@ -54,6 +57,11 @@ def test_ac2_same_seed_gives_byte_identical_files_and_other_seed_differs(tmp_pat
         "survey.csv",
         "assay.csv",
         "lithology.csv",
+        "alteration.csv",
+        "recovery.csv",
+        "density.csv",
+        "seqcu.csv",
+        "multielement.csv",
         "qc.csv",
         "crm.csv",
         "manifest.json",
@@ -77,7 +85,9 @@ def test_true_field_is_deterministic_and_masks_air() -> None:
 def test_ac3_validator_counts_match_the_manifest(defective_dir, tmp_path: Path) -> None:
     directory, dataset = defective_dir
     report = ValidateDatabase(
-        CsvDrillholeRepository(directory), FileValidationReportWriter(tmp_path)
+        CsvDrillholeRepository(directory),
+        FileValidationReportWriter(tmp_path),
+        default_rules(SyntheticDtm(small_config()), 10.0),  # collar RLs are checked against the DTM
     ).execute()
     counts = report.counts_by_type()
     manifest = dataset.manifest["counts"]
@@ -132,7 +142,10 @@ def test_ac4_clean_variant_has_no_flags(clean_dir, tmp_path: Path) -> None:
 def test_repository_parses_cells_and_loads_all_tables(defective_dir) -> None:
     directory, dataset = defective_dir
     db = CsvDrillholeRepository(directory).load()
-    assert len(db.assays) == dataset.manifest["n_samples"]
+    # the assay table also carries the intervals that were not sampled (core loss, status NS)
+    assert (
+        len(db.assays) == dataset.manifest["n_samples"] + dataset.manifest["n_unsampled_intervals"]
+    )
     assert len(db.qc_samples) == dataset.manifest["n_qc_samples"]
     assert len(db.crms) == 3
     assert any(a.au_flag is ValueFlag.BELOW_DETECTION for a in db.assays)
@@ -157,10 +170,13 @@ def test_geology_is_consistent_with_the_spec() -> None:
     """Unit and weathering logs follow the specified geometry (spot checks on the small set)."""
     dataset = SyntheticPorphyryGenerator(small_config()).generate(defects=False, truth=False)
     lith = dataset.tables["lithology"]
-    assert set(lith["lith_code"]) <= {"AND", "VCL", "POR", "DYK"}
-    assert {"POR", "DYK"} <= set(lith["lith_code"])
+    # spec 003 AC46: a late porphyry phase (PO2) and a breccia (BRX) are logged too
+    assert set(lith["lith_code"]) <= {"AND", "VCL", "POR", "DYK", "PO2", "BRX"}
+    assert {"POR", "DYK", "PO2"} <= set(lith["lith_code"])
     shallow = lith[lith["from_m"] < 5.0]
-    assert set(shallow["weathering"]) <= {"LCH", "OXD"}
+    # the paleo-water-table is flatter than the ground, so a valley can start in fresh rock
+    assert set(shallow["weathering"]) <= {"LCH", "OXD", "HYP"}
+    assert shallow["weathering"].isin(["LCH", "OXD"]).mean() > 0.6
     assert not (lith[lith["lith_code"] == "POR"]["weathering"] != "HYP").any()
 
 
@@ -173,7 +189,9 @@ def test_committed_dataset_matches_its_manifest(tmp_path: Path) -> None:
     raw = ROOT / "data" / "raw"
     manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
     report = ValidateDatabase(
-        CsvDrillholeRepository(raw), FileValidationReportWriter(tmp_path)
+        CsvDrillholeRepository(raw),
+        FileValidationReportWriter(tmp_path),
+        default_rules(SyntheticDtm(SyntheticConfig()), 10.0),
     ).execute()
     counts = report.counts_by_type()
     for defect in VALIDATOR_TYPES:
