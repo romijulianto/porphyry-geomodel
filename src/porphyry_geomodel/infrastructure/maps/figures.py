@@ -328,7 +328,7 @@ class MapRenderer:
             cb.ax.tick_params(labelsize=7)
         sheet.text_panel(
             (RIGHT, 0.150, RIGHT_W, 0.150),
-            f"Holes: {len(data.collars)} validated   Soil samples: {len(data.soil)}\n"
+            f"Holes: {len(data.collars)} curated   Soil samples: {len(data.soil)}\n"
             f"Rock chips: {len(data.rock)}\nTraces: minimum-curvature desurvey.\n"
             "Synthetic data from a seeded generator.",
             size=7.5,

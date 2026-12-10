@@ -16,8 +16,12 @@ def _num(value: float | None, digits: int) -> str:
 
 
 class CsvCurationStore:
-    """Curated tables as CSV (same layout as the raw ones, so the CSV repository can read them),
-    plus ``curation_log.csv`` and ``curation_report.md``."""
+    """Curated tables as CSV, plus ``curation_log.csv`` and ``curation_report.md``.
+
+    The layout is the raw one, so the CSV repository can read it; ``assay.csv`` gains the two
+    value-flag columns because the curated value of a below-detection result (half the detection
+    limit) can no longer be told apart from a measured one without them.
+    """
 
     def __init__(self, data_dir: Path, report_dir: Path) -> None:
         """``data_dir`` receives the curated tables, ``report_dir`` the log and the report."""
@@ -52,7 +56,17 @@ class CsvCurationStore:
         )
         self._write(
             "assay.csv",
-            ["sample_id", "hole_id", "from_m", "to_m", "cu_pct", "au_ppm", "batch_id"],
+            [
+                "sample_id",
+                "hole_id",
+                "from_m",
+                "to_m",
+                "cu_pct",
+                "au_ppm",
+                "batch_id",
+                "cu_flag",
+                "au_flag",
+            ],
             [self._assay_row(a) for a in db.assays],
         )
         self._write(
@@ -120,6 +134,8 @@ class CsvCurationStore:
             _num(a.cu_pct, 5),
             _num(a.au_ppm, 5),
             a.batch_id,
+            a.cu_flag.value,
+            a.au_flag.value,
         ]
 
     def _write(

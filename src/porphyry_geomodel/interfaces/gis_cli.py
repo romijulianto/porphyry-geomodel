@@ -7,6 +7,8 @@ from typing import Annotated
 
 import typer
 
+from porphyry_geomodel.application.crs_report import CrsReport
+from porphyry_geomodel.infrastructure.csv_repository import CuratedDataMissingError
 from porphyry_geomodel.infrastructure.mag_grid import grid_magnetics
 from porphyry_geomodel.interfaces import gis_container as gc
 from porphyry_geomodel.interfaces.settings import Settings
@@ -17,10 +19,19 @@ ConfigOption = Annotated[
 DEFAULT_CONFIG = Path("configs/default.yaml")
 
 
+def _curated_report(settings: Settings) -> CrsReport:
+    """The CRS report on the curated collars; a missing curated database ends the command."""
+    try:
+        return gc.build_crs_report(settings).execute()
+    except CuratedDataMissingError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from exc
+
+
 def crs(config: ConfigOption = DEFAULT_CONFIG) -> None:
     """Verify the CRS chain (round trip, legacy datum) and write crs_report.md."""
     s = Settings.from_yaml(config)
-    report = gc.build_crs_report(s).execute()
+    report = _curated_report(s)
     op = report.operation
     typer.echo(
         f"crs: round trip max error {report.roundtrip_max_error_m * 1000:.6f} mm "
@@ -61,10 +72,13 @@ def gis(
         bool, typer.Option(help="Also load PostGIS (DSN from the environment).")
     ] = False,
 ) -> None:
-    """Publish the project GeoPackage (EPSG:32750), GeoJSON web exports and optionally PostGIS."""
+    """Publish the curated project database (GeoPackage, EPSG:32750), GeoJSON and optionally PostGIS.
+
+    Needs the output of ``pgm curate``; the raw, defective records are never published.
+    """
     s = Settings.from_yaml(config)
     started = time.perf_counter()
-    report = gc.build_crs_report(s).execute()
+    report = _curated_report(s)
     result = gc.build_publish_gis(s).execute(report)
     publisher = gc.build_publisher(s)
     if gc.block_model_exists(s):
@@ -80,7 +94,7 @@ def gis(
     for name, n in result.counts.items():
         typer.echo(f"  {name}: {n}")
     typer.echo(f"  {len(exported)} GeoJSON files (EPSG:4326) in {gc.gis_dir(s) / 'web'}")
-    if result.rejected_holes:
+    if result.rejected_holes:  # cannot happen on curated data; a guard against stale tables
         typer.echo(f"  holes left out (integrity): {sorted(result.rejected_holes)}")
     if postgis:
         counts = gc.load_postgis(s)

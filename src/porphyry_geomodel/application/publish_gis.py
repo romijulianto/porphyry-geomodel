@@ -28,7 +28,7 @@ class PublishResult:
 
 
 class BuildProjectLayers:
-    """Assemble every Phase 4a layer of the validated database (shared by all stores)."""
+    """Assemble every Phase 4a layer of the curated database (shared by all stores)."""
 
     def __init__(
         self,

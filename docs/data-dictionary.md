@@ -44,7 +44,7 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 
 | File | Fields |
 |---|---|
-| `curated/*.csv` | The five tables above after curation (`curation_log.csv` lists every repair) |
+| `curated/*.csv` | The tables above after curation (`curation_log.csv` lists every repair); `assay.csv` gains `cu_flag, au_flag` (`ok`, `below_detection`, `missing`) because a curated below-detection value (half the limit) is no longer distinguishable from a measured one. This is the database that `pgm gis` publishes |
 | `composites.csv` | `hole_id, from_m, to_m` (4 m), `domain` (`<LITH>-<WEATH>`), `x, y, z` (mine grid, interval midpoint), `cu_pct, au_ppm` (length-weighted; below-detection at half the limit), `cu_capped_pct, au_capped_ppm` (after capping), `cu_length_m, au_length_m` (assayed length) |
 | `cap_thresholds.csv` | Capping threshold per domain and element (99.5th percentile) |
 | `composite_rejected_holes.csv` | Holes that could not be composited and why |
@@ -92,6 +92,10 @@ Leapfrog, Micromine, Datamine and Surpac imports; axis-aligned in the mine grid.
 
 Every layer has a row in `meta_layer` (`layer_name, title, source, crs_epsg, created, synthetic,
 license, geometry_type, n_features`). Counts below are from the default configuration.
+
+The drillhole layers and tables hold the **curated** database (118 of the 120 holes; the two holes
+without a survey are excluded), never the raw one. `pgm gis` reads `data/processed/curated/` and stops
+with an instruction to run `pgm curate` when that folder is missing.
 
 | Layer | Geometry | EPSG | Fields |
 |---|---|---:|---|
@@ -141,4 +145,6 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 Schema `geodb`: one table per drillhole and surface layer above with the same name and columns plus a
 `geom` column (EPSG:32750), code-list tables `std_*`, `CHECK (from_m < to_m)`, foreign keys to the
 collar and the code lists, and an exclusion constraint that forbids overlapping intervals of a hole.
-PostGIS is verified in CI only (`docs/limitations.md`).
+PostGIS is verified in CI only (`docs/limitations.md`); because SQLite does not enforce these rules,
+`tests/integration/gis/test_constraint_parity.py` checks the published layers against the same
+constraints without a database.

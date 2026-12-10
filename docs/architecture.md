@@ -97,7 +97,10 @@ erDiagram
   CRM { string crm_id PK; float cu_cert; float cu_sd; float au_cert; float au_sd }
 ```
 
-In PostGIS the integrity rules become constraints: `CHECK (from_m < to_m)`, foreign keys, and an
+The project database (GeoPackage and PostGIS) is built from the **curated** tables written by
+`pgm curate`, never from the raw ones: the raw data carry injected defects (duplicate sample ids,
+overlaps) that SQLite would store silently and PostGIS rejects. In PostGIS the integrity rules become
+constraints: `CHECK (from_m < to_m)`, foreign keys, and an
 exclusion constraint on `(hole_id, numrange(from_m, to_m))` that forbids overlapping intervals.
 
 ## 4. Coordinate reference systems

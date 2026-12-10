@@ -31,7 +31,7 @@ def drillhole_layers(
     utm_epsg: int,
     trace_step_m: float = 10.0,
 ) -> list[LayerData]:
-    """Collars, 3D traces, composites and the downhole tables of the validated holes."""
+    """Collars, 3D traces, composites and the downhole tables of the curated holes."""
     holes = sorted(holes, key=lambda h: h.collar.hole_id)
     cx = np.array([h.collar.x for h in holes])
     cy = np.array([h.collar.y for h in holes])
@@ -110,7 +110,7 @@ def drillhole_layers(
         name="dh_assay_tbl",
         geometry_type="",
         epsg=None,
-        title="Assay intervals (validated holes; below-detection values keep the DL)",
+        title="Assay intervals (curated holes; below-detection values keep the DL)",
         columns={
             "sample_id": [a.sample_id for a in assays],
             "hole_id": [a.hole_id for a in assays],

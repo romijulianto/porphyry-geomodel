@@ -20,7 +20,10 @@ from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.contours import ContourpyTracer
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
-from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
+from porphyry_geomodel.infrastructure.csv_repository import (
+    CsvDrillholeRepository,
+    CuratedCsvRepository,
+)
 from porphyry_geomodel.infrastructure.estimation.stores import FileGradeBlockStore
 from porphyry_geomodel.infrastructure.external_data import fetch_all
 from porphyry_geomodel.infrastructure.field_gpkg import (
@@ -49,6 +52,7 @@ from porphyry_geomodel.infrastructure.targeting_io import (
     TargetOutputWriter,
     TruthFootprint,
 )
+from porphyry_geomodel.interfaces.geomodel_container import curated_dir
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -79,10 +83,15 @@ def build_crs_chain(settings: Settings) -> PyprojCrsChain:
     )
 
 
+def curated_source(settings: Settings) -> CuratedCsvRepository:
+    """The curated drillhole tables written by ``pgm curate``: what the project database holds."""
+    return CuratedCsvRepository(curated_dir(settings))
+
+
 def build_crs_report(settings: Settings) -> ReportCrsChain:
-    """CRS verification use case; writes ``outputs/crs/crs_report.md``."""
+    """CRS verification use case on the curated collars; writes ``outputs/crs/crs_report.md``."""
     return ReportCrsChain(
-        CsvDrillholeRepository(settings.paths.raw_dir),
+        curated_source(settings),
         build_transform(settings),
         build_crs_chain(settings),
         DirectoryReportSink(settings.paths.outputs_dir / "crs"),
@@ -119,9 +128,9 @@ def build_publisher(settings: Settings) -> GeoPackagePublisher:
 
 
 def build_layer_builder(settings: Settings) -> BuildProjectLayers:
-    """Assembles the validated drillhole, geochemistry and geophysics layers."""
+    """Assembles the curated drillhole, geochemistry and geophysics layers."""
     return BuildProjectLayers(
-        CsvDrillholeRepository(settings.paths.raw_dir),
+        curated_source(settings),
         CsvCompositeSource(settings.paths.processed_dir),
         build_surface_store(settings),
         build_transform(settings),

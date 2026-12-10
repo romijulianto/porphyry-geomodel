@@ -3,6 +3,21 @@
 All notable changes are listed here. The project follows Semantic Versioning and the format of
 Keep a Changelog. All data are synthetic and the location is fictional.
 
+## [Unreleased]
+
+### Fixed
+
+- The project GeoPackage and PostGIS now publish the curated drillhole database (118 holes, repaired
+  and de-duplicated) instead of the raw one minus the holes that failed integrity. The raw records
+  kept duplicate sample ids and similar defects that SQLite stored silently and PostGIS rejected, so
+  the live PostGIS job failed. `pgm gis` and `pgm crs` need the output of `pgm curate` and say so
+  when it is missing; the curated `assay.csv` now carries the value flags.
+
+### Added
+
+- A constraint-parity test that checks the published layers against the PostGIS DDL (primary keys,
+  foreign keys, checks, overlaps, SRID) without a database.
+
 ## [0.1.0] - 2026-12-10
 
 First public release.

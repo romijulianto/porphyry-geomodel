@@ -8,9 +8,19 @@ import numpy as np
 import pyogrio
 import pytest
 import rasterio
+import yaml
+from typer.testing import CliRunner
 
+from porphyry_geomodel.infrastructure.csv_repository import (
+    CsvDrillholeRepository,
+    CuratedCsvRepository,
+    CuratedDataMissingError,
+)
 from porphyry_geomodel.infrastructure.mag_grid import grid_magnetics
+from porphyry_geomodel.interfaces import geomodel_container
 from porphyry_geomodel.interfaces import gis_container as gc
+from porphyry_geomodel.interfaces.cli import app
+from tests.conftest import CI_SMALL, small_settings
 from tests.integration.gis.conftest import GisWorkspace
 
 EXPECTED = {
@@ -43,10 +53,41 @@ def test_feature_counts_match_the_published_result(gis_workspace: GisWorkspace) 
     )
 
 
-def test_rejected_holes_are_not_published(gis_workspace: GisWorkspace) -> None:
-    collars = pyogrio.read_dataframe(gis_workspace.gpkg, layer="dh_collar_pt")
-    assert not set(collars["hole_id"]) & set(gis_workspace.result.rejected_holes)
-    assert gis_workspace.result.rejected_holes  # the small dataset has injected defects
+def test_the_curated_database_is_published_not_the_raw_one(gis_workspace: GisWorkspace) -> None:
+    ws = gis_workspace
+    raw = CsvDrillholeRepository(ws.settings.paths.raw_dir).load()
+    curated = CuratedCsvRepository(geomodel_container.curated_dir(ws.settings)).load()
+    collars = pyogrio.read_dataframe(ws.gpkg, layer="dh_collar_pt")
+    assays = pyogrio.read_dataframe(ws.gpkg, layer="dh_assay_tbl")
+    assert set(collars["hole_id"]) == {c.hole_id for c in curated.collars}
+    assert len(collars) < len({c.hole_id for c in raw.collars})  # holes without a survey stay out
+    assert ws.result.rejected_holes == {}  # curation leaves no hole that fails integrity
+    assert len(assays) == len(curated.assays)
+    assert assays["sample_id"].is_unique  # the raw table carries injected duplicate sample ids
+    # below-detection results keep their flag after the curated tables round-trip through CSV
+    flagged = {a.sample_id for a in curated.assays if a.cu_flag.value == "below_detection"}
+    published = set(assays.loc[assays["cu_flag"] == "below_detection", "sample_id"])
+    assert published == flagged
+
+
+def test_publishing_without_curated_data_explains_what_to_run(tmp_path: Path) -> None:
+    with pytest.raises(CuratedDataMissingError, match="pgm curate"):
+        gc.build_layer_builder(small_settings(tmp_path)).execute()
+    config = yaml.safe_load(CI_SMALL.read_text(encoding="utf-8"))
+    config["paths"] = {
+        key: str(tmp_path / name)
+        for key, name in (
+            ("raw_dir", "raw"),
+            ("truth_dir", "truth"),
+            ("processed_dir", "processed"),
+            ("outputs_dir", "outputs"),
+        )
+    }
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    result = CliRunner().invoke(app, ["gis", "--config", str(path)])
+    assert result.exit_code == 2
+    assert "pgm curate" in result.output
 
 
 def test_every_spatial_layer_declares_its_epsg(gis_workspace: GisWorkspace) -> None:
