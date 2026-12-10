@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pyvista as pv
 
 from porphyry_geomodel.domain.interchange import InteropBundle
@@ -130,7 +131,7 @@ class PyVistaRenderer:
             crinkle=True,
         )
         plotter = self._plotter()
-        plotter.add_mesh(cut, scalars="rgb", rgb=True, show_edges=False)
+        plotter.add_mesh(cut, scalars="rgb", rgb=True, show_edges=False, lighting=False)
         plotter.add_legend(
             scene.legend(scene.LITHOLOGY_COLOURS, scene.LITHOLOGY_NAMES),
             bcolor="white",
@@ -145,20 +146,28 @@ class PyVistaRenderer:
         grid = scene.block_grid(bundle.blocks)
         scene.colour_cells(grid, "weath", scene.WEATHERING_COLOURS, scene.WEATHERING_CODES)
         ground = scene.in_ground(grid)
-        x0, x1, y0, y1, z0, z1 = ground.bounds
+        x0, x1, y0, y1, _z0, z1 = ground.bounds
         plotter = self._plotter()
-        # two orthogonal sections through the middle show the weathering profile under topography
-        for normal, origin in (
-            ("x", ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)),
-            ("y", ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)),
-        ):
-            sl = ground.slice(normal=normal, origin=origin)
+        # The weathering profile is a thin shell below topography: two orthogonal sections
+        # through the middle, cut to the top 120 m and drawn with 3x vertical exaggeration.
+        top = np.flatnonzero(ground.cell_centers().points[:, 2] > z1 - 120.0)
+        shell = ground.extract_cells(top)
+        centre = ((x0 + x1) / 2, (y0 + y1) / 2, z1 - 60.0)
+        for normal in ("x", "y"):
+            sl = shell.slice(normal=normal, origin=centre)
             if sl.n_cells:
-                plotter.add_mesh(sl, scalars="rgb", rgb=True)
+                plotter.add_mesh(
+                    sl.scale((1.0, 1.0, 3.0), inplace=False),
+                    scalars="rgb",
+                    rgb=True,
+                    lighting=False,
+                )
         plotter.add_legend(
             scene.legend(scene.WEATHERING_COLOURS, scene.WEATHERING_NAMES),
             bcolor="white",
             border=True,
         )
-        self._camera(plotter, ground)
-        return self._save(plotter, "weathering_profile.png", "Weathering profile (two sections)")
+        self._camera(plotter, shell.scale((1.0, 1.0, 3.0), inplace=False))
+        return self._save(
+            plotter, "weathering_profile.png", "Weathering profile (two sections, 3x vertical)"
+        )
