@@ -5,7 +5,21 @@ description = "Open, reproducible 3D geological modelling and resource estimatio
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "Romi Julianto", email = "romyjulians@gmail.com" }]
+authors = [{ name = "Romi Julianto" }]
+keywords = [
+    "geology", "mining", "gis", "geostatistics", "kriging", "gempy", "3d-modeling",
+    "porphyry-copper", "qgis", "postgis", "resource-estimation", "drillhole",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Typing :: Typed",
+]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "ezdxf>=1.4.5",
@@ -28,6 +42,12 @@ dependencies = [
     "shapely>=2.2.0",
     "typer>=0.29.3",
 ]
+
+[project.urls]
+Homepage = "https://romijulianto.github.io/porphyry-geomodel/"
+Repository = "https://github.com/romijulianto/porphyry-geomodel"
+Issues = "https://github.com/romijulianto/porphyry-geomodel/issues"
+Changelog = "https://github.com/romijulianto/porphyry-geomodel/blob/main/CHANGELOG.md"
 
 [project.scripts]
 pgm = "porphyry_geomodel.interfaces.cli:app"
