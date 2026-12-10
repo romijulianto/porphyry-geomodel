@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from porphyry_geomodel.application.validate_database import ValidateDatabase
@@ -119,15 +120,22 @@ def test_bdl_strings_and_sentinels_are_counted_per_cell() -> None:
     assert SentinelValueRule().severity is Severity.ERROR
 
 
-def test_elevation_outlier_is_flagged_and_small_databases_are_skipped() -> None:
+def _dtm(x, y):  # type: ignore[no-untyped-def]
+    return 1400.0 + 0.2 * np.asarray(x, dtype=float)
+
+
+def test_elevation_outlier_is_flagged_against_the_dtm_and_needs_one() -> None:
+    """Spec 003 (AC50): the reference is the DTM, so a small database is checked as well."""
     base = clean_database()
-    collars = list(base.collars)
+    collars = [replace(c, z=float(_dtm(c.x, c.y))) for c in base.collars]
     collars[5] = replace(collars[5], z=collars[5].z + 90.0)
     db = replace(base, collars=tuple(collars))
-    (issue,) = CollarElevationOutlierRule().check(db)
+    (issue,) = CollarElevationOutlierRule(_dtm, 10.0).check(db)
     assert issue.hole_id == collars[5].hole_id
-    tiny = replace(base, collars=base.collars[:3])
-    assert CollarElevationOutlierRule().check(tiny) == []
+    assert CollarElevationOutlierRule(_dtm, 100.0).check(db) == []  # inside the threshold
+    assert CollarElevationOutlierRule().check(db) == []  # no DTM: nothing to check against
+    tiny = replace(base, collars=tuple(collars[:3]))
+    assert CollarElevationOutlierRule(_dtm, 10.0).check(tiny) == []
 
 
 def test_every_default_rule_covers_a_distinct_defect_type() -> None:

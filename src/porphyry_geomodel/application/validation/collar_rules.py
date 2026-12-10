@@ -2,9 +2,9 @@
 
 import numpy as np
 
+from porphyry_geomodel.domain.curation import Terrain
 from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.drillhole import Collar
-from porphyry_geomodel.domain.geometry import plane_fit_residuals
 from porphyry_geomodel.domain.validation import DefectType, Severity, ValidationIssue
 
 
@@ -62,27 +62,35 @@ class DuplicateCollarRule:
 
 
 class CollarElevationOutlierRule:
-    """Collar elevation should follow the surrounding topography."""
+    """Collar elevation must agree with the DTM.
+
+    The check is against the terrain surface, not against neighbouring collars: with hundreds of
+    metres of relief the neighbours say nothing about a collar's own RL. Without a terrain model
+    there is nothing to check against and the rule reports nothing.
+    """
 
     defect_type = DefectType.COLLAR_ELEVATION_OUTLIER
     severity = Severity.WARNING
 
-    def __init__(self, threshold_m: float = 25.0, neighbours: int = 10) -> None:
-        """Flag collars whose elevation differs from a robust local plane by ``threshold_m``."""
+    def __init__(self, terrain: Terrain | None = None, threshold_m: float = 10.0) -> None:
+        """Flag collars whose RL differs from the DTM level by more than ``threshold_m``."""
+        self.terrain = terrain
         self.threshold_m = threshold_m
-        self.neighbours = neighbours
 
     def check(self, database: DrillholeDatabase) -> list[ValidationIssue]:
-        """One issue per collar whose elevation residual exceeds the threshold."""
+        """One issue per collar whose departure from the DTM exceeds the threshold."""
+        if self.terrain is None:
+            return []
         first: dict[str, Collar] = {}
         for c in database.collars:
             first.setdefault(c.hole_id, c)
         unique = list(first.values())
-        if len(unique) < 5:
+        if not unique:
             return []
-        xy = np.array([[c.x, c.y] for c in unique])
-        z = np.array([c.z for c in unique])
-        residuals = plane_fit_residuals(xy, z, self.neighbours)
+        residuals = np.array([c.z for c in unique]) - np.asarray(
+            self.terrain(np.array([c.x for c in unique]), np.array([c.y for c in unique])),
+            dtype=float,
+        )
         return [
             ValidationIssue(
                 self.defect_type,
@@ -90,7 +98,7 @@ class CollarElevationOutlierRule:
                 "collar",
                 c.hole_id,
                 c.hole_id,
-                f"elevation {c.z:.1f} differs by {r:+.1f} m from neighbouring collars",
+                f"elevation {c.z:.1f} differs by {r:+.1f} m from the DTM",
             )
             for c, r in zip(unique, residuals, strict=True)
             if abs(r) > self.threshold_m

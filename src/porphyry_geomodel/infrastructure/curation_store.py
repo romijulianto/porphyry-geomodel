@@ -1,6 +1,8 @@
 """Writes the curated dataset, the curation log and a report (``CurationStore``)."""
 
 import csv
+import hashlib
+import json
 from collections import defaultdict
 from pathlib import Path
 
@@ -16,15 +18,17 @@ def _num(value: float | None, digits: int) -> str:
 
 
 class CsvCurationStore:
-    """Curated tables as CSV, plus ``curation_log.csv`` and ``curation_report.md``.
+    """The frozen extract (curated tables and ``extract_manifest.json``), the query register, the
+    curation log and a report.
 
-    The layout is the raw one, so the CSV repository can read it; ``assay.csv`` gains the two
-    value-flag columns because the curated value of a below-detection result (half the detection
-    limit) can no longer be told apart from a measured one without them.
+    The layout is the raw one, so the CSV repository can read it. Curated tables add what the
+    treatments need: value flags (a below-detection value set to half the detection limit can no
+    longer be told apart from a measured one), ``qc_status`` (failed batch or blank neighbour),
+    ``survey_confidence`` and the ``source`` of each survey station.
     """
 
     def __init__(self, data_dir: Path, report_dir: Path) -> None:
-        """``data_dir`` receives the curated tables, ``report_dir`` the log and the report."""
+        """``data_dir`` receives the extract, ``report_dir`` the register, log and report."""
         self._data = data_dir
         self._report = report_dir
 
@@ -35,7 +39,19 @@ class CsvCurationStore:
         db = result.database
         self._write(
             "collar.csv",
-            ["hole_id", "x_mine", "y_mine", "z_rl", "max_depth", "hole_type", "drilled_on"],
+            [
+                "hole_id",
+                "x_mine",
+                "y_mine",
+                "z_rl",
+                "max_depth",
+                "hole_type",
+                "drilled_on",
+                "precollar_m",
+                "plan_azimuth",
+                "plan_dip",
+                "survey_confidence",
+            ],
             [
                 [
                     c.hole_id,
@@ -45,14 +61,21 @@ class CsvCurationStore:
                     _num(c.max_depth, 2),
                     c.hole_type,
                     c.drilled_on.isoformat() if c.drilled_on else "",
+                    _num(c.precollar_m, 2),
+                    _num(c.plan_azimuth, 1),
+                    _num(c.plan_dip, 1),
+                    c.survey_confidence,
                 ]
                 for c in db.collars
             ],
         )
         self._write(
             "survey.csv",
-            ["hole_id", "depth", "azimuth", "dip"],
-            [[s.hole_id, _num(s.depth, 2), _num(s.azimuth, 2), _num(s.dip, 2)] for s in db.surveys],
+            ["hole_id", "depth", "azimuth", "dip", "source"],
+            [
+                [s.hole_id, _num(s.depth, 2), _num(s.azimuth, 2), _num(s.dip, 2), s.source]
+                for s in db.surveys
+            ],
         )
         self._write(
             "assay.csv",
@@ -66,6 +89,12 @@ class CsvCurationStore:
                 "batch_id",
                 "cu_flag",
                 "au_flag",
+                "lab_method",
+                "certificate_no",
+                "received_on",
+                "reported_on",
+                "sample_status",
+                "qc_status",
             ],
             [self._assay_row(a) for a in db.assays],
         )
@@ -78,11 +107,52 @@ class CsvCurationStore:
             ],
         )
         self._write(
+            "alteration.csv",
+            ["hole_id", "from_m", "to_m", "alt_code"],
+            [[x.hole_id, _num(x.from_m, 2), _num(x.to_m, 2), x.alt_code] for x in db.alterations],
+        )
+        self._write(
+            "recovery.csv",
+            ["hole_id", "from_m", "to_m", "recovery_pct", "rqd_pct"],
+            [
+                [
+                    x.hole_id,
+                    _num(x.from_m, 2),
+                    _num(x.to_m, 2),
+                    _num(x.recovery_pct, 2),
+                    _num(x.rqd_pct, 2),
+                ]
+                for x in db.core_runs
+            ],
+        )
+        self._write(
+            "density.csv",
+            ["hole_id", "from_m", "to_m", "density_t_m3", "method"],
+            [
+                [x.hole_id, _num(x.from_m, 2), _num(x.to_m, 2), _num(x.density_t_m3, 2), x.method]
+                for x in db.densities
+            ],
+        )
+        self._write(
+            "seqcu.csv",
+            ["sample_id", "cu_t_pct", "cu_as_pct", "cu_cn_pct"],
+            [
+                [x.sample_id, _num(x.cu_t_pct, 4), _num(x.cu_as_pct, 4), _num(x.cu_cn_pct, 4)]
+                for x in db.sequential_cu
+            ],
+        )
+        self._write(
+            "multielement.csv",
+            ["sample_id", "mo_ppm", "s_pct"],
+            [[x.sample_id, _num(x.mo_ppm, 1), _num(x.s_pct, 3)] for x in db.multi_element],
+        )
+        self._write(
             "qc.csv",
             [
                 "sample_id",
                 "batch_id",
                 "qc_type",
+                "duplicate_type",
                 "crm_id",
                 "parent_sample_id",
                 "preceding_sample_id",
@@ -94,6 +164,7 @@ class CsvCurationStore:
                     q.sample_id,
                     q.batch_id,
                     q.qc_type.value,
+                    q.duplicate_type or "",
                     q.crm_id or "",
                     q.parent_sample_id or "",
                     q.preceding_sample_id or "",
@@ -108,10 +179,42 @@ class CsvCurationStore:
             ["crm_id", "cu_cert", "cu_sd", "au_cert", "au_sd"],
             [[c.crm_id, c.cu_cert, c.cu_sd, c.au_cert, c.au_sd] for c in db.crms],
         )
+        self._write_manifest(result)
         self._write(
             "curation_log.csv",
             ["rule", "table", "hole_id", "key", "detail"],
             [[a.rule, a.table, a.hole_id, a.key, a.detail] for a in result.actions],
+            directory=self._report,
+        )
+        self._write(
+            "queries.csv",
+            [
+                "query_id",
+                "raised_on",
+                "rule",
+                "table",
+                "hole_id",
+                "key",
+                "description",
+                "owner",
+                "status",
+                "treatment_in_extract",
+            ],
+            [
+                [
+                    q.query_id,
+                    q.raised_on.isoformat() if q.raised_on else "",
+                    q.rule,
+                    q.table,
+                    q.hole_id,
+                    q.key,
+                    q.description,
+                    q.owner,
+                    q.status.value,
+                    q.treatment,
+                ]
+                for q in result.queries
+            ],
             directory=self._report,
         )
         self._write(
@@ -122,6 +225,32 @@ class CsvCurationStore:
         )
         (self._report / "curation_report.md").write_text(
             self._markdown(result, residual), encoding="utf-8", newline="\n"
+        )
+
+    def _write_manifest(self, result: CurationResult) -> None:
+        """Freeze the extract: name, version, date, a hash per table and one for the whole."""
+        files = sorted(p for p in self._data.glob("*.csv"))
+        hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+        digest = hashlib.sha256(
+            "".join(f"{k}:{v}\n" for k, v in hashes.items()).encode()
+        ).hexdigest()
+        db = result.database
+        manifest = {
+            "extract": f"{result.extract.label}-{digest[:8]}",
+            "version": result.extract.version,
+            "extract_date": result.extract.extract_date.isoformat()
+            if result.extract.extract_date
+            else None,
+            "sha256": digest,
+            "tables": hashes,
+            "n_holes": len(db.collars),
+            "n_assays": len(db.assays),
+            "n_low_confidence_holes": len(result.low_confidence_holes),
+            "queries_by_status": dict(sorted(result.queries_by_status().items())),
+            "note": "frozen modelling extract: read-only; a new cut is a new version",
+        }
+        (self._data / "extract_manifest.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
         )
 
     @staticmethod
@@ -136,6 +265,12 @@ class CsvCurationStore:
             a.batch_id,
             a.cu_flag.value,
             a.au_flag.value,
+            a.lab_method,
+            a.certificate_no,
+            a.received_on.isoformat() if a.received_on else "",
+            a.reported_on.isoformat() if a.reported_on else "",
+            a.sample_status,
+            a.qc_status,
         ]
 
     def _write(
@@ -163,12 +298,27 @@ class CsvCurationStore:
             f"- Holes excluded from modelling: {n_out}",
             f"- Holes in the curated database: {len(result.database.collars)}",
             f"- Errors left after curation (re-validated): {residual.error_count}",
+            f"- Frozen extract: {result.extract.label} (version {result.extract.version})",
+            f"- Holes using a planned orientation (survey confidence LOW): "
+            f"{len(result.low_confidence_holes)}",
+            f"- Queries raised: {len(result.queries)} "
+            f"({', '.join(f'{n} {s}' for s, n in sorted(result.queries_by_status().items())) or 'none'})",
+            "",
+            "Curation never changes the length of a sampled interval and never interpolates a",
+            "value: an interval that cannot be used as reported is held out, and every treatment is",
+            "a query with an owner (`queries.csv`).",
             "",
             "## Actions by rule",
             "",
             "| Rule | Count |",
             "|---|---:|",
             *[f"| {r} | {n} |" for r, n in sorted(result.counts_by_rule().items())],
+            "",
+            "## Queries by owner",
+            "",
+            "| Owner | Queries |",
+            "|---|---:|",
+            *[f"| {o} | {n} |" for o, n in sorted(result.queries_by_owner().items())],
             "",
             "## Excluded holes",
             "",

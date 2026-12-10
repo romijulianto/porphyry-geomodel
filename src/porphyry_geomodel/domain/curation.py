@@ -1,32 +1,46 @@
-"""Database curation: explicit, logged repairs and exclusions before modelling.
+"""Database curation as a query register: logged, conservative treatments and open questions.
 
-Validation (``application.validation``) only reports defects. Curation decides what to do with
-each one and writes every decision to a log, so a reviewer can see exactly how the modelling
-dataset differs from the raw one. The rules are deterministic, idempotent and conservative: a
-value is repaired only when the correct value follows from the data themselves, otherwise the
-record (or, for a hole that cannot be located in 3D, the whole hole) is excluded and listed.
+Validation (``application.validation``) only reports defects. Curation decides how the modelling
+extract treats each one, writes every decision to a log and raises a *query* with an owner and a
+status, as a database manager does: the raw record is never overwritten and the owner of the data
+(survey, laboratory, geologist) is asked.
 
-Rules, in order of application:
+Two rules bind every treatment:
+
+* a sampled interval keeps the length it was reported with (a sample is never trimmed, clipped,
+  stretched or merged), and
+* no grade is ever interpolated or filled (a missing or doubtful value stays missing).
+
+Treatments, in order of application:
 
 1. ``drop_duplicate_collar``: keep the first collar record of a hole id.
-2. ``repair_collar_elevation``: an elevation that departs from a robust plane through its
-   neighbouring collars by more than the threshold is replaced by the plane value.
+2. ``provisional_collar_elevation_from_dtm``: the collar RL is checked against the DTM (a surface,
+   not neighbouring collars); a departure beyond the threshold is replaced by the DTM value until
+   the surveyor answers.
 3. ``drop_orphan_record``: child records of a hole without a collar are removed.
-4. Interval repair (assay and lithology): ``swap_reversed_interval`` (``from > to``),
-   ``drop_empty_interval`` (``from == to``), ``clip_to_hole_depth``, ``trim_overlap`` (the earlier
-   interval ends where the next one starts) and ``gap_retained`` (logged only; no sample or grade
-   is invented).
+4. Interval treatment (assay and lithology): ``swap_reversed_interval`` (same length),
+   ``drop_empty_interval``, ``quarantine_interval_beyond_depth`` and
+   ``quarantine_overlapping_interval`` (the interval is held out, not edited) and ``gap_retained``
+   (logged only).
 5. ``rename_duplicate_sample_id``: the later record gets a ``-D<n>`` suffix.
-6. Grade values: ``bdl_to_half_dl`` (below-detection strings become half the detection limit,
-   flag kept) and ``sentinel_to_missing`` (-99 and similar become missing).
-7. Exclusion: a hole without a survey, or one that still violates integrity, is removed from
+6. Values: ``bdl_to_half_dl`` (a documented convention) and ``sentinel_to_missing``.
+7. QA/QC: ``quarantine_failed_batch`` (or ``flag_failed_batch``, per policy),
+   ``flag_blank_adjacent`` and ``crm_mislabel``; see ``domain.qaqc_actions``.
+8. ``planned_orientation_low_confidence``: a hole without a survey uses its planned orientation and
+   its collar carries ``survey_confidence = LOW``, which caps its classification.
+9. Exclusion: a hole that still violates integrity (or has neither survey nor plan) is removed from
    the modelling dataset and listed in ``excluded``.
 """
 
+import itertools
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from datetime import date
+from enum import StrEnum
 
 import numpy as np
+from numpy.typing import NDArray
 
 from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.drillhole import (
@@ -37,19 +51,125 @@ from porphyry_geomodel.domain.drillhole import (
     SurveyStation,
     ValueFlag,
 )
-from porphyry_geomodel.domain.geometry import plane_fit_residuals
 from porphyry_geomodel.domain.grades import DetectionLimits
+from porphyry_geomodel.domain.qaqc_actions import (
+    FailedBatchPolicy,
+    QaqcLimits,
+    assess_batches,
+    reassay_requests,
+)
 
 _TOL = 1e-6
+Terrain = Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]]
+LOW_CONFIDENCE = "LOW"
+
+
+class QueryStatus(StrEnum):
+    """Where a query stands."""
+
+    OPEN = "open"  # waiting for the owner; the extract carries the stated provisional treatment
+    CLOSED = "closed"  # settled by a documented convention, no answer needed
+
+
+@dataclass(frozen=True)
+class Query:
+    """One question raised to the owner of the data, with what the extract does meanwhile."""
+
+    query_id: str
+    rule: str
+    table: str
+    hole_id: str
+    key: str
+    description: str
+    owner: str
+    status: QueryStatus
+    treatment: str
+    raised_on: date | None
+
+
+# rule -> (owner, status, treatment in the extract)
+REGISTER_RULES: dict[str, tuple[str, QueryStatus, str]] = {
+    "drop_duplicate_collar": (
+        "survey",
+        QueryStatus.OPEN,
+        "first collar record kept, later one set aside",
+    ),
+    "provisional_collar_elevation_from_dtm": (
+        "survey",
+        QueryStatus.OPEN,
+        "DTM elevation used until the surveyed RL is confirmed",
+    ),
+    "drop_orphan_record": ("database_manager", QueryStatus.OPEN, "records held out"),
+    "swap_reversed_interval": (
+        "project_geologist",
+        QueryStatus.OPEN,
+        "from and to swapped; interval length unchanged",
+    ),
+    "drop_empty_interval": ("project_geologist", QueryStatus.OPEN, "zero-length record held out"),
+    "quarantine_interval_beyond_depth": (
+        "project_geologist",
+        QueryStatus.OPEN,
+        "interval held out of the extract; its length is not edited",
+    ),
+    "quarantine_overlapping_interval": (
+        "project_geologist",
+        QueryStatus.OPEN,
+        "both overlapping intervals held out; no length is trimmed",
+    ),
+    "gap_retained": ("project_geologist", QueryStatus.OPEN, "gap kept; nothing is invented"),
+    "rename_duplicate_sample_id": (
+        "laboratory",
+        QueryStatus.OPEN,
+        "later record renamed; the laboratory confirms which interval each result belongs to",
+    ),
+    "bdl_to_half_dl": (
+        "database_manager",
+        QueryStatus.CLOSED,
+        "below-detection value set to half the detection limit (documented convention)",
+    ),
+    "sentinel_to_missing": (
+        "laboratory",
+        QueryStatus.OPEN,
+        "sentinel set to missing; no value is substituted",
+    ),
+    "quarantine_failed_batch": (
+        "laboratory",
+        QueryStatus.OPEN,
+        "values of the batch held out of the extract until the re-assay",
+    ),
+    "flag_failed_batch": (
+        "laboratory",
+        QueryStatus.OPEN,
+        "values kept and flagged failed_batch; re-assay requested",
+    ),
+    "flag_blank_adjacent": (
+        "laboratory",
+        QueryStatus.OPEN,
+        "neighbours of a contaminated blank flagged; re-assay requested",
+    ),
+    "crm_mislabel": (
+        "laboratory",
+        QueryStatus.OPEN,
+        "insert excluded from the control series of its labelled CRM",
+    ),
+    "planned_orientation_low_confidence": (
+        "survey",
+        QueryStatus.OPEN,
+        "planned orientation used, straight hole; survey_confidence LOW caps classification",
+    ),
+}
 
 
 @dataclass(frozen=True)
 class CurationParams:
-    """Thresholds of the curation rules."""
+    """Thresholds and policies of the curation rules."""
 
     detection_limits: DetectionLimits = field(default_factory=DetectionLimits)
-    elevation_threshold_m: float = 25.0
-    elevation_neighbours: int = 10
+    elevation_threshold_m: float = 10.0
+    failed_batch_policy: FailedBatchPolicy = FailedBatchPolicy.QUARANTINE
+    qaqc_limits: QaqcLimits = field(default_factory=QaqcLimits)
+    extract_version: int = 1
+    extract_date: date | None = None  # default: the latest laboratory report date in the data
 
 
 @dataclass(frozen=True)
@@ -72,25 +192,91 @@ class ExcludedHole:
 
 
 @dataclass(frozen=True)
+class ExtractInfo:
+    """Identity of the frozen modelling extract: a version and the data cut-off date."""
+
+    version: int
+    extract_date: date | None
+
+    @property
+    def label(self) -> str:
+        """Name of the extract, e.g. ``BH-extract-2025-02-11-v1``."""
+        day = self.extract_date.isoformat() if self.extract_date else "undated"
+        return f"BH-extract-{day}-v{self.version}"
+
+
+@dataclass(frozen=True)
 class CurationResult:
-    """The curated database, the decision log and the excluded holes."""
+    """The curated database, the decision log, the query register and the excluded holes."""
 
     database: DrillholeDatabase
     actions: tuple[CurationAction, ...]
     excluded: tuple[ExcludedHole, ...]
     n_holes_in: int = 0
+    queries: tuple[Query, ...] = ()
+    extract: ExtractInfo = ExtractInfo(1, None)
 
     def counts_by_rule(self) -> dict[str, int]:
         """Number of logged actions per rule."""
         return dict(Counter(a.rule for a in self.actions))
 
+    def queries_by_status(self) -> dict[str, int]:
+        """Number of queries per status."""
+        return dict(Counter(q.status.value for q in self.queries))
 
-def curate_database(database: DrillholeDatabase, params: CurationParams) -> CurationResult:
-    """Apply every curation rule and return the curated database with its log."""
+    def queries_by_owner(self) -> dict[str, int]:
+        """Number of queries per owner."""
+        return dict(Counter(q.owner for q in self.queries))
+
+    @property
+    def low_confidence_holes(self) -> frozenset[str]:
+        """Holes whose orientation is the plan, not a survey."""
+        return low_confidence_holes(self.database)
+
+
+def low_confidence_holes(database: DrillholeDatabase) -> frozenset[str]:
+    """Holes that estimation and classification must treat as low confidence (planned survey)."""
+    return frozenset(c.hole_id for c in database.collars if c.survey_confidence == LOW_CONFIDENCE)
+
+
+def register_queries(
+    actions: tuple[CurationAction, ...], raised_on: date | None
+) -> tuple[Query, ...]:
+    """One query per logged action, numbered in order, with owner, status and treatment."""
+    out: list[Query] = []
+    for n, a in enumerate(actions, start=1):
+        owner, status, treatment = REGISTER_RULES.get(
+            a.rule, ("database_manager", QueryStatus.OPEN, "see log")
+        )
+        out.append(
+            Query(
+                f"Q{n:04d}",
+                a.rule,
+                a.table,
+                a.hole_id,
+                a.key,
+                a.detail,
+                owner,
+                status,
+                treatment,
+                raised_on,
+            )
+        )
+    return tuple(out)
+
+
+def curate_database(
+    database: DrillholeDatabase, params: CurationParams, terrain: Terrain | None = None
+) -> CurationResult:
+    """Apply every curation rule and return the extract, its log and its query register.
+
+    ``terrain`` returns the DTM level (RL) at plan positions; without it the collar elevations are
+    not checked (there is nothing to check them against).
+    """
     log: list[CurationAction] = []
     n_in = len({c.hole_id for c in database.collars})
     collars = _drop_duplicate_collars(database.collars, log)
-    collars = _repair_elevations(collars, params, log)
+    collars = _check_elevations(collars, params, terrain, log)
     depth = {c.hole_id: c.max_depth for c in collars}
     surveys = _drop_orphans("survey", database.surveys, depth, log)
     assays = _drop_orphans("assay", database.assays, depth, log)
@@ -99,10 +285,31 @@ def curate_database(database: DrillholeDatabase, params: CurationParams) -> Cura
     liths = _repair_intervals("lithology", liths, depth, log)
     assays = _rename_duplicate_sample_ids(assays, database, log)
     assays = tuple(_repair_values(a, params.detection_limits, log) for a in assays)
+    assays = _apply_qaqc(replace(database, assays=assays), params, log)
+    collars, surveys = _planned_orientation(collars, surveys, log)
     curated = replace(database, collars=collars, surveys=surveys, assays=assays, lithologies=liths)
+    curated = _prune_dependents(curated)
     excluded = _find_excluded(curated)
     curated = _remove_holes(curated, {e.hole_id for e in excluded})
-    return CurationResult(curated, tuple(log), excluded, n_holes_in=n_in)
+    extract = ExtractInfo(params.extract_version, params.extract_date or _data_cutoff(database))
+    actions = tuple(log)
+    return CurationResult(
+        curated,
+        actions,
+        excluded,
+        n_holes_in=n_in,
+        queries=register_queries(actions, extract.extract_date),
+        extract=extract,
+    )
+
+
+def _data_cutoff(database: DrillholeDatabase) -> date | None:
+    """Latest laboratory report date (else latest drilling date): the extract's cut-off."""
+    reported = [a.reported_on for a in database.assays if a.reported_on]
+    if reported:
+        return max(reported)
+    drilled = [c.drilled_on for c in database.collars if c.drilled_on]
+    return max(drilled) if drilled else None
 
 
 def _drop_duplicate_collars(
@@ -127,29 +334,33 @@ def _drop_duplicate_collars(
     return tuple(kept)
 
 
-def _repair_elevations(
-    collars: tuple[Collar, ...], params: CurationParams, log: list[CurationAction]
+def _check_elevations(
+    collars: tuple[Collar, ...],
+    params: CurationParams,
+    terrain: Terrain | None,
+    log: list[CurationAction],
 ) -> tuple[Collar, ...]:
-    if len(collars) < 5:
+    """Compare every collar RL with the DTM; a large departure is set to the DTM provisionally."""
+    if terrain is None or not collars:
         return collars
-    xy = np.array([[c.x, c.y] for c in collars])
-    z = np.array([c.z for c in collars])
-    residuals = plane_fit_residuals(xy, z, params.elevation_neighbours)
+    x = np.array([c.x for c in collars])
+    y = np.array([c.y for c in collars])
+    dtm = np.asarray(terrain(x, y), dtype=float)
     out: list[Collar] = []
-    for c, r in zip(collars, residuals, strict=True):
-        if abs(r) > params.elevation_threshold_m:
-            fixed = float(c.z - r)
+    for c, level in zip(collars, dtm, strict=True):
+        departure = c.z - float(level)
+        if abs(departure) > params.elevation_threshold_m:
             log.append(
                 CurationAction(
-                    "repair_collar_elevation",
+                    "provisional_collar_elevation_from_dtm",
                     "collar",
                     c.hole_id,
                     c.hole_id,
-                    f"RL {c.z:.2f} departs {r:+.2f} m from neighbouring collars; "
-                    f"set to {fixed:.2f}",
+                    f"RL {c.z:.2f} departs {departure:+.2f} m from the DTM; "
+                    f"DTM level {float(level):.2f} used provisionally",
                 )
             )
-            c = replace(c, z=fixed)
+            c = replace(c, z=round(float(level), 2))
         out.append(c)
     return tuple(out)
 
@@ -171,6 +382,7 @@ def _drop_orphans[T: (SurveyStation, Assay, LithologyInterval)](
 def _repair_intervals[T: (Assay, LithologyInterval)](
     table: str, records: tuple[T, ...], depth: dict[str, float], log: list[CurationAction]
 ) -> tuple[T, ...]:
+    """Order, validity and overlap treatment; an interval is held out, never edited in length."""
     current: dict[int, T | None] = dict(enumerate(records))
 
     def key(rec: Interval) -> str:
@@ -184,17 +396,16 @@ def _repair_intervals[T: (Assay, LithologyInterval)](
         if rec.from_m > rec.to_m:
             note("swap_reversed_interval", rec, f"from {rec.from_m:g} > to {rec.to_m:g}: swapped")
             rec = replace(rec, from_m=rec.to_m, to_m=rec.from_m)
-        if rec.from_m < -_TOL or rec.to_m > limit + _TOL:
-            clipped = replace(rec, from_m=max(rec.from_m, 0.0), to_m=min(rec.to_m, limit))
-            note(
-                "clip_to_hole_depth",
-                rec,
-                f"{rec.from_m:g}-{rec.to_m:g} beyond hole depth {limit:g}: "
-                f"{clipped.from_m:g}-{clipped.to_m:g}",
-            )
-            rec = clipped
         if rec.to_m - rec.from_m <= _TOL:
-            note("drop_empty_interval", rec, "zero or negative length after repair: dropped")
+            note("drop_empty_interval", rec, "zero or negative length: held out")
+            current[i] = None
+        elif rec.from_m < -_TOL or rec.to_m > limit + _TOL:
+            note(
+                "quarantine_interval_beyond_depth",
+                rec,
+                f"{rec.from_m:g}-{rec.to_m:g} lies beyond hole depth {limit:g}: held out, "
+                "length not edited",
+            )
             current[i] = None
         else:
             current[i] = rec
@@ -202,32 +413,36 @@ def _repair_intervals[T: (Assay, LithologyInterval)](
     for i, kept in current.items():
         if kept is not None:
             by_hole.setdefault(kept.hole_id, []).append(i)
+    held: set[int] = set()
     for indices in by_hole.values():
         indices.sort(key=lambda i: (current[i].from_m, current[i].to_m, i))  # type: ignore[union-attr]
-        prev = indices[0]
-        for i in indices[1:]:
-            a, b = current[prev], current[i]
+        for first, second in itertools.pairwise(indices):
+            a, b = current[first], current[second]
             assert a is not None
             assert b is not None
             if b.from_m < a.to_m - _TOL:
-                if b.from_m <= a.from_m + _TOL:
-                    note("drop_empty_interval", b, f"fully overlapped by {key(a)}: dropped")
-                    current[i] = None
-                    continue
                 note(
-                    "trim_overlap",
+                    "quarantine_overlapping_interval",
                     a,
-                    f"{a.from_m:g}-{a.to_m:g} overlaps the next interval; ends at {b.from_m:g}",
+                    f"{a.from_m:g}-{a.to_m:g} overlaps {key(b)} ({b.from_m:g}-{b.to_m:g}): "
+                    "both held out, no length trimmed",
                 )
-                current[prev] = replace(a, to_m=b.from_m)
-            elif b.from_m > a.to_m + _TOL:
+                held.update((first, second))
+    for i in sorted(held):
+        current[i] = None
+    for indices in by_hole.values():
+        alive = [i for i in indices if current[i] is not None]
+        for first, second in itertools.pairwise(alive):
+            a, b = current[first], current[second]
+            assert a is not None
+            assert b is not None
+            if b.from_m > a.to_m + _TOL:
                 note(
                     "gap_retained",
                     b,
                     f"gap of {b.from_m - a.to_m:.2f} m before {b.from_m:g}: "
                     "not filled, no grade invented",
                 )
-            prev = i
     return tuple(r for _, r in sorted(current.items()) if r is not None)
 
 
@@ -291,10 +506,119 @@ def _repair_values(a: Assay, limits: DetectionLimits, log: list[CurationAction])
     return replace(a, **changes) if changes else a  # type: ignore[arg-type]
 
 
+def _apply_qaqc(
+    database: DrillholeDatabase, params: CurationParams, log: list[CurationAction]
+) -> tuple[Assay, ...]:
+    """Failed batches, blank neighbours and CRM mislabels act on the extract (see module doc)."""
+    limits = params.qaqc_limits
+    assessment = assess_batches(database, limits)
+    requests = reassay_requests(database, assessment, limits)
+    failed = set(assessment.failed_batches)
+    quarantine = params.failed_batch_policy is FailedBatchPolicy.QUARANTINE
+    adjacent = {r.sample_id: r for r in requests if r.reason == "blank_adjacent"}
+    out: list[Assay] = []
+    for a in database.assays:
+        if a.sample_status == "ASSAYED" and a.batch_id in failed:
+            a = replace(a, qc_status="failed_batch")
+            if quarantine:
+                a = replace(
+                    a,
+                    cu_pct=None,
+                    au_ppm=None,
+                    cu_flag=ValueFlag.QUARANTINED,
+                    au_flag=ValueFlag.QUARANTINED,
+                )
+        elif a.sample_id in adjacent:
+            a = replace(a, qc_status="blank_adjacent")
+        out.append(a)
+    for batch in assessment.failed_batches:
+        rows = [a for a in database.assays if a.batch_id == batch and a.sample_status == "ASSAYED"]
+        metres = sum(a.to_m - a.from_m for a in rows)
+        log.append(
+            CurationAction(
+                "quarantine_failed_batch" if quarantine else "flag_failed_batch",
+                "assay",
+                "",
+                batch,
+                f"batch {batch} failed its CRM control: {len(rows)} routine samples, "
+                f"{metres:.0f} m; re-assay requested",
+            )
+        )
+    by_blank = {q.sample_id: q for q in database.qc_samples}
+    for blank_id in assessment.contaminated_blanks:
+        n = sum(1 for r in adjacent.values() if r.detail.endswith(blank_id))
+        log.append(
+            CurationAction(
+                "flag_blank_adjacent",
+                "qc",
+                "",
+                blank_id,
+                f"blank {blank_id} (batch {by_blank[blank_id].batch_id}) above its action limit: "
+                f"{n} neighbouring routine samples flagged for re-assay",
+            )
+        )
+    for m in assessment.mislabels:
+        log.append(
+            CurationAction(
+                "crm_mislabel",
+                "qc",
+                "",
+                m.sample_id,
+                f"labelled {m.labelled_as} but the results match {m.matches}",
+            )
+        )
+    return tuple(out)
+
+
+def _planned_orientation(
+    collars: tuple[Collar, ...], surveys: tuple[SurveyStation, ...], log: list[CurationAction]
+) -> tuple[tuple[Collar, ...], tuple[SurveyStation, ...]]:
+    """A hole without a survey gets its planned orientation as a single station, flagged LOW."""
+    surveyed = {s.hole_id for s in surveys}
+    new_surveys = list(surveys)
+    out: list[Collar] = []
+    for c in collars:
+        if c.hole_id not in surveyed and c.plan_azimuth is not None and c.plan_dip is not None:
+            new_surveys.append(SurveyStation(c.hole_id, 0.0, c.plan_azimuth, c.plan_dip, "planned"))
+            c = replace(c, survey_confidence=LOW_CONFIDENCE)
+            log.append(
+                CurationAction(
+                    "planned_orientation_low_confidence",
+                    "survey",
+                    c.hole_id,
+                    c.hole_id,
+                    f"no survey: planned azimuth {c.plan_azimuth:g}, dip {c.plan_dip:g} used as a "
+                    "straight hole; survey_confidence LOW",
+                )
+            )
+        out.append(c)
+    return tuple(out), tuple(new_surveys)
+
+
+def _prune_dependents(database: DrillholeDatabase) -> DrillholeDatabase:
+    """Keep sequential Cu and multi-element rows only for samples that are in the extract.
+
+    Samples whose batch was held out are dropped too (their copper belongs to the same run).
+    """
+    usable = {
+        a.sample_id
+        for a in database.assays
+        if a.qc_status != "failed_batch" or a.cu_pct is not None
+    }
+    present = {a.sample_id for a in database.assays}
+    return replace(
+        database,
+        sequential_cu=tuple(x for x in database.sequential_cu if x.sample_id in usable),
+        multi_element=tuple(x for x in database.multi_element if x.sample_id in present),
+    )
+
+
 def _find_excluded(database: DrillholeDatabase) -> tuple[ExcludedHole, ...]:
     surveyed = {s.hole_id for s in database.surveys}
     excluded = [
-        ExcludedHole(c.hole_id, "missing survey: the hole cannot be located in 3D")
+        ExcludedHole(
+            c.hole_id, "missing survey and no planned orientation: cannot be located in 3D"
+        )
         for c in database.collars
         if c.hole_id not in surveyed
     ]
@@ -308,10 +632,16 @@ def _find_excluded(database: DrillholeDatabase) -> tuple[ExcludedHole, ...]:
 def _remove_holes(database: DrillholeDatabase, hole_ids: set[str]) -> DrillholeDatabase:
     if not hole_ids:
         return database
+    kept_ids = {a.sample_id for a in database.assays if a.hole_id not in hole_ids}
     return replace(
         database,
         collars=tuple(c for c in database.collars if c.hole_id not in hole_ids),
         surveys=tuple(s for s in database.surveys if s.hole_id not in hole_ids),
         assays=tuple(a for a in database.assays if a.hole_id not in hole_ids),
         lithologies=tuple(x for x in database.lithologies if x.hole_id not in hole_ids),
+        alterations=tuple(x for x in database.alterations if x.hole_id not in hole_ids),
+        core_runs=tuple(x for x in database.core_runs if x.hole_id not in hole_ids),
+        densities=tuple(x for x in database.densities if x.hole_id not in hole_ids),
+        sequential_cu=tuple(x for x in database.sequential_cu if x.sample_id in kept_ids),
+        multi_element=tuple(x for x in database.multi_element if x.sample_id in kept_ids),
     )

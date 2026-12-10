@@ -18,10 +18,16 @@ from porphyry_geomodel.application.validation.interval_rules import (
     IntervalGapRule,
     OverlappingIntervalsRule,
 )
+from porphyry_geomodel.domain.curation import Terrain
 
 
-def default_rules() -> list[ValidationRule]:
-    """The standard rule set: add a rule class here to extend the validator."""
+def default_rules(
+    terrain: Terrain | None = None, elevation_threshold_m: float = 10.0
+) -> list[ValidationRule]:
+    """The standard rule set: add a rule class here to extend the validator.
+
+    ``terrain`` is the DTM against which collar elevations are checked (no terrain, no check).
+    """
     return [
         FromNotBelowToRule(),
         OverlappingIntervalsRule(),
@@ -32,6 +38,6 @@ def default_rules() -> list[ValidationRule]:
         DuplicateSampleIdRule(),
         BelowDetectionStringRule(),
         SentinelValueRule(),
-        CollarElevationOutlierRule(),
+        CollarElevationOutlierRule(terrain, elevation_threshold_m),
         OrphanRecordRule(),
     ]

@@ -7,7 +7,12 @@ from porphyry_geomodel.application.ports import DrillholeRepository
 from porphyry_geomodel.application.results import ValidationReport
 from porphyry_geomodel.application.validate_database import ValidateDatabase
 from porphyry_geomodel.application.validation import default_rules
-from porphyry_geomodel.domain.curation import CurationParams, CurationResult, curate_database
+from porphyry_geomodel.domain.curation import (
+    CurationParams,
+    CurationResult,
+    Terrain,
+    curate_database,
+)
 from porphyry_geomodel.domain.database import DrillholeDatabase
 
 
@@ -26,14 +31,17 @@ class CuratedRepository:
     repository instead of the raw one, so the repairs are applied in exactly one place.
     """
 
-    def __init__(self, inner: DrillholeRepository, params: CurationParams) -> None:
-        """Wrap a raw repository."""
+    def __init__(
+        self, inner: DrillholeRepository, params: CurationParams, terrain: Terrain | None = None
+    ) -> None:
+        """Wrap a raw repository; ``terrain`` is the DTM for the collar elevation check."""
         self._inner = inner
         self._params = params
+        self._terrain = terrain
 
     def load(self) -> DrillholeDatabase:
         """The curated database."""
-        return curate_database(self._inner.load(), self._params).database
+        return curate_database(self._inner.load(), self._params, self._terrain).database
 
 
 @dataclass(frozen=True)
@@ -66,16 +74,25 @@ class CurateDatabase:
     """Apply the curation rules, re-validate the result and persist the dataset and its log."""
 
     def __init__(
-        self, repository: DrillholeRepository, store: CurationStore, params: CurationParams
+        self,
+        repository: DrillholeRepository,
+        store: CurationStore,
+        params: CurationParams,
+        terrain: Terrain | None = None,
     ) -> None:
-        """Wire the raw repository, the store and the rule thresholds."""
+        """Wire the raw repository, the store, the rule thresholds and the DTM."""
         self._repository = repository
         self._store = store
         self._params = params
+        self._terrain = terrain
 
     def execute(self) -> CurationSummary:
         """Curate, validate the curated database again and save everything."""
-        result = curate_database(self._repository.load(), self._params)
-        residual = ValidateDatabase(_Memory(result.database), _Discard(), default_rules()).execute()
+        result = curate_database(self._repository.load(), self._params, self._terrain)
+        residual = ValidateDatabase(
+            _Memory(result.database),
+            _Discard(),
+            default_rules(self._terrain, self._params.elevation_threshold_m),
+        ).execute()
         self._store.save(result, residual)
         return CurationSummary(result, residual)

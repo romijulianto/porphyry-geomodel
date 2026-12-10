@@ -48,6 +48,14 @@ class QaqcRenderer(Protocol):
         ...
 
 
+class QaqcActionWriter(Protocol):
+    """Persists what the QA/QC review asks for: the re-assay list and the impact analysis."""
+
+    def write(self, review: QaqcReview) -> None:
+        """Write the re-assay request list and the batch impact analysis."""
+        ...
+
+
 class CompositeStore(Protocol):
     """Persists composites."""
 
