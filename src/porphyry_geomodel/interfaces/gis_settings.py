@@ -11,22 +11,140 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class CrsSettings(_Model):
-    """CRS chain. The UTM placement of the mine-grid reference point is FICTIONAL.
+class ControlPointSettings(_Model):
+    """A control station surveyed in the mine grid and in SRGI2013 / UTM (synthetic, with noise)."""
 
-    The mine-grid reference point is the deposit centre (``synth.mine_grid.centre_*``); rotation
-    and RL offset also come from ``synth.mine_grid`` so there is one source of truth.
+    point_id: str
+    mine_x: float
+    mine_y: float
+    utm_e: float
+    utm_n: float
+
+
+def _default_control_points() -> list[ControlPointSettings]:
+    """Five synthetic stations (design: rotation 27 deg, ground scale 1.0001775, sigma 1-2 cm)."""
+    rows = [
+        ("CP01", 9099.999, 19199.995, 268834.700, 9779695.765),
+        ("CP02", 10850.004, 19250.019, 270416.919, 9778945.674),
+        ("CP03", 10949.995, 20820.016, 271218.968, 9780299.378),
+        ("CP04", 9149.991, 20899.999, 269651.200, 9781188.026),
+        ("CP05", 10039.997, 20029.991, 270049.248, 9780008.572),
+    ]
+    return [
+        ControlPointSettings(point_id=r[0], mine_x=r[1], mine_y=r[2], utm_e=r[3], utm_n=r[4])
+        for r in rows
+    ]
+
+
+class LegacyDatumSettings(_Model):
+    """A legacy datum relevant to the site: its geographic and projected EPSG codes and a caveat."""
+
+    key: str
+    role: str
+    geographic_epsg: int
+    projected_epsg: int
+    caveat: str = ""
+
+
+def _default_legacy_datums() -> list[LegacyDatumSettings]:
+    return [
+        LegacyDatumSettings(
+            key="id74",
+            role="Indonesian Datum 1974: pre-1996 national surveys and many old maps (kept as the example case)",
+            geographic_epsg=4238,
+            projected_epsg=23890,
+        ),
+        LegacyDatumSettings(
+            key="gunung_segara",
+            role="Gunung Segara (EPSG name 'Segara'): old Kalimantan oil, gas and mining surveys",
+            geographic_epsg=4613,
+            projected_epsg=2933,
+            caveat=(
+                "The EPSG area of use is the east-Kalimantan coastal belt; the synthetic site is "
+                "interior Central Kalimantan, so the stated accuracy is an extrapolation."
+            ),
+        ),
+        LegacyDatumSettings(
+            key="dgn95_utm",
+            role="DGN95: national datum 1996-2013, UTM grid",
+            geographic_epsg=4755,
+            projected_epsg=23880,
+        ),
+        LegacyDatumSettings(
+            key="dgn95_tm3",
+            role="DGN95 / TM-3 zone 50.1: the grid of BPN cadastral land parcels",
+            geographic_epsg=4755,
+            projected_epsg=23837,
+            caveat=(
+                "Parcel areas and distances are on the TM-3 grid (point scale 0.9999 at its "
+                "central meridian), not on the UTM grid of the permit."
+            ),
+        ),
+    ]
+
+
+class CrsSettings(_Model):
+    """CRS chain. The placement of the mine grid is FICTIONAL.
+
+    The horizontal datum is SRGI2013 (EPSG:9470 geographic, EPSG:9490 / UTM zone 50S). The mine
+    grid is not defined by one point: it is the least-squares 2D Helmert fit to the control
+    points below (stations surveyed in both systems; the table is synthetic, with centimetre
+    noise). The reference point of the fitted transform is the deposit centre
+    (``synth.mine_grid.centre_*``); RL offset also comes from ``synth.mine_grid``.
     """
 
-    utm_epsg: int = 32750  # WGS 84 / UTM zone 50S
-    utm_e0: float = 270000.0
-    utm_n0: float = 9780000.0
-    scale: float = 1.0
+    utm_epsg: int = 9490  # SRGI2013 / UTM zone 50S
+    geographic_2d_epsg: int = 9470  # SRGI2013
+    geographic_3d_epsg: int = 9469
+    geocentric_epsg: int = 9468
+    compound_epsg: int | None = 20043  # SRGI2013 + INAGeoid2020 v2 height (national compound CRS)
+    control_points: list[ControlPointSettings] = Field(default_factory=_default_control_points)
+    observation_epoch: float = 2026.94  # decimal year of the GNSS survey (the report date)
+    plate_rate_m_per_yr: float = 0.030  # Sundaland drift in ITRF, order of magnitude (verify)
     legacy_geographic_epsg: int = 4238  # ID74
     legacy_projected_epsg: int = 23890  # ID74 / UTM zone 50S
-    legacy_operation_name: str = "ID74 to WGS 84 (3)"
+    legacy_operation_name: str = "ID74 to DGN95 (1)"
+    legacy_datums: list[LegacyDatumSettings] = Field(default_factory=_default_legacy_datums)
     n_legacy_collars: int = 6
     roundtrip_tolerance_m: float = 0.001
+
+
+class VerticalSettings(_Model):
+    """Vertical datum: orthometric elevations on the EGM2008 geoid, evaluated through PROJ."""
+
+    vertical_epsg: int = 3855  # EGM2008 height
+    grid_dir: Path = Path("data/reference/proj")  # holds us_nga_egm08_25.tif (crop, public domain)
+    national_model: str = "INAGeoid2020 version 2.0 (BIG)"
+    national_model_status: str = (
+        "National geoid of Indonesia (BIG Decree 81/2020; SRGI regulation BIG 13/2021). "
+        "srgi.big.go.id lists version 2.0 as the current one (gravity data to 2021, stated "
+        "accuracy 5-28 cm by region). EPSG registers v1 (EPSG:9471) and v2 (EPSG:20036) with the "
+        "grids INAGEOID2020v1.gtx and INAGEOID2020v2.gtx, which PROJ does not distribute and BIG "
+        "supplies on request, so this project uses EGM2008. Verify the current version before "
+        "real work."
+    )
+
+
+class AzimuthSettings(_Model):
+    """Magnetic declination input and the reference azimuths of the survey conventions.
+
+    The declination is a configured input with its date and source (it changes with time and with
+    the model). ``verified`` says whether the value was read from an official calculator.
+    """
+
+    declination_deg: float = 0.286  # east positive
+    declination_uncertainty_deg: float = 0.293
+    secular_variation_deg_per_yr: float = -0.0105
+    date: str = "2026-12-10"
+    model: str = "WMM-2025"
+    source: str = (
+        "NOAA NCEI geomagnetic calculator (calculateDeclination API), WMM-2025, queried "
+        "2026-12-10 at 1.989 S 114.932 E, elevation 0 km"
+    )
+    verified: bool = True
+    inclination_deg: float = -26.0  # ILLUSTRATIVE: dipole estimate, not read from a calculator
+    inclination_note: str = "illustrative (dipole approximation); verify with the NCEI calculator"
+    example_reading_deg: float = 315.0  # an instrument azimuth used in the report examples
 
 
 class GeoDbSettings(_Model):
@@ -50,8 +168,11 @@ class TargetingSettings(_Model):
     gamma: float = 0.8
     geochem_z_low: float = 0.5
     geochem_z_high: float = 3.0
-    mag_low_nt: float = 20.0
+    mag_low_nt: float = 20.0  # TMI ramp, used only when ``magnetic_evidence == "tmi"``
     mag_high_nt: float = 250.0
+    magnetic_evidence: str = "analytic_signal"  # "analytic_signal" (low latitude) or "tmi"
+    as_low_nt_m: float = 0.3  # analytic-signal amplitude ramp (nT/m): membership 0 ...
+    as_high_nt_m: float = 1.5  # ... and 1
     contact_zero_m: float = 300.0
     structure_zero_m: float = 400.0
     threshold: float = 0.5
@@ -60,24 +181,184 @@ class TargetingSettings(_Model):
     truth_cu_threshold_pct: float = 0.30  # true footprint: mean Cu above this ...
     truth_window_m: float = 100.0  # ... in the top 100 m below the stock apex
     min_auc: float = 0.80
+    cv_block_m: float = 100.0  # edge of a spatial block for the blocked cross-validation
+    cv_folds: int = 4
+    cv_buffer_blocks: int = 0  # blocks around a test block removed from the training set
+    cv_seed: int = 20261210
 
 
 class PermitSettings(_Model):
-    """A fictional IUP-style exploration permit, designed in the mine grid around the prospect."""
+    """A fictional IUP-style exploration permit (WIUP practice): rectilinear on SRGI2013.
+
+    Every side runs along a parallel or a meridian, so the polygon is defined by its corner
+    coordinates in degrees, minutes and seconds on SRGI2013, listed clockwise from the SW corner.
+    """
 
     permit_id: str = "IUP-EXP-0001-FICTIONAL"
-    # (east, north) offsets in mine-grid metres from the deposit centre, clockwise from the SW
-    vertices_mine: list[tuple[float, float]] = [
-        (-1100.0, -900.0),
-        (-250.0, -950.0),
-        (350.0, -1000.0),
-        (1000.0, -850.0),
-        (1150.0, -100.0),
-        (1100.0, 700.0),
-        (500.0, 900.0),
-        (-300.0, 950.0),
-        (-1000.0, 850.0),
-        (-1150.0, 100.0),
+    vertices_dms: list[tuple[str, str]] = [
+        ("114°55'20\"E", "1°59'55\"S"),
+        ("114°55'20\"E", "1°58'45\"S"),
+        ("114°56'15\"E", "1°58'45\"S"),
+        ("114°56'15\"E", "1°59'05\"S"),
+        ("114°56'40\"E", "1°59'05\"S"),
+        ("114°56'40\"E", "1°59'55\"S"),
+    ]
+    densify_m: float = 50.0  # edge points added so the grid polygon follows parallels
+
+
+class OverlayPolygonSettings(_Model):
+    """A synthetic overlay polygon; ``ring`` offsets (east, north) are UTM grid metres from the
+    prospect reference point."""
+
+    zone_id: str
+    code: str
+    name: str
+    ring: list[tuple[float, float]]
+    ppkh_status: str = ""  # forest only: borrow-use approval status (synthetic)
+
+
+class ParcelSettings(_Model):
+    """A synthetic land parcel quoted in TM-3 grid coordinates (BPN practice), metres."""
+
+    parcel_id: str
+    holder_type: str
+    ring_tm3: list[tuple[float, float]]
+
+
+def _rect(e0: float, n0: float, e1: float, n1: float) -> list[tuple[float, float]]:
+    return [(e0, n0), (e0, n1), (e1, n1), (e1, n0)]
+
+
+class OverlaySettings(_Model):
+    """Synthetic constraint layers for the overlap analysis (all fictional, labelled synthetic)."""
+
+    parcel_epsg: int = 23837  # DGN95 / Indonesia TM-3 zone 50.1
+    forest: list[OverlayPolygonSettings] = [
+        OverlayPolygonSettings(
+            zone_id="KH-01",
+            code="HPT",
+            name="Limited production forest (synthetic)",
+            ring=_rect(-1600.0, 200.0, -700.0, 1400.0),
+            ppkh_status="REQUIRED_NOT_HELD",
+        ),
+        OverlayPolygonSettings(
+            zone_id="KH-02",
+            code="HP",
+            name="Production forest with borrow-use approval (synthetic PPKH case)",
+            ring=_rect(-700.0, 600.0, -150.0, 1400.0),
+            ppkh_status="APPROVED_SYNTHETIC",
+        ),
+        OverlayPolygonSettings(
+            zone_id="KH-03",
+            code="HL",
+            name="Protection forest (synthetic): no mining",
+            ring=_rect(900.0, -1400.0, 1700.0, -500.0),
+            ppkh_status="NOT_PERMITTED",
+        ),
+    ]
+    # Zones of one kind never overlap, so the classes add up to the permit area. The river
+    # margin (RT-03) is a band between the mining and plantation zones on either side of it.
+    spatial_plan: list[OverlayPolygonSettings] = [
+        OverlayPolygonSettings(
+            zone_id="RT-01",
+            code="MIN",
+            name="Mining allocation zone (synthetic RTRW-style)",
+            ring=_rect(-900.0, -330.0, 600.0, 700.0),
+        ),
+        OverlayPolygonSettings(
+            zone_id="RT-02",
+            code="MIN",
+            name="Mining allocation zone (synthetic RTRW-style)",
+            ring=_rect(-900.0, -800.0, 600.0, -420.0),
+        ),
+        OverlayPolygonSettings(
+            zone_id="RT-03",
+            code="PROT",
+            name="River margin protection zone (synthetic)",
+            ring=[(-1500.0, -420.0), (-1500.0, -330.0), (1700.0, -330.0), (1700.0, -420.0)],
+        ),
+        OverlayPolygonSettings(
+            zone_id="RT-04",
+            code="PLANT",
+            name="Plantation and agriculture zone (synthetic)",
+            ring=_rect(600.0, -330.0, 1700.0, 1500.0),
+        ),
+        OverlayPolygonSettings(
+            zone_id="RT-05",
+            code="PLANT",
+            name="Plantation and agriculture zone (synthetic)",
+            ring=_rect(600.0, -1400.0, 1700.0, -420.0),
+        ),
+    ]
+    neighbour: list[OverlayPolygonSettings] = [
+        OverlayPolygonSettings(
+            zone_id="NB-01",
+            code="IUP_EXP",
+            name="IUP-EXP-0002-FICTIONAL (neighbouring exploration permit, synthetic)",
+            ring=_rect(1250.0, -1500.0, 2600.0, 250.0),
+        ),
+    ]
+    parcels: list[ParcelSettings] = [
+        ParcelSettings(
+            parcel_id="SYN-P001",
+            holder_type="community",
+            ring_tm3=[
+                (135942.16, 1279368.27),
+                (135942.29, 1279508.22),
+                (136082.25, 1279508.09),
+                (136082.12, 1279368.14),
+            ],
+        ),
+        ParcelSettings(
+            parcel_id="SYN-P002",
+            holder_type="community",
+            ring_tm3=[
+                (136122.09, 1279348.11),
+                (136122.2, 1279468.07),
+                (136282.15, 1279467.93),
+                (136282.04, 1279347.96),
+            ],
+        ),
+        ParcelSettings(
+            parcel_id="SYN-P003",
+            holder_type="plantation lease",
+            ring_tm3=[
+                (136541.7, 1279067.81),
+                (136541.84, 1279217.76),
+                (137041.69, 1279217.31),
+                (137041.55, 1279067.35),
+            ],
+        ),
+        ParcelSettings(
+            parcel_id="SYN-P004",
+            holder_type="community",
+            ring_tm3=[
+                (137041.91, 1279467.23),
+                (137042.05, 1279617.19),
+                (137261.98, 1279616.99),
+                (137261.85, 1279467.03),
+            ],
+        ),
+        ParcelSettings(
+            parcel_id="SYN-P005",
+            holder_type="community",
+            ring_tm3=[
+                (135742.63, 1279818.31),
+                (135742.77, 1279968.26),
+                (135942.71, 1279968.08),
+                (135942.57, 1279818.13),
+            ],
+        ),
+        ParcelSettings(
+            parcel_id="SYN-P006",
+            holder_type="plantation lease",
+            ring_tm3=[
+                (137142.88, 1280566.81),
+                (137143.07, 1280766.75),
+                (137542.94, 1280766.38),
+                (137542.76, 1280566.44),
+            ],
+        ),
     ]
 
 
@@ -134,6 +415,9 @@ class GisSettings(_Model):
     """Phase 4a settings; every field has a documented default."""
 
     crs: CrsSettings = Field(default_factory=CrsSettings)
+    vertical: VerticalSettings = Field(default_factory=VerticalSettings)
+    azimuth: AzimuthSettings = Field(default_factory=AzimuthSettings)
+    overlays: OverlaySettings = Field(default_factory=OverlaySettings)
     surface: SurfaceSurveyConfig = Field(default_factory=SurfaceSurveyConfig)
     geodb: GeoDbSettings = Field(default_factory=GeoDbSettings)
     targeting: TargetingSettings = Field(default_factory=TargetingSettings)

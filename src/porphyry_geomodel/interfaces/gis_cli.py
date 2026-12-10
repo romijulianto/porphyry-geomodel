@@ -9,7 +9,6 @@ import typer
 
 from porphyry_geomodel.application.crs_report import CrsReport
 from porphyry_geomodel.infrastructure.csv_repository import CuratedDataMissingError
-from porphyry_geomodel.infrastructure.mag_grid import grid_magnetics
 from porphyry_geomodel.interfaces import gis_container as gc
 from porphyry_geomodel.interfaces.settings import Settings
 
@@ -40,6 +39,17 @@ def crs(config: ConfigOption = DEFAULT_CONFIG) -> None:
     typer.echo(f"  legacy operation: {op.name} ({op.authority_code}), accuracy {op.accuracy_m:g} m")
     lo, hi = report.datum_shift_range_m
     typer.echo(f"  datum shift ignored would misplace collars by {lo:.1f}-{hi:.1f} m")
+    geo = gc.build_geodesy_report(s).execute()
+    typer.echo(
+        f"  SRGI2013 vs WGS 84 at the site: {geo.wgs84.horizontal_m:.3f} m; geoid N "
+        f"{geo.geoid.undulation_m:+.2f} m ({geo.geoid.model}); combined scale factor "
+        f"{geo.combined_factor:.7f} ({geo.effect_per_km_m(geo.combined_factor) * 100:+.1f} cm/km)"
+    )
+    typer.echo(
+        f"  mine grid: Helmert fit of {len(geo.fit.residuals)} control points, RMS "
+        f"{geo.fit.rms_m * 1000:.1f} mm, rotation {geo.fit.rotation_deg:.4f} deg, scale "
+        f"{geo.fit.scale:.7f}; convergence {geo.factors.convergence_deg:+.4f} deg"
+    )
     if report.roundtrip_max_error_m > s.gis.crs.roundtrip_tolerance_m:
         raise typer.Exit(code=1)
 
@@ -52,13 +62,7 @@ def geochem(config: ConfigOption = DEFAULT_CONFIG) -> None:
     store = gc.build_surface_store(s)
     store.write(dataset)
     tif = gc.gis_dir(s) / "geophys_mag_tmi.tif"
-    grid = grid_magnetics(
-        store.magnetics(),
-        gc.build_transform(s),
-        s.gis.crs.utm_epsg,
-        s.gis.surface.mag.grid_cell_m,
-        tif,
-    )
+    grid = gc.grid_survey_magnetics(s)
     typer.echo(
         f"geochem: {len(dataset.soil)} soil, {len(dataset.rockchip)} rock-chip samples, "
         f"{len(dataset.mag)} magnetic readings; grid {grid.nx}x{grid.ny} @ {grid.cell:g} m -> {tif} "
@@ -72,7 +76,7 @@ def gis(
         bool, typer.Option(help="Also load PostGIS (DSN from the environment).")
     ] = False,
 ) -> None:
-    """Publish the curated project database (GeoPackage, EPSG:32750), GeoJSON and optionally PostGIS.
+    """Publish the curated project database (GeoPackage, EPSG:9490), GeoJSON and optionally PostGIS.
 
     Needs the output of ``pgm curate``; the raw, defective records are never published.
     """
@@ -110,6 +114,20 @@ def target(config: ConfigOption = DEFAULT_CONFIG) -> None:
         f"({result.auc_without_contact:.3f} without the drilling-derived contact layer; "
         "a consistency check, not a blind test) "
         f"({result.n_footprint_cells} footprint cells of {result.n_evaluated_cells})"
+    )
+    v = result.validation
+    cv = v.spatial_cv
+    typer.echo(
+        "target: layer AUC alone "
+        + ", ".join(f"{k} {a:.3f}" for k, a in v.layer_auc.items())
+        + f"; top 10 % of the area holds {v.capture_at(0.10):.0%} of the footprint"
+    )
+    typer.echo(f"target: {v.contact_verdict}")
+    typer.echo(
+        f"target: blocked spatial CV ({len(cv.folds)} of {cv.n_folds} folds scored): expert "
+        f"{cv.mean('auc_expert'):.3f}, without contact {cv.mean('auc_expert_no_contact'):.3f}; "
+        f"logistic {cv.mean('auc_logistic'):.3f}, without contact "
+        f"{cv.mean('auc_logistic_no_contact'):.3f}"
     )
     for t in result.targets:
         typer.echo(

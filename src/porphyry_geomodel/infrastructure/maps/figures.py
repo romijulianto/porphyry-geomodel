@@ -20,16 +20,27 @@ from numpy.typing import NDArray
 
 from porphyry_geomodel.application.build_permit import Permit
 from porphyry_geomodel.application.gis_ports import GeographicConverter
-from porphyry_geomodel.infrastructure.maps.sheet import A3Sheet, SheetInfo
+from porphyry_geomodel.infrastructure.maps.sheet import A3Sheet, OrientationNote, SheetInfo
 from porphyry_geomodel.infrastructure.raster import Grid, read_geotiff
 
 PROJECT = "Bukit Hijau porphyry Cu-Au prospect (fictional) - porphyry-geomodel, synthetic data"
 CRS_NOTE = (
-    "WGS 84 / UTM zone 50S (EPSG:32750), grid metres.\nGraticule: WGS 84 (EPSG:4326), dashed.\n"
-    "Mine grid: rotated, RL = elevation + 1000 m (see crs_report.md).\nFictional location."
+    "SRGI2013 / UTM zone 50S (EPSG:9490), grid metres.\nGraticule: SRGI2013 (EPSG:9470), dashed.\n"
+    "Mine grid: rotated, RL = elevation (EGM2008) + 1000 m (geodesy_report.md).\nFictional location."
 )
 RIGHT = 0.700  # left edge of the right-hand panel (figure fraction)
 RIGHT_W = 0.275
+DIAGRAM_RECT = (RIGHT, 0.128, RIGHT_W, 0.150)  # declination and convergence diagram, every sheet
+FOREST_STYLES = (
+    ("HPT", "#b5d99c", "", "Limited production forest, PPKH needed (synthetic)"),
+    ("HP", "#6fb36f", "//", "Production forest, PPKH held (synthetic)"),
+    ("HL", "#2e7d32", "xx", "Protection forest, no mining (synthetic)"),
+)
+PLAN_STYLES = (
+    ("MIN", "#c76a00", "Spatial plan: mining zone (synthetic)"),
+    ("PLANT", "#6b8e23", "Spatial plan: plantation zone (synthetic)"),
+    ("PROT", "#1f5fa8", "Spatial plan: river margin (synthetic)"),
+)
 
 
 @dataclass
@@ -48,13 +59,21 @@ class MapData:
     countries: gpd.GeoDataFrame | None
     prospect_lonlat: tuple[float, float]
     mine_rotation_deg: float
+    forest: gpd.GeoDataFrame = field(default_factory=lambda: _empty())
+    spatial_plan: gpd.GeoDataFrame = field(default_factory=lambda: _empty())
+    neighbour: gpd.GeoDataFrame = field(default_factory=lambda: _empty())
+    parcels: gpd.GeoDataFrame = field(default_factory=lambda: _empty())
     layers_missing: list[str] = field(default_factory=list)
+
+
+def _empty() -> gpd.GeoDataFrame:
+    return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=9490)
 
 
 def _read(gpkg: Path, layer: str, available: set[str]) -> gpd.GeoDataFrame:
     if layer in available:
         return pyogrio.read_dataframe(gpkg, layer=layer)
-    return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=32750)
+    return _empty()
 
 
 def load_map_data(
@@ -91,6 +110,10 @@ def load_map_data(
         countries=countries,
         prospect_lonlat=prospect_lonlat,
         mine_rotation_deg=mine_rotation_deg,
+        forest=_read(gpkg, "land_forest_pl", available),
+        spatial_plan=_read(gpkg, "land_spatialplan_pl", available),
+        neighbour=_read(gpkg, "land_neighbourpermit_pl", available),
+        parcels=_read(gpkg, "land_parcel_pl", available),
     )
 
 
@@ -154,11 +177,18 @@ class MapRenderer:
         dpi: int,
         small_dpi: int,
         drawn_on: date | None = None,
+        orientation: OrientationNote | None = None,
+        overlap_text: str = "",
     ) -> None:
-        """Output locations and resolution; ``figures_dir=None`` skips the small copies."""
+        """Output locations and resolution; ``figures_dir=None`` skips the small copies.
+
+        ``orientation`` adds the declination and convergence diagram to every sheet;
+        ``overlap_text`` is the fixed-width overlap table printed on the permit sheet.
+        """
         self._conv, self._maps, self._figs = conv, maps_dir, figures_dir
         self._dpi, self._small = dpi, small_dpi
         self._date = drawn_on or date.today()
+        self._orientation, self._overlap_text = orientation, overlap_text
 
     def _sheet(self, title: str, subtitle: str, number: str) -> A3Sheet:
         return A3Sheet(
@@ -170,6 +200,47 @@ class MapRenderer:
         small = self._figs / f"{stem}.png" if self._figs is not None else None
         sheet.save(pdf, png, self._dpi, small, self._small)
         return [pdf, png] + ([small] if small else [])
+
+    def _diagram(self, sheet: A3Sheet) -> None:
+        if self._orientation is not None:
+            sheet.orientation_diagram(DIAGRAM_RECT, self._orientation)
+
+    def _draw_overlays(self, ax: Axes, data: MapData) -> list[Patch | Line2D]:
+        """Synthetic constraint layers under the permit; returns the legend handles."""
+        handles: list[Patch | Line2D] = []
+        for code, colour, hatch, label in FOREST_STYLES:
+            sel = data.forest[data.forest["code"] == code] if len(data.forest) else data.forest
+            if len(sel):
+                sel.plot(
+                    ax=ax, facecolor=colour, edgecolor="#2e5e2e", hatch=hatch, alpha=0.5, zorder=1.5
+                )
+                handles.append(
+                    Patch(facecolor=colour, edgecolor="#2e5e2e", hatch=hatch, label=label)
+                )
+        for code, colour, label in PLAN_STYLES:
+            sel = (
+                data.spatial_plan[data.spatial_plan["code"] == code]
+                if len(data.spatial_plan)
+                else data.spatial_plan
+            )
+            if len(sel):
+                sel.boundary.plot(ax=ax, color=colour, linewidth=0.9, linestyle=":", zorder=2.5)
+                handles.append(Line2D([], [], color=colour, ls=":", lw=1.2, label=label))
+        if len(data.parcels):
+            data.parcels.plot(
+                ax=ax, facecolor="#e8d3b0", edgecolor="#8a5a1c", linewidth=0.7, alpha=0.7, zorder=3
+            )
+            handles.append(
+                Patch(
+                    facecolor="#e8d3b0", edgecolor="#8a5a1c", label="Land parcel (TM-3, synthetic)"
+                )
+            )
+        if len(data.neighbour):
+            data.neighbour.boundary.plot(ax=ax, color="#6a1b9a", linewidth=1.6, zorder=3.5)
+            handles.append(
+                Line2D([], [], color="#6a1b9a", lw=1.6, label="Neighbouring permit (synthetic)")
+            )
+        return handles
 
     def _common_layers(self, ax: Axes, data: MapData, *, permit_style: str = "dashed") -> None:
         if len(data.permit):
@@ -187,9 +258,8 @@ class MapRenderer:
         sheet = self._sheet("Exploration permit map", f"Permit {permit.permit_id}", "01 / 03")
         ax = sheet.ax
         sheet.set_extent(_bounds(data.permit), margin=0.12)
-        data.permit.plot(
-            ax=ax, facecolor="#f6d7da", edgecolor="#b00020", linewidth=2.2, alpha=0.55, zorder=2
-        )
+        overlay_handles = self._draw_overlays(ax, data)
+        data.permit.plot(ax=ax, facecolor="none", edgecolor="#b00020", linewidth=2.2, zorder=3.8)
         if len(data.collars):
             data.collars.plot(ax=ax, color="#333333", markersize=5, zorder=4)
         for v in permit.vertices:
@@ -205,11 +275,11 @@ class MapRenderer:
                 zorder=6,
             )
         sheet.finish_map(mine_grid_rotation_deg=data.mine_rotation_deg)
-        sheet.inset((RIGHT, 0.655, RIGHT_W, 0.295), _location_inset(data))
+        sheet.inset((RIGHT, 0.775, RIGHT_W, 0.175), _location_inset(data))
         sheet.legend(
             [
                 Patch(
-                    facecolor="#f6d7da",
+                    facecolor="none",
                     edgecolor="#b00020",
                     label="Permit boundary (fictional IUP-style)",
                 ),
@@ -219,7 +289,7 @@ class MapRenderer:
                     marker="s",
                     color="#b00020",
                     ls="",
-                    label='Permit vertex (WGS 84, to 1")',
+                    label='Permit vertex (SRGI2013, to 1")',
                 ),
                 Line2D(
                     [],
@@ -230,9 +300,11 @@ class MapRenderer:
                     markersize=4,
                     label="Drillhole collar",
                 ),
-                Line2D([], [], color="#7a7a7a", ls="--", lw=0.6, label="Graticule WGS 84"),
+                Line2D([], [], color="#7a7a7a", ls="--", lw=0.6, label="Graticule SRGI2013"),
+                *overlay_handles,
             ],
-            (RIGHT, 0.515, RIGHT_W, 0.130),
+            (RIGHT, 0.565, RIGHT_W, 0.205),
+            size=6.5,
         )
         rows = [f"{'V':>2} {'Longitude':>13} {'Latitude':>12} {'Easting':>10} {'Northing':>10}"]
         rows += [
@@ -241,15 +313,18 @@ class MapRenderer:
         ]
         rows += [
             "",
-            f"Geodesic area: {permit.area_geodesic_ha:,.2f} ha (WGS 84 ellipsoid)",
+            f"Geodesic area: {permit.area_geodesic_ha:,.2f} ha (ellipsoid)",
             f"Planar area  : {permit.area_planar_ha:,.2f} ha (UTM grid, {permit.difference_pct:+.3f} %)",
             f"Perimeter    : {permit.perimeter_m:,.0f} m",
         ]
         sheet.text_panel(
-            (RIGHT, 0.150, RIGHT_W, 0.355),
-            "Coordinates (WGS 84 DMS; UTM 50S, m)\n" + "\n".join(rows),
-            size=6.2,
+            (RIGHT, 0.435, RIGHT_W, 0.125),
+            "Coordinates (SRGI2013 DMS; UTM 50S, m)\n" + "\n".join(rows),
+            size=5.8,
         )
+        if self._overlap_text:
+            sheet.text_panel((RIGHT, 0.285, RIGHT_W, 0.145), self._overlap_text, size=5.5)
+        self._diagram(sheet)
         sheet.title_block()
         return self._save(sheet, "01_permit_a3")
 
@@ -319,15 +394,16 @@ class MapRenderer:
                 ),
                 Line2D([], [], color="#b00020", ls="--", lw=1.4, label="Permit boundary"),
             ],
-            (RIGHT, 0.430, RIGHT_W, 0.215),
+            (RIGHT, 0.470, RIGHT_W, 0.175),
         )
         if mappable is not None:
-            cax = sheet.fig.add_axes((RIGHT + 0.01, 0.34, RIGHT_W - 0.03, 0.020))
+            cax = sheet.fig.add_axes((RIGHT + 0.01, 0.405, RIGHT_W - 0.03, 0.018))
             cb = sheet.fig.colorbar(mappable, cax=cax, orientation="horizontal")
             cb.set_label("Soil Au (ppb), log scale", fontsize=8)
             cb.ax.tick_params(labelsize=7)
+        self._diagram(sheet)
         sheet.text_panel(
-            (RIGHT, 0.150, RIGHT_W, 0.150),
+            (RIGHT, 0.290, RIGHT_W, 0.080),
             f"Holes: {len(data.collars)} curated   Soil samples: {len(data.soil)}\n"
             f"Rock chips: {len(data.rock)}\nTraces: minimum-curvature desurvey.\n"
             "Synthetic data from a seeded generator.",
@@ -406,18 +482,19 @@ class MapRenderer:
                 ),
                 Line2D([], [], color="#b00020", ls="--", lw=1.4, label="Permit boundary"),
             ],
-            (RIGHT, 0.480, RIGHT_W, 0.165),
+            (RIGHT, 0.520, RIGHT_W, 0.125),
         )
         if image is not None:
-            cax = sheet.fig.add_axes((RIGHT + 0.01, 0.43, RIGHT_W - 0.03, 0.020))
+            cax = sheet.fig.add_axes((RIGHT + 0.01, 0.465, RIGHT_W - 0.03, 0.018))
             cb = sheet.fig.colorbar(image, cax=cax, orientation="horizontal")
             cb.set_label("Prospectivity (0 low, 1 high)", fontsize=8)
             cb.ax.tick_params(labelsize=7)
         lines = ["Targets (rank, area, mean score):"]
         for row in data.targets.itertuples():
             lines.append(f"T{int(row.rank):02d}  {row.area_ha:6.1f} ha  {row.score:.2f}")
+        self._diagram(sheet)
         sheet.text_panel(
-            (RIGHT, 0.150, RIGHT_W, 0.250),
+            (RIGHT, 0.285, RIGHT_W, 0.150),
             "\n".join(lines)
             + "\n\nMethod: docs/targeting.md\nEvidence: Au-Mo-Cu soil/rock index,\n"
             "magnetics, drilled intrusive contact,\ndyke trend. Weights are expert\nchoices.",

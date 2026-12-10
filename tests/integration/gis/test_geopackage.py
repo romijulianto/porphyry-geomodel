@@ -95,19 +95,29 @@ def test_every_spatial_layer_declares_its_epsg(gis_workspace: GisWorkspace) -> N
         if gtype is None:
             continue
         crs = pyogrio.read_info(gis_workspace.gpkg, layer=name)["crs"]
-        assert crs == "EPSG:32750", name
+        assert crs == "EPSG:9490", name
     with sqlite3.connect(gis_workspace.gpkg) as con:
         srs = dict(
             con.execute("SELECT table_name, srs_id FROM gpkg_contents WHERE data_type='features'")
         )
-    assert set(srs.values()) == {32750}
+    assert set(srs.values()) == {9490}
+
+
+def test_three_d_layers_carry_the_vertical_datum_in_the_metadata(
+    gis_workspace: GisWorkspace,
+) -> None:
+    meta = pyogrio.read_dataframe(gis_workspace.gpkg, layer="meta_layer").set_index("layer_name")
+    for name in ("dh_trace_ln3d", "dh_composite_pt3d"):
+        text = str(meta.loc[name, "vertical_datum"])
+        assert "EPSG:3855" in text
+        assert "orthometric" in text
 
 
 def test_meta_layer_has_the_required_metadata(gis_workspace: GisWorkspace) -> None:
     meta = pyogrio.read_dataframe(gis_workspace.gpkg, layer="meta_layer").set_index("layer_name")
     assert set(EXPECTED) <= set(meta.index)
     row = meta.loc["dh_collar_pt"]
-    assert row["crs_epsg"] == 32750
+    assert row["crs_epsg"] == 9490
     assert row["synthetic"] == 1
     assert "CC BY 4.0" in row["license"]
     assert row["title"]
@@ -163,11 +173,11 @@ def test_magnetic_geotiff_declares_epsg_and_covers_the_survey(gis_workspace: Gis
     store = gc.build_surface_store(s)
     tif = gc.gis_dir(s) / "mag.tif"
     grid = grid_magnetics(
-        store.magnetics(), gc.build_transform(s), 32750, s.gis.surface.mag.grid_cell_m, tif
+        store.magnetics(), gc.build_transform(s), 9490, s.gis.surface.mag.grid_cell_m, tif
     )
     with rasterio.open(tif) as src:
-        assert src.crs.to_epsg() == 32750
+        assert src.crs.to_epsg() == 9490
         data = src.read(1, masked=True)
         assert (src.width, src.height) == (grid.nx, grid.ny)
     assert data.count() > 0.4 * data.size  # a rotated square fills ~55 % of its bounding box
-    assert data.max() > 100.0  # the potassic core high
+    assert float(data.max() - data.min()) > 100.0  # the dipolar anomaly of the potassic core

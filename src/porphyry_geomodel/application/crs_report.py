@@ -35,7 +35,7 @@ class LegacyCollar:
 
 @dataclass(frozen=True)
 class CrsReport:
-    """Evidence for AC18: round trip, datum shift and the named operation with its accuracy."""
+    """Round trip, legacy-datum shift and the named operation with its accuracy."""
 
     utm_epsg: int
     reference_lon: float
@@ -61,10 +61,11 @@ class CrsReport:
             "SYNTHETIC DATA - FICTIONAL LOCATION. The placement below is a modelling choice,",
             "not a statement about any real tenement.",
             "",
-            f"- Chain: mine grid -> WGS 84 / UTM (EPSG:{self.utm_epsg}) -> WGS 84 (EPSG:4326)",
+            f"- Chain: mine grid -> SRGI2013 / UTM (EPSG:{self.utm_epsg}) -> WGS 84 (EPSG:4326); "
+            "SRGI2013 is the datum of the deliverables (see geodesy_report.md)",
             f"- Mine-grid rotation: {self.rotation_deg:g} deg "
             "(mine north, clockwise from UTM north)",
-            f"- Reference point: lon {to_dms(self.reference_lon, is_latitude=False)}, "
+            f"- Reference point (SRGI2013): lon {to_dms(self.reference_lon, is_latitude=False)}, "
             f"lat {to_dms(self.reference_lat, is_latitude=True)}",
             f"- Round trip mine -> UTM -> WGS 84 -> UTM -> mine over {self.n_points} collars: "
             f"max error {self.roundtrip_max_error_m * 1000:.6f} mm (limit 1 mm)",
@@ -125,7 +126,7 @@ class ReportCrsChain:
         x2, y2 = t.from_utm(e2, n2)
         roundtrip = float(np.max(np.hypot(x2 - x, y2 - y))) if len(x) else 0.0
         ref_e, ref_n = t.to_utm(t.mine_e0, t.mine_n0)
-        ref_lon, ref_lat = conv.utm_to_wgs84(np.atleast_1d(ref_e), np.atleast_1d(ref_n))
+        ref_lon, ref_lat = conv.utm_to_geographic(np.atleast_1d(ref_e), np.atleast_1d(ref_n))
         legacy = self._legacy_collars(collars, e, n)
         report = CrsReport(
             utm_epsg=conv.utm_epsg,

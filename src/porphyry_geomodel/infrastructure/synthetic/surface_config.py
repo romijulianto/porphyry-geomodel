@@ -42,7 +42,13 @@ class RockChipConfig(_Model):
 
 
 class MagneticSurveyConfig(_Model):
-    """Ground magnetic survey (synthetic residual total field, RTP-equivalent), N-S lines."""
+    """Ground magnetic survey (synthetic residual total field), N-S lines.
+
+    The total field is forward-modelled for induced magnetisation at the configured field
+    direction: at the low magnetic latitude of the site it is a dipole, not a symmetric bell.
+    The three amplitudes are the peak values the same sources would give at the pole
+    (``inclination_deg=90``); the anomaly at the site is smaller and displaced.
+    """
 
     line_spacing: float = Field(default=50.0, gt=0)
     station_spacing: float = Field(default=10.0, gt=0)
@@ -57,6 +63,10 @@ class MagneticSurveyConfig(_Model):
     noise_sd_nt: float = 3.0
     line_level_sd_nt: float = 2.0
     grid_cell_m: float = Field(default=25.0, gt=0)
+    inclination_deg: float = -26.0  # ILLUSTRATIVE field inclination (down positive): site is S
+    declination_deg: float = 0.3  # field declination in the north-up model frame (grid north)
+    source_depth_m: float = Field(default=60.0, gt=0)  # thin-layer source below the survey plane
+    model_cell_m: float = Field(default=10.0, gt=0)  # cell of the forward-model grid
 
 
 class SurfaceSurveyConfig(_Model):

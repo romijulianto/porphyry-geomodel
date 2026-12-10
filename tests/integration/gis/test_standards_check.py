@@ -46,6 +46,9 @@ def broken(gis_workspace: GisWorkspace, tmp_path_factory: pytest.TempPathFactory
             "UPDATE dh_assay_tbl SET sample_id = (SELECT sample_id FROM dh_assay_tbl WHERE rowid = 1)"
             " WHERE rowid = 2"
         )  # STD-PK
+        con.execute(
+            "UPDATE meta_layer SET vertical_datum = '' WHERE layer_name = 'dh_composite_pt3d'"
+        )  # STD-VDATUM
         con.execute("DELETE FROM meta_layer WHERE layer_name = 'dh_collar_pt'")  # STD-META
         con.execute(
             "UPDATE meta_layer SET license = '' WHERE layer_name = 'dh_trace_ln3d'"
@@ -67,6 +70,7 @@ def broken(gis_workspace: GisWorkspace, tmp_path_factory: pytest.TempPathFactory
         (StandardRule.CRS_DECLARED, "dh_nocrs_pt"),
         (StandardRule.METADATA, "dh_collar_pt"),
         (StandardRule.METADATA, "dh_trace_ln3d"),
+        (StandardRule.VERTICAL_DATUM, "dh_composite_pt3d"),
     ],
 )
 def test_each_rule_reports_its_violation(broken: Path, rule: StandardRule, layer: str) -> None:

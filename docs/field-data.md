@@ -10,7 +10,7 @@ real one, so the same files can be used for a live programme.
 | `outputs/field/field_mapping_template.gpkg` | `pgm field template` | Empty template for QGIS and QField: layers `field_outcrop_pt`, `field_rockchip_pt`, `field_soil_pt` in EPSG:4326 |
 | `outputs/field/field_survey_sample.gpkg` | `pgm field template` | A sample dataset "as returned from the field": 54 records, 12 of them invalid on purpose |
 | `outputs/field/field_import_report.md`, `field_rejected.csv` | `pgm field import` | What was loaded and what was rejected, with reasons |
-| `field_*_pt` layers in `outputs/gis/porphyry_geomodel.gpkg` | `pgm field import` | Valid records reprojected to EPSG:32750 |
+| `field_*_pt` layers in `outputs/gis/porphyry_geomodel.gpkg` | `pgm field import` | Valid records reprojected to EPSG:9490 |
 
 The code is `domain/field_data.py` (layer specification and validation rules),
 `application/import_field_data.py` (the import use case) and `infrastructure/field_gpkg.py`
@@ -44,7 +44,7 @@ Constraints are written in three places so that a violation is caught as early a
 
 ## Packaging for QField (QFieldSync)
 
-1. In QGIS, open a new project in EPSG:32750 (or 4326), add the three layers from
+1. In QGIS, open a new project in EPSG:9490 (or 4326), add the three layers from
    `field_mapping_template.gpkg` and add the project GeoPackage layers that help in the field
    (`geochem_soil_pt`, `target_drill_pl`, `permit_boundary_pl`; styles in `gis/styles/*.qml`) plus a
    basemap.
@@ -85,7 +85,7 @@ and reports each failing record with all reasons. A record is rejected when:
 - the identifier already exists in the project layer or repeats in the file (importing the same
   file twice therefore loads nothing new).
 
-Valid records are appended to the project layers in EPSG:32750. The layer metadata keeps the first
+Valid records are appended to the project layers in EPSG:9490. The layer metadata keeps the first
 source; a layer that mixes synthetic and real records is flagged as not synthetic.
 
 ## Sample dataset

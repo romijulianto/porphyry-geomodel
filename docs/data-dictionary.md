@@ -4,7 +4,8 @@ All data are **synthetic and the location is fictional**. Units: metres (m), Cu 
 Au in grams per tonne (g/t = ppm) in drillhole data and in parts per billion (ppb) in surface
 geochemistry, other elements in ppm, magnetics in nanotesla (nT), angles in degrees. Coordinates
 are in the local **mine grid** (RL = elevation + 1000 m) unless a field says UTM; GeoPackage
-layers are in EPSG:32750 (WGS 84 / UTM 50S) with Z = elevation, except `ref_` layers (EPSG:4326).
+layers are in EPSG:9490 (SRGI2013 / UTM 50S) with Z = orthometric elevation above EGM2008 (EPSG:3855),
+except `ref_` layers (EPSG:4326); see `geodesy.md`.
 Layer naming and metadata rules are in `data-standards.md`.
 
 ## 1. Source tables (`data/raw/*.csv`, written by `pgm synth`)
@@ -99,30 +100,36 @@ with an instruction to run `pgm curate` when that folder is missing.
 
 | Layer | Geometry | EPSG | Fields |
 |---|---|---:|---|
-| `dh_collar_pt` | Point | 32750 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on` |
-| `dh_trace_ln3d` | LineString Z | 32750 | `hole_id, max_depth_m, n_assays` |
-| `dh_composite_pt3d` | Point Z | 32750 | `hole_id, from_m, to_m, domain, cu_pct, au_ppm, cu_capped_pct, au_capped_ppm` |
-| `dh_legacycollar_pt` | Point | 32750 | `hole_id, easting_legacy, northing_legacy, datum_shift_m, operation, operation_accuracy_m` |
+| `dh_collar_pt` | Point | 9490 | `hole_id, hole_type, x_mine, y_mine, rl_m, elevation_m, max_depth_m, drilled_on` |
+| `dh_trace_ln3d` | LineString Z | 9490 | `hole_id, max_depth_m, n_assays` |
+| `dh_composite_pt3d` | Point Z | 9490 | `hole_id, from_m, to_m, domain, cu_pct, au_ppm, cu_capped_pct, au_capped_ppm` |
+| `dh_legacycollar_pt` | Point | 9490 | `hole_id, easting_legacy, northing_legacy, datum_shift_m, operation, operation_accuracy_m` |
 | `dh_assay_tbl` | table | | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id` (`flag`: `ok`, `below_detection`, `sentinel`, `missing`) |
 | `dh_lithology_tbl` | table | | `hole_id, from_m, to_m, lith_code, weathering` |
 | `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg, dip_deg` |
-| `geochem_soil_pt` | Point | 32750 | `sample_id, sample_type, collected_on, x_mine, y_mine, elevation_m, cu_ppm, au_ppb, mo_ppm, as_ppm, pb_ppm, zn_ppm` |
-| `geochem_rockchip_pt` | Point | 32750 | as soil plus `lith_code, alteration, weathering` |
-| `geophys_mag_pt` | Point | 32750 | `line_id, station_id, x_mine, y_mine, tmi_nt` (synthetic residual total field, RTP-equivalent) |
-| `bm_block_pt3d` | Point Z | 32750 | `block_id, x_mine, y_mine, rl_m, lith, weath, domain, cu_ok_pct, au_ok_ppm, class_name`: classified blocks with Cu >= 0.1 %, every second block along each axis (a 20 m grid), Z = elevation |
-| `bm_cu_contour_ln` | LineString | 32750 | `level_pct` (0.2, 0.3, 0.4), `elevation_m, rl_m`: contours of the kriged Cu on horizontal slices every 100 m |
-| `geol_section_ln` | LineString | 32750 | `section_id, length_m`: three section lines perpendicular to the stock elongation |
-| `geol_stock_footprint_pl` | Polygon | 32750 | `surface, area_m2`: plan footprint of the stock surface read back from GOCAD TSurf (UC-5) |
-| `geol_stock_contour_ln` | LineString | 32750 | `surface, elevation_m, rl_m`: 20 m contours of the same surface |
-| `target_drill_pl` | Polygon | 32750 | `target_id, rank, score, max_score, area_ha, rationale` |
-| `permit_boundary_pl` | Polygon | 32750 | `permit_id, n_vertices, area_ha_geodesic, area_ha_planar, perimeter_m` |
-| `permit_vertex_pt` | Point | 32750 | `permit_id, vertex_no, easting_utm, northing_utm, lon_dms, lat_dms` |
+| `geochem_soil_pt` | Point | 9490 | `sample_id, sample_type, collected_on, x_mine, y_mine, elevation_m, cu_ppm, au_ppb, mo_ppm, as_ppm, pb_ppm, zn_ppm` |
+| `geochem_rockchip_pt` | Point | 9490 | as soil plus `lith_code, alteration, weathering` |
+| `geophys_mag_pt` | Point | 9490 | `line_id, station_id, x_mine, y_mine, tmi_nt` (synthetic residual total field, forward-modelled for induced magnetisation at the site's low magnetic latitude: a dipole, not reduced to the pole) |
+| `bm_block_pt3d` | Point Z | 9490 | `block_id, x_mine, y_mine, rl_m, lith, weath, domain, cu_ok_pct, au_ok_ppm, class_name`: classified blocks with Cu >= 0.1 %, every second block along each axis (a 20 m grid), Z = elevation |
+| `bm_cu_contour_ln` | LineString | 9490 | `level_pct` (0.2, 0.3, 0.4), `elevation_m, rl_m`: contours of the kriged Cu on horizontal slices every 100 m |
+| `geol_section_ln` | LineString | 9490 | `section_id, length_m`: three section lines perpendicular to the stock elongation |
+| `geol_stock_footprint_pl` | Polygon | 9490 | `surface, area_m2`: plan footprint of the stock surface read back from GOCAD TSurf (UC-5) |
+| `geol_stock_contour_ln` | LineString | 9490 | `surface, elevation_m, rl_m`: 20 m contours of the same surface |
+| `target_drill_pl` | Polygon | 9490 | `target_id, rank, score, max_score, area_ha, rationale` |
+| `permit_boundary_pl` | Polygon | 9490 | `permit_id, n_vertices, area_ha_geodesic, area_ha_planar, perimeter_m` |
+| `permit_vertex_pt` | Point | 9490 | `permit_id, vertex_no, easting_utm, northing_utm, lon_dms, lat_dms` |
+| `land_forest_pl` | Polygon | 9490 | `zone_id, code, name, area_ha, overlap_ha_permit, ppkh_status`: synthetic forest-area status with a borrow-use approval case |
+| `land_spatialplan_pl` | Polygon | 9490 | `zone_id, code, name, area_ha, overlap_ha_permit`: synthetic spatial-plan (RTRW-style) zoning |
+| `land_neighbourpermit_pl` | Polygon | 9490 | `zone_id, code, name, area_ha, overlap_ha_permit`: synthetic neighbouring permit |
+| `land_parcel_pl` | Polygon | 9490 | `zone_id, code, name, holder_type, source_epsg, area_ha, overlap_ha_permit`: synthetic parcels quoted on TM-3 (EPSG:23837), reprojected |
+| `permit_overlap_tbl` | table | | `category, class_code, class_name, status, overlap_ha, pct_of_permit, note`: hectares of the permit per overlay class |
 | `ref_porphyry_deposit_pt` | Point | 4326 | `deposit_id, name, country, province, subtype, age_my, tonnage_mt, cu_pct, mo_pct, au_gpt, ag_gpt` (USGS OFR 2008-1155, South-East Asia; public data, `synthetic = 0`) |
-| `field_outcrop_pt` | Point | 32750 | `obs_id, observed_on, geologist, lith_code, alteration, weathering, strike_deg, dip_deg, notes` |
-| `field_rockchip_pt` | Point | 32750 | `sample_id, sample_type, observed_on, geologist, lith_code, alteration, mineralisation, notes` |
-| `field_soil_pt` | Point | 32750 | `sample_id, sample_type, observed_on, geologist, depth_cm, horizon, notes` |
+| `field_outcrop_pt` | Point | 9490 | `obs_id, observed_on, geologist, lith_code, alteration, weathering, strike_deg, dip_deg, notes` |
+| `field_rockchip_pt` | Point | 9490 | `sample_id, sample_type, observed_on, geologist, lith_code, alteration, mineralisation, notes` |
+| `field_soil_pt` | Point | 9490 | `sample_id, sample_type, observed_on, geologist, depth_cm, horizon, notes` |
 
-Rasters in `outputs/gis/` (one band, CRS EPSG:32750): `geophys_mag_tmi.tif` (gridded magnetics, nT),
+Rasters in `outputs/gis/` (one band, CRS EPSG:9490): `geophys_mag_tmi.tif` (gridded magnetics, nT),
+`geophys_mag_as.tif` (analytic signal, nT/m) and `geophys_mag_tilt.tif` (tilt derivative, degrees), both computed from it,
 `target_prospectivity.tif` (fuzzy prospectivity 0 to 1) and four `target_evidence_*.tif` evidence
 layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7946.
 
@@ -137,13 +144,17 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 | QC type | `crm`, `blank`, `duplicate` |
 | hole type | `DD`, `RC` |
 | confidence | `HIGH`, `MED`, `LOW` |
+| forest function | `HK`, `HL`, `HPT`, `HP`, `HPK`, `APL` |
+| borrow-use approval status | `NOT_REQUIRED`, `REQUIRED_NOT_HELD`, `APPROVED_SYNTHETIC`, `NOT_PERMITTED` |
+| spatial-plan zone | `MIN`, `PLANT`, `PROT`, `SETTLE` |
+| parcel holder | `COMMUNITY`, `PLANTATION_LEASE` |
 | estimation domain | `POR_HYP`, `HALO_HYP`, `SUPERGENE`, `OXIDE`, `LEACHED`, `WASTE` (dyke, not estimated) |
 | resource class (illustrative) | `Indicated`, `Inferred`; `Measured` is never assigned |
 
 ## 7. PostGIS (`sql/postgis/schema.sql`)
 
 Schema `geodb`: one table per drillhole and surface layer above with the same name and columns plus a
-`geom` column (EPSG:32750), code-list tables `std_*`, `CHECK (from_m < to_m)`, foreign keys to the
+`geom` column (EPSG:9490), code-list tables `std_*`, `CHECK (from_m < to_m)`, foreign keys to the
 collar and the code lists, and an exclusion constraint that forbids overlapping intervals of a hole.
 PostGIS is verified in CI only (`docs/limitations.md`); because SQLite does not enforce these rules,
 `tests/integration/gis/test_constraint_parity.py` checks the published layers against the same

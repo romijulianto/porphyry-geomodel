@@ -5,6 +5,13 @@ from pathlib import Path
 
 import numpy as np
 
+from porphyry_geomodel.application.analyse_overlaps import (
+    AnalyseOverlaps,
+    OverlapReport,
+    OverlayKind,
+    OverlayZone,
+    overlay_layers,
+)
 from porphyry_geomodel.application.block_layers import (
     BlockLayerParams,
     BuildBlockLayers,
@@ -13,16 +20,28 @@ from porphyry_geomodel.application.block_layers import (
 from porphyry_geomodel.application.build_permit import BuildPermit, Permit, permit_layers
 from porphyry_geomodel.application.check_standards import CheckStandards
 from porphyry_geomodel.application.crs_report import ReportCrsChain
+from porphyry_geomodel.application.geodesy_report import (
+    DeclinationInput,
+    GeodesyParams,
+    ReportGeodesy,
+)
 from porphyry_geomodel.application.import_field_data import ImportFieldData
 from porphyry_geomodel.application.publish_gis import BuildProjectLayers, PublishGis
 from porphyry_geomodel.application.run_targeting import RunTargeting, TargetingParams
 from porphyry_geomodel.domain.crs import MineGridTransform
+from porphyry_geomodel.domain.geodesy import from_dms
+from porphyry_geomodel.domain.helmert import ControlPoint, HelmertFit, fit_helmert_2d
 from porphyry_geomodel.infrastructure.composite_store import CsvCompositeSource
 from porphyry_geomodel.infrastructure.contours import ContourpyTracer
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
 from porphyry_geomodel.infrastructure.csv_repository import (
     CsvDrillholeRepository,
     CuratedCsvRepository,
+)
+from porphyry_geomodel.infrastructure.datums import (
+    HorizontalDatumSpec,
+    LegacyDatumSpec,
+    PyprojDatumCatalogue,
 )
 from porphyry_geomodel.infrastructure.estimation.stores import FileGradeBlockStore
 from porphyry_geomodel.infrastructure.external_data import fetch_all
@@ -33,11 +52,20 @@ from porphyry_geomodel.infrastructure.field_gpkg import (
     write_field_dataset,
 )
 from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
+from porphyry_geomodel.infrastructure.geoid import ProjGeoid
 from porphyry_geomodel.infrastructure.geopackage import GeoPackagePublisher
 from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspector
+from porphyry_geomodel.infrastructure.grid_geometry import PyprojGridGeometry
 from porphyry_geomodel.infrastructure.interop.footprint import GeoJsonFootprintSource
+from porphyry_geomodel.infrastructure.mag_grid import grid_magnetics
 from porphyry_geomodel.infrastructure.maps.figures import MapRenderer, load_map_data
+from porphyry_geomodel.infrastructure.maps.sheet import OrientationNote
 from porphyry_geomodel.infrastructure.ofr_deposits import deposit_layer
+from porphyry_geomodel.infrastructure.overlay_measure import (
+    ParcelReprojector,
+    ShapelyOverlayMeasure,
+)
+from porphyry_geomodel.infrastructure.raster import Grid
 from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.infrastructure.surface_store import SurfaceCsvStore
@@ -56,18 +84,20 @@ from porphyry_geomodel.interfaces.geomodel_container import curated_dir
 from porphyry_geomodel.interfaces.settings import Settings
 
 
-def build_transform(settings: Settings) -> MineGridTransform:
-    """Mine grid <-> UTM similarity transform from the synthetic grid and the CRS settings."""
-    g, c = settings.synth.mine_grid, settings.gis.crs
-    return MineGridTransform(
-        mine_e0=g.centre_e,
-        mine_n0=g.centre_n,
-        utm_e0=c.utm_e0,
-        utm_n0=c.utm_n0,
-        rotation_deg=g.rotation_deg_to_utm,
-        rl_offset=g.rl_offset,
-        scale=c.scale,
+def build_fit(settings: Settings) -> HelmertFit:
+    """Least-squares 2D Helmert of the mine grid from the surveyed control points."""
+    return fit_helmert_2d(
+        [
+            ControlPoint(p.point_id, p.mine_x, p.mine_y, p.utm_e, p.utm_n)
+            for p in settings.gis.crs.control_points
+        ]
     )
+
+
+def build_transform(settings: Settings) -> MineGridTransform:
+    """Mine grid <-> UTM similarity transform: the fitted result, anchored at the deposit centre."""
+    g = settings.synth.mine_grid
+    return build_fit(settings).to_transform(g.centre_e, g.centre_n, g.rl_offset)
 
 
 def build_crs_chain(settings: Settings) -> PyprojCrsChain:
@@ -81,6 +111,30 @@ def build_crs_chain(settings: Settings) -> PyprojCrsChain:
             operation_name=c.legacy_operation_name,
         ),
     )
+
+
+def build_datum_catalogue(settings: Settings) -> PyprojDatumCatalogue:
+    """SRGI2013 identities, the WGS 84 difference and the legacy datums of the configuration."""
+    c = settings.gis.crs
+    return PyprojDatumCatalogue(
+        HorizontalDatumSpec(
+            projected_epsg=c.utm_epsg,
+            geographic_2d_epsg=c.geographic_2d_epsg,
+            geographic_3d_epsg=c.geographic_3d_epsg,
+            geocentric_epsg=c.geocentric_epsg,
+            compound_epsg=c.compound_epsg,
+        ),
+        tuple(
+            LegacyDatumSpec(d.key, d.role, d.geographic_epsg, d.projected_epsg, d.caveat)
+            for d in c.legacy_datums
+        ),
+    )
+
+
+def build_geoid(settings: Settings) -> ProjGeoid:
+    """EGM2008 geoid through PROJ from the committed grid crop."""
+    v = settings.gis.vertical
+    return ProjGeoid(v.grid_dir, v.vertical_epsg)
 
 
 def curated_source(settings: Settings) -> CuratedCsvRepository:
@@ -99,19 +153,70 @@ def build_crs_report(settings: Settings) -> ReportCrsChain:
     )
 
 
+def build_geodesy_report(settings: Settings) -> ReportGeodesy:
+    """Geodesy use case on the curated collars; writes ``outputs/crs/geodesy_report.md``."""
+    a, c, g = settings.gis.azimuth, settings.gis.crs, settings.synth.mine_grid
+    return ReportGeodesy(
+        curated_source(settings),
+        build_fit(settings),
+        build_transform(settings),
+        build_crs_chain(settings),
+        PyprojGridGeometry(c.utm_epsg),
+        build_geoid(settings),
+        build_datum_catalogue(settings),
+        DeclinationInput(
+            declination_deg=a.declination_deg,
+            uncertainty_deg=a.declination_uncertainty_deg,
+            secular_variation_deg_per_yr=a.secular_variation_deg_per_yr,
+            date=a.date,
+            model=a.model,
+            source=a.source,
+            verified=a.verified,
+            inclination_deg=a.inclination_deg,
+            inclination_note=a.inclination_note,
+        ),
+        GeodesyParams(
+            observation_epoch=c.observation_epoch,
+            plate_rate_m_per_yr=c.plate_rate_m_per_yr,
+            rl_offset=g.rl_offset,
+            national_geoid_model=settings.gis.vertical.national_model,
+            national_geoid_status=settings.gis.vertical.national_model_status,
+            example_reading_deg=a.example_reading_deg,
+        ),
+        DirectoryReportSink(settings.paths.outputs_dir / "crs"),
+    )
+
+
 def gis_dir(settings: Settings) -> Path:
     """Folder of the project GeoPackage, rasters and web exports."""
     return settings.paths.outputs_dir / "gis"
 
 
 def gpkg_path(settings: Settings) -> Path:
-    """The project GeoPackage (EPSG:32750 layers plus the regional EPSG:4326 layer)."""
+    """The project GeoPackage (EPSG:9490 layers plus the regional EPSG:4326 layer)."""
     return gis_dir(settings) / settings.gis.geodb.gpkg_name
 
 
 def build_surface_generator(settings: Settings) -> SurfaceSurveyGenerator:
     """Synthetic soil, rock-chip and magnetic surveys consistent with the deposit."""
     return SurfaceSurveyGenerator(settings.synth, settings.gis.surface)
+
+
+def mag_continuation_m(settings: Settings) -> float:
+    """Upward continuation before the magnetic derivatives: half a line spacing."""
+    return 0.5 * settings.gis.surface.mag.line_spacing
+
+
+def grid_survey_magnetics(settings: Settings) -> Grid:
+    """Grid the stored magnetic readings and write the TMI, analytic-signal and tilt rasters."""
+    return grid_magnetics(
+        build_surface_store(settings).magnetics(),
+        build_transform(settings),
+        settings.gis.crs.utm_epsg,
+        settings.gis.surface.mag.grid_cell_m,
+        gis_dir(settings) / "geophys_mag_tmi.tif",
+        mag_continuation_m(settings),
+    )
 
 
 def build_surface_store(settings: Settings) -> SurfaceCsvStore:
@@ -210,6 +315,7 @@ def build_targeting(settings: Settings) -> RunTargeting:
     return RunTargeting(
         ProjectEvidenceSource(
             gis_dir(settings) / "geophys_mag_tmi.tif",
+            gis_dir(settings) / "geophys_mag_as.tif",
             build_surface_store(settings),
             CsvDrillholeRepository(root.raw_dir),
             transform,
@@ -232,8 +338,15 @@ def build_targeting(settings: Settings) -> RunTargeting:
             gamma=t.gamma,
             geochem_z_low=t.geochem_z_low,
             geochem_z_high=t.geochem_z_high,
+            magnetic_evidence=t.magnetic_evidence,
             mag_low_nt=t.mag_low_nt,
             mag_high_nt=t.mag_high_nt,
+            as_low_nt_m=t.as_low_nt_m,
+            as_high_nt_m=t.as_high_nt_m,
+            cv_block_m=t.cv_block_m,
+            cv_folds=t.cv_folds,
+            cv_buffer_blocks=t.cv_buffer_blocks,
+            cv_seed=t.cv_seed,
             contact_zero_m=t.contact_zero_m,
             structure_zero_m=t.structure_zero_m,
             threshold=t.threshold,
@@ -244,15 +357,65 @@ def build_targeting(settings: Settings) -> RunTargeting:
 
 
 def build_permit(settings: Settings) -> BuildPermit:
-    """Permit use case: fictional polygon quoted to the arc-second, two area measures."""
+    """Permit use case: rectilinear WIUP-style polygon on SRGI2013, two area measures."""
     p = settings.gis.permit
+    corners = [(from_dms(lon), from_dms(lat)) for lon, lat in p.vertices_dms]
     return BuildPermit(
-        build_transform(settings),
-        build_crs_chain(settings),
-        PyprojGeodesicArea(),
-        p.permit_id,
-        p.vertices_mine,
+        build_crs_chain(settings), PyprojGeodesicArea(), p.permit_id, corners, p.densify_m
     )
+
+
+TOPOGRAPHY_NOTE = (
+    "synthetic terrain model of the generator, heights relative to EGM2008 (no real DEM). "
+    "A real sheet cites its DEM (for example DEMNAS or SRTM), vertical datum and date (verify)."
+)
+
+
+def build_overlay_zones(settings: Settings) -> list[OverlayZone]:
+    """The synthetic overlays as zones on the project UTM grid (parcels reprojected from TM-3)."""
+    o, t = settings.gis.overlays, build_transform(settings)
+
+    def shifted(ring: list[tuple[float, float]]) -> tuple[tuple[float, float], ...]:
+        return tuple((t.utm_e0 + de, t.utm_n0 + dn) for de, dn in ring)
+
+    zones: list[OverlayZone] = []
+    for kind, items in (
+        (OverlayKind.FOREST, o.forest),
+        (OverlayKind.SPATIAL_PLAN, o.spatial_plan),
+        (OverlayKind.NEIGHBOUR, o.neighbour),
+    ):
+        zones += [
+            OverlayZone(
+                kind,
+                z.zone_id,
+                z.code,
+                z.name,
+                shifted(z.ring),
+                {"ppkh_status": z.ppkh_status} if z.ppkh_status else {},
+            )
+            for z in items
+        ]
+    reproject = ParcelReprojector(o.parcel_epsg, settings.gis.crs.utm_epsg)
+    for parcel in o.parcels:
+        holder = parcel.holder_type.upper().replace(" ", "_")
+        zones.append(
+            OverlayZone(
+                OverlayKind.PARCEL,
+                parcel.parcel_id,
+                holder,
+                f"Parcel {parcel.parcel_id} ({parcel.holder_type}, synthetic)",
+                reproject.ring_to_utm(parcel.ring_tm3),
+                {"holder_type": holder, "source_epsg": str(o.parcel_epsg)},
+            )
+        )
+    return zones
+
+
+def analyse_overlaps(settings: Settings, permit: Permit) -> tuple[list[OverlayZone], OverlapReport]:
+    """Overlay zones and the overlap of the permit with them, hectares per class."""
+    zones = build_overlay_zones(settings)
+    measure = ShapelyOverlayMeasure(build_crs_chain(settings), PyprojGeodesicArea())
+    return zones, AnalyseOverlaps(measure).execute(permit.outline_utm, zones)
 
 
 def maps_dir(settings: Settings) -> Path:
@@ -283,6 +446,9 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
     countries = ext / "ne_50m_admin_0_countries.zip"
     permit = build_permit(settings).execute()
     layers = permit_layers(permit, settings.gis.crs.utm_epsg)
+    zones, overlaps = analyse_overlaps(settings, permit)
+    measure = ShapelyOverlayMeasure(build_crs_chain(settings), PyprojGeodesicArea())
+    layers += overlay_layers(zones, overlaps, measure, settings.gis.crs.utm_epsg)
     if ofr.exists():
         layers.append(deposit_layer(ofr))
     else:
@@ -290,9 +456,11 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
     publisher = build_publisher(settings)
     publisher.publish(layers)
     out_dir = settings.paths.outputs_dir / "permit"
-    DirectoryReportSink(out_dir).write("permit_vertices.md", permit.vertex_table_markdown())
+    sink = DirectoryReportSink(out_dir)
+    sink.write("permit_vertices.md", permit.vertex_table_markdown())
+    sink.write("permit_overlaps.md", overlaps.to_markdown())
     transform, conv = build_transform(settings), build_crs_chain(settings)
-    lon, lat = conv.utm_to_wgs84(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
+    lon, lat = conv.utm_to_geographic(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
     data = load_map_data(
         publisher.path,
         gis_dir(settings) / "target_prospectivity.tif",
@@ -300,7 +468,25 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
         (float(lon[0]), float(lat[0])),
         transform.rotation_deg,
     )
-    renderer = MapRenderer(conv, maps_dir(settings), m.figures_dir, m.dpi, m.small_dpi)
+    factors = PyprojGridGeometry(settings.gis.crs.utm_epsg).factors(float(lon[0]), float(lat[0]))
+    a = settings.gis.azimuth
+    orientation = OrientationNote(
+        declination_deg=a.declination_deg,
+        convergence_deg=factors.convergence_deg,
+        mine_rotation_deg=transform.rotation_deg,
+        date=a.date,
+        model=a.model if a.verified else f"{a.model}, illustrative",
+        topography=TOPOGRAPHY_NOTE,
+    )
+    renderer = MapRenderer(
+        conv,
+        maps_dir(settings),
+        m.figures_dir,
+        m.dpi,
+        m.small_dpi,
+        orientation=orientation,
+        overlap_text=overlaps.to_text(),
+    )
     return permit, renderer.render_all(data, permit), notes
 
 

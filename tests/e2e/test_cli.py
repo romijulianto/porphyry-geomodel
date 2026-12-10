@@ -55,6 +55,11 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     assert (blocks["cu_ok_pct"] >= 0.1).all()
     assert (blocks.geometry.has_z).all()
     assert "0 violations" in result.output
+    assert {"land_forest_pl", "land_parcel_pl", "permit_overlap_tbl"} <= layers
+    assert (tmp_path / "outputs" / "permit" / "permit_overlaps.md").exists()
+    assert (tmp_path / "outputs" / "crs" / "geodesy_report.md").exists()
+    assert (tmp_path / "outputs" / "targets" / "success_rate.csv").exists()
+    assert (tmp_path / "outputs" / "gis" / "geophys_mag_as.tif").exists()
 
 
 def test_site_is_built_from_the_pipeline_outputs(tmp_path: Path) -> None:
@@ -71,7 +76,14 @@ def test_site_is_built_from_the_pipeline_outputs(tmp_path: Path) -> None:
     assert "Illustrative resource table" in index
     assert "JORC" in index
     layers = (out / "assets" / "layers.js").read_text(encoding="utf-8")
-    for name in ("dh_collar_pt", "permit_boundary_pl", "geochem_soil_pt", "bm_cu_contour_ln"):
+    for name in (
+        "dh_collar_pt",
+        "permit_boundary_pl",
+        "geochem_soil_pt",
+        "bm_cu_contour_ln",
+        "land_forest_pl",
+        "land_parcel_pl",
+    ):
         assert f'"{name}"' in layers
     scene = json.loads((out / "assets" / "viewer3d" / "scene.json").read_text(encoding="utf-8"))
     assert {"stock", "dyke", "cu_shell", "drillholes"} <= {x["id"] for x in scene["layers"]}

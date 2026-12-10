@@ -43,11 +43,11 @@ def test_products_are_written_with_declared_epsg(gis_workspace: GisWorkspace) ->
     tif = gc.gis_dir(s) / "target_prospectivity.tif"
     with rasterio.open(tif) as src:
         data = src.read(1, masked=True)
-        assert src.crs.to_epsg() == 32750
+        assert src.crs.to_epsg() == 9490
     assert float(data.min()) >= 0.0
     assert float(data.max()) <= 1.0
     layer = pyogrio.read_dataframe(gis_workspace.gpkg, layer="target_drill_pl")
-    assert layer.crs.to_epsg() == 32750
+    assert layer.crs.to_epsg() == 9490
     assert layer["rank"].tolist() == sorted(layer["rank"].tolist())
     assert layer["rationale"].str.len().min() > 20
     with (s.paths.outputs_dir / "targets" / "targets.csv").open(encoding="utf-8") as fh:
@@ -90,3 +90,47 @@ def test_prospectivity_does_not_depend_on_the_truth(
     b = gc.build_targeting(s2).execute()
     assert np.array_equal(a.prospectivity, b.prospectivity, equal_nan=True)
     assert a.auc != b.auc
+
+
+def test_magnetic_evidence_is_the_analytic_signal_not_the_total_field(
+    gis_workspace: GisWorkspace,
+) -> None:
+    s = gis_workspace.settings
+    assert s.gis.targeting.magnetic_evidence == "analytic_signal"
+    result = gc.build_targeting(s).execute()
+    assert result.params.magnetic_evidence == "analytic_signal"
+    from porphyry_geomodel.infrastructure.raster import read_geotiff
+
+    _, tmi, _ = read_geotiff(gc.gis_dir(s) / "geophys_mag_tmi.tif")
+    mag = result.memberships["magnetic"]
+    by_tmi = np.clip((tmi - 20.0) / 230.0, 0, 1)
+    ok = np.isfinite(mag) & np.isfinite(by_tmi)
+    assert not np.allclose(mag[ok], by_tmi[ok])  # a different evidence layer, not a relabel
+
+
+def test_tmi_evidence_stays_available_by_explicit_choice(gis_workspace: GisWorkspace) -> None:
+    s = gis_workspace.settings
+    t = s.gis.targeting.model_copy(update={"magnetic_evidence": "tmi"})
+    s2 = s.model_copy(update={"gis": s.gis.model_copy(update={"targeting": t})})
+    result = gc.build_targeting(s2).execute()
+    assert result.params.magnetic_evidence == "tmi"
+
+
+def test_validation_report_carries_ablation_success_rate_and_spatial_cv(
+    gis_workspace: GisWorkspace,
+) -> None:
+    s = gis_workspace.settings
+    result = gc.build_targeting(s).execute()
+    v = result.validation
+    assert v.auc == result.auc
+    assert set(v.layer_auc) == {"geochem", "magnetic", "contact", "structure"}
+    assert v.success_full[-1] == 1.0
+    text = (s.paths.outputs_dir / "targets" / "targeting_report.md").read_text(encoding="utf-8")
+    for expected in (
+        "Layer ablation",
+        "Success-rate curve",
+        "Blocked spatial cross-validation",
+        "contact layer",
+    ):
+        assert expected in text, expected
+    assert (s.paths.outputs_dir / "targets" / "success_rate.csv").exists()

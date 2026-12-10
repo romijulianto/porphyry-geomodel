@@ -37,6 +37,7 @@ class ProjectEvidenceSource:
     def __init__(
         self,
         mag_tif: Path,
+        as_tif: Path,
         surveys: SurfaceCsvStore,
         repository: DrillholeRepository,
         transform: MineGridTransform,
@@ -45,7 +46,7 @@ class ProjectEvidenceSource:
         intrusion_code: str = "POR",
     ) -> None:
         """Wire the file locations and the CRS transform."""
-        self._mag_tif, self._surveys = mag_tif, surveys
+        self._mag_tif, self._as_tif, self._surveys = mag_tif, as_tif, surveys
         self._repository, self._transform = repository, transform
         self._dyke, self._epsg, self._code = dyke, utm_epsg, intrusion_code
 
@@ -75,12 +76,14 @@ class ProjectEvidenceSource:
     def load(self) -> EvidenceInputs:
         """Everything in UTM; the intrusion outline comes from drilling alone."""
         grid, tmi, _ = read_geotiff(self._mag_tif)
+        _, analytic, _ = read_geotiff(self._as_tif)
         ie, inn = self._intrusive_points()
         d, t = self._dyke, self._transform
         de, dn = t.to_utm(t.mine_e0 + d.offset_e, t.mine_n0 + d.offset_n)
         return EvidenceInputs(
             grid=_spec(grid, self._epsg),
             tmi_nt=tmi,
+            analytic_signal_nt_m=analytic,
             geochem=(
                 self._points("soil", self._surveys.soil()),
                 self._points("rockchip", self._surveys.rockchip()),
@@ -193,6 +196,12 @@ class TargetOutputWriter:
                         t.rationale,
                     ]
                 )
+        v = result.validation
+        with (self._report / "success_rate.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh, lineterminator="\n")
+            w.writerow(["area_fraction", "footprint_captured", "footprint_captured_no_contact"])
+            for a, c, b in zip(v.success_area, v.success_full, v.success_no_contact, strict=True):
+                w.writerow([f"{a:.3f}", f"{c:.4f}", f"{b:.4f}"])
         (self._report / "targeting_report.md").write_text(
             report_markdown(result), encoding="utf-8", newline="\n"
         )
@@ -226,9 +235,40 @@ class TargetOutputWriter:
         )
 
 
+def _cv_lines(result: TargetingResult) -> list[str]:
+    cv = result.validation.spatial_cv
+    lines = [
+        "## Blocked spatial cross-validation",
+        "",
+        f"Whole squares of {cv.block_m:g} m are held out ({cv.n_folds} folds, buffer of "
+        f"{cv.buffer_blocks} block(s) removed from training). The expert-weight model has nothing "
+        "to fit, so it is scored on the held-out blocks; a ridge logistic model is fitted on the "
+        "remaining blocks, with and without the drilling-derived contact layer. "
+        f"{len(cv.folds)} fold(s) scored, {cv.n_skipped} skipped (no positive cell in the test "
+        "block or none left in training).",
+        "",
+        "| fold | test cells | footprint cells | expert | expert, no contact | logistic "
+        "| logistic, no contact |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    lines += [
+        f"| {f.fold + 1} | {f.n_test} | {f.n_positive} | {f.auc_expert:.3f} "
+        f"| {f.auc_expert_no_contact:.3f} | {f.auc_logistic:.3f} | {f.auc_logistic_no_contact:.3f} |"
+        for f in cv.folds
+    ]
+    if cv.folds:
+        cols = ("auc_expert", "auc_expert_no_contact", "auc_logistic", "auc_logistic_no_contact")
+        lines.append(
+            "| mean (sd) | | | "
+            + " | ".join(f"{cv.mean(c):.3f} ({cv.sd(c):.3f})" for c in cols)
+            + " |"
+        )
+    return lines
+
+
 def report_markdown(result: TargetingResult) -> str:
     """Targeting report: method summary, validation and the target table."""
-    p = result.params
+    p, v = result.params, result.validation
     lines = [
         "# Exploration targeting report",
         "",
@@ -236,12 +276,41 @@ def report_markdown(result: TargetingResult) -> str:
         "",
         f"- Operator: weighted fuzzy gamma, gamma = {p.gamma:g}",
         "- Weights: " + ", ".join(f"{k} {v:g}" for k, v in p.weights.items()),
+        f"- Magnetic evidence: {p.magnetic_evidence.replace('_', ' ')} "
+        "(computed from the gridded total field; the field is a dipole at this magnetic "
+        "latitude, so its raw maximum is displaced from the source)",
         f"- Validation: ROC AUC = {result.auc:.3f} over {result.n_evaluated_cells} cells "
         f"({result.n_footprint_cells} in the true footprint, {result.footprint_area_ha:.1f} ha)",
         f"- ROC AUC without the drilling-derived contact layer = {result.auc_without_contact:.3f} "
         "(surface geochemistry, magnetics and mapped structure only)",
         "- A consistency check, not a blind test: the surface data and the truth come from the "
         "same synthetic geometry, and the contact layer comes from the drilling.",
+        "",
+        "## Layer ablation",
+        "",
+        "| layer | AUC alone | AUC of the model without it |",
+        "|---|---|---|",
+    ]
+    lines += [f"| {k} | {v.layer_auc[k]:.3f} | {v.drop_one_auc[k]:.3f} |" for k in v.layer_auc]
+    lines += [
+        "",
+        v.contact_verdict,
+        "",
+        "## Success-rate curve",
+        "",
+        "Share of the true footprint inside the highest-scored share of the area "
+        "(`success_rate.csv` has the full curve).",
+        "",
+        "| top share of the area | footprint captured | captured without the contact layer |",
+        "|---|---|---|",
+    ]
+    lines += [
+        f"| {a:.0%} | {v.capture_at(a):.1%} | {v.capture_at(a, without_contact=True):.1%} |"
+        for a in (0.05, 0.10, 0.20, 0.30)
+    ]
+    lines += ["", *_cv_lines(result), ""]
+    lines += [
+        "## Ranked targets",
         "",
         "| rank | id | easting | northing | area (ha) | mean score | rationale |",
         "|---|---|---|---|---|---|---|",

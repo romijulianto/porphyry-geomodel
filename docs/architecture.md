@@ -105,9 +105,11 @@ exclusion constraint on `(hole_id, numrange(from_m, to_m))` that forbids overlap
 
 ## 4. Coordinate reference systems
 
-Local mine grid (rotated, false origin, RL = elevation + 1000 m) ↔ WGS 84 / UTM zone 50S
-(EPSG:32750) through a documented 2D similarity transform plus vertical offset, then ↔ WGS 84
-(EPSG:4326) through pyproj. Round-trip error is tested below 1 mm. The location is fictional.
+Local mine grid (rotated, false origin, RL = elevation + 1000 m) ↔ SRGI2013 / UTM zone 50S
+(EPSG:9490) through a 2D similarity transform fitted by least squares to control points, plus a
+vertical offset (elevations are orthometric above EGM2008), then ↔ geographic SRGI2013 and
+WGS 84 (EPSG:4326) through pyproj. Round-trip error is tested below 1 mm. The location is
+fictional; see `geodesy.md`.
 
 ## 5. Repository layout
 

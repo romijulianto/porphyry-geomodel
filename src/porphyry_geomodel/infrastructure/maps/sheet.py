@@ -1,6 +1,7 @@
 """An A3 landscape map sheet: framed map, title block, inset, legend, graticule, scale bar."""
 
 import math
+import textwrap
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -37,6 +38,18 @@ class SheetInfo:
     project: str
     crs_note: str
     drawn_on: date
+
+
+@dataclass(frozen=True)
+class OrientationNote:
+    """Angles of the north diagram and the topography source note (all degrees, east positive)."""
+
+    declination_deg: float
+    convergence_deg: float
+    mine_rotation_deg: float
+    date: str
+    model: str
+    topography: str
 
 
 def fit_extent(
@@ -87,7 +100,7 @@ class A3Sheet:
         ax = self.ax
         ax.tick_params(labelsize=7, direction="in", top=False, right=False)
         ax.ticklabel_format(useOffset=False, style="plain")
-        ax.set_xlabel("Easting (m), WGS 84 / UTM zone 50S", fontsize=7)
+        ax.set_xlabel("Easting (m), SRGI2013 / UTM zone 50S", fontsize=7)
         ax.set_ylabel("Northing (m)", fontsize=7)
         for label in ax.get_yticklabels():
             label.set_rotation(90)
@@ -160,7 +173,7 @@ class A3Sheet:
         ax, conv = self.ax, self.conv
         (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
         ee, nn = np.meshgrid(np.linspace(x0, x1, 8), np.linspace(y0, y1, 8))
-        lon, lat = conv.utm_to_wgs84(ee.ravel(), nn.ravel())
+        lon, lat = conv.utm_to_geographic(ee.ravel(), nn.ravel())
         span = max(lon.max() - lon.min(), lat.max() - lat.min()) * 3600.0
         step = (
             next((s for s in GRATICULE_STEPS_ARCSEC if span / s <= 5), GRATICULE_STEPS_ARCSEC[-1])
@@ -172,7 +185,7 @@ class A3Sheet:
         lon_span = np.linspace(lon.min() - step, lon.max() + step, 120)
         decimals = 0 if step * 3600 >= 1 else 1
         for lo in lon_lines:
-            e, n = conv.wgs84_to_utm(np.full_like(lat_span, lo), lat_span)
+            e, n = conv.geographic_to_utm(np.full_like(lat_span, lo), lat_span)
             ax.plot(e, n, color="#7a7a7a", lw=0.5, ls=(0, (4, 3)), zorder=1)
             i = int(np.argmin(np.abs(n - y1)))
             if x0 < e[i] < x1:
@@ -187,7 +200,7 @@ class A3Sheet:
                     clip_on=False,
                 )
         for la in lat_lines:
-            e, n = conv.wgs84_to_utm(lon_span, np.full_like(lon_span, la))
+            e, n = conv.geographic_to_utm(lon_span, np.full_like(lon_span, la))
             ax.plot(e, n, color="#7a7a7a", lw=0.5, ls=(0, (4, 3)), zorder=1)
             i = int(np.argmin(np.abs(e - x1)))
             if y0 < n[i] < y1:
@@ -210,6 +223,7 @@ class A3Sheet:
         handles: Sequence[Line2D | Rectangle],
         rect: tuple[float, float, float, float],
         title: str = "Legend",
+        size: float = 8.0,
     ) -> None:
         """Legend box in the right panel."""
         ax = self.fig.add_axes(rect)
@@ -218,9 +232,9 @@ class A3Sheet:
             handles=list(handles),
             loc="upper left",
             frameon=True,
-            fontsize=8,
+            fontsize=size,
             title=title,
-            title_fontsize=9,
+            title_fontsize=size + 1,
             borderpad=0.8,
             labelspacing=0.7,
         )
@@ -266,6 +280,67 @@ class A3Sheet:
             ha="left",
             transform=ax.transAxes,
         )
+
+    def orientation_diagram(
+        self,
+        rect: tuple[float, float, float, float],
+        note: OrientationNote,
+        exaggeration: float = 12,
+    ) -> None:
+        """Declination and grid-convergence diagram: true, grid, magnetic and mine north.
+
+        The two small angles are drawn ``exaggeration`` times too large (stated on the diagram);
+        the mine-grid rotation is drawn true to size.
+        """
+        ax = self.fig.add_axes(rect)
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.text(0.01, 0.985, "North directions", fontsize=8, fontweight="bold", va="top")
+        ox, oy, length = 0.17, 0.12, 0.62
+        ratio = rect[2] * A3_MM[0] / (rect[3] * A3_MM[1])  # axes aspect: x units per y unit
+
+        def arrow(
+            angle_deg: float,
+            label: str,
+            style: dict[str, object],
+            length_fraction: float,
+            dx: float,
+        ) -> None:
+            a = math.radians(angle_deg)
+            reach = length * length_fraction
+            tip = (ox + reach * math.sin(a) / ratio, oy + reach * math.cos(a))
+            ax.annotate("", xy=tip, xytext=(ox, oy), arrowprops={"arrowstyle": "-|>", **style})
+            ha = "right" if dx < 0 else "left" if dx > 0 else "center"
+            ax.text(tip[0] + dx, tip[1] + 0.02, label, fontsize=6.5, ha=ha, va="bottom")
+
+        k = exaggeration
+        arrow(0.0, "TN", {"lw": 1.6, "color": "black"}, 1.0, -0.012)
+        arrow(note.convergence_deg * k, "GN", {"lw": 1.2, "color": "#1f5fa8"}, 0.8, -0.012)
+        arrow(
+            note.declination_deg * k, "MN", {"lw": 1.2, "color": "#b00020", "ls": "--"}, 0.9, 0.012
+        )
+        arrow(
+            note.mine_rotation_deg + note.convergence_deg * k,
+            "Mine N",
+            {"lw": 1.2, "color": "#444444", "ls": ":"},
+            0.9,
+            0.0,
+        )
+        lines = [
+            "TN true north",
+            f"GN UTM grid north: convergence {note.convergence_deg:+.3f} deg",
+            f"MN magnetic north: declination {note.declination_deg:+.2f} deg",
+            f"   ({note.model}, {note.date}; east positive)",
+            f"Mine N: {note.mine_rotation_deg:+.2f} deg from GN (true size)",
+            f"Convergence and declination exaggerated x{k:g}.",
+            *textwrap.wrap("Compass readings are unreliable near magnetite: use a gyro.", 50),
+            *textwrap.wrap(f"Topography: {note.topography}", 50),
+        ]
+        ax.text(0.47, 0.90, "\n".join(lines), fontsize=6.0, va="top", linespacing=1.35)
+        for spine in ax.spines.values():
+            spine.set_linewidth(0.8)
 
     # ------------------------------------------------------------------ title block
     def title_block(self) -> None:

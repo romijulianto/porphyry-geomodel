@@ -1,10 +1,11 @@
 theme,description,allowed_epsg
-dh,Drillholes: collars traces composites and downhole tables,32750
-geol,Geology and geological model products,32750
-geochem,Surface geochemistry,32750
-geophys,Geophysical surveys,32750
-bm,Block model products,32750
-target,Exploration targets and prospectivity,32750
-permit,Permit boundaries and vertices,32750
+dh,Drillholes: collars traces composites and downhole tables,9490
+geol,Geology and geological model products,9490
+geochem,Surface geochemistry,9490
+geophys,Geophysical surveys,9490
+bm,Block model products,9490
+target,Exploration targets and prospectivity,9490
+permit,Permit boundaries and vertices,9490
 ref,Regional and reference data,4326
-field,Field data collection,32750;4326
+field,Field data collection,9490;4326
+land,Land status and tenure overlays (synthetic),9490

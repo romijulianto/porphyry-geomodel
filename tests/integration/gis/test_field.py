@@ -167,7 +167,7 @@ def test_loaded_layers_are_utm_standard_compliant_and_keep_their_positions(
     assert gc.build_standards_check().execute(gpkg).passed
     soil = pyogrio.read_dataframe(gpkg, layer="field_soil_pt")
     assert soil.crs is not None
-    assert soil.crs.to_epsg() == 32750
+    assert soil.crs.to_epsg() == 9490
     assert len(soil) == 20
     original = pyogrio.read_dataframe(sample, layer="field_soil_pt")
     original = original[original["sample_id"].isin(soil["sample_id"])]

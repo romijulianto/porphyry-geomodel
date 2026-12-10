@@ -61,6 +61,10 @@ APPENDICES = (
 )
 #: GeoPackage layers shown on the web map, with the attributes kept for the popups.
 WEB_LAYERS: dict[str, tuple[str, ...] | None] = {
+    "land_forest_pl": ("zone_id", "code", "ppkh_status", "overlap_ha_permit"),
+    "land_spatialplan_pl": ("zone_id", "code", "overlap_ha_permit"),
+    "land_parcel_pl": ("zone_id", "holder_type", "overlap_ha_permit"),
+    "land_neighbourpermit_pl": ("zone_id", "name", "overlap_ha_permit"),
     "permit_boundary_pl": None,
     "dh_collar_pt": ("hole_id", "hole_type", "max_depth_m", "drilled_on"),
     "dh_trace_ln3d": ("hole_id", "max_depth_m"),
