@@ -181,9 +181,9 @@ class TargetingSettings(_Model):
     truth_cu_threshold_pct: float = 0.30  # true footprint: mean Cu above this ...
     truth_window_m: float = 100.0  # ... in the top 100 m below the stock apex
     min_auc: float = 0.80
-    cv_block_m: float = 250.0  # edge of a spatial block for the blocked cross-validation
+    cv_block_m: float = 100.0  # edge of a spatial block for the blocked cross-validation
     cv_folds: int = 4
-    cv_buffer_blocks: int = 1  # blocks around a test block removed from the training set
+    cv_buffer_blocks: int = 0  # blocks around a test block removed from the training set
     cv_seed: int = 20261210
 
 
@@ -256,24 +256,38 @@ class OverlaySettings(_Model):
             ppkh_status="NOT_PERMITTED",
         ),
     ]
+    # Zones of one kind never overlap, so the classes add up to the permit area. The river
+    # margin (RT-03) is a band between the mining and plantation zones on either side of it.
     spatial_plan: list[OverlayPolygonSettings] = [
         OverlayPolygonSettings(
             zone_id="RT-01",
             code="MIN",
             name="Mining allocation zone (synthetic RTRW-style)",
-            ring=_rect(-900.0, -800.0, 600.0, 700.0),
+            ring=_rect(-900.0, -330.0, 600.0, 700.0),
         ),
         OverlayPolygonSettings(
             zone_id="RT-02",
-            code="PLANT",
-            name="Plantation and agriculture zone (synthetic)",
-            ring=_rect(600.0, -1400.0, 1700.0, 1500.0),
+            code="MIN",
+            name="Mining allocation zone (synthetic RTRW-style)",
+            ring=_rect(-900.0, -800.0, 600.0, -420.0),
         ),
         OverlayPolygonSettings(
             zone_id="RT-03",
             code="PROT",
             name="River margin protection zone (synthetic)",
             ring=[(-1500.0, -420.0), (-1500.0, -330.0), (1700.0, -330.0), (1700.0, -420.0)],
+        ),
+        OverlayPolygonSettings(
+            zone_id="RT-04",
+            code="PLANT",
+            name="Plantation and agriculture zone (synthetic)",
+            ring=_rect(600.0, -330.0, 1700.0, 1500.0),
+        ),
+        OverlayPolygonSettings(
+            zone_id="RT-05",
+            code="PLANT",
+            name="Plantation and agriculture zone (synthetic)",
+            ring=_rect(600.0, -1400.0, 1700.0, -420.0),
         ),
     ]
     neighbour: list[OverlayPolygonSettings] = [

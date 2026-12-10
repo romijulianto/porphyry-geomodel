@@ -283,3 +283,63 @@ def test_qgis_layout_template_is_an_a3_landscape_layout_with_the_disclaimer() ->
     assert ET.fromstring(text).tag == "Layout"
     assert "SYNTHETIC DATA" in text
     assert "EPSG:9490" in text
+
+
+def _figure_text(sheet: object) -> str:
+    fig = sheet.fig  # type: ignore[attr-defined]
+    return "\n".join(t.get_text() for ax in fig.axes for t in ax.texts)
+
+
+def test_orientation_diagram_carries_declination_convergence_date_and_dem_note(
+    gis_workspace: GisWorkspace,
+) -> None:
+    from porphyry_geomodel.infrastructure.maps.sheet import A3Sheet, OrientationNote, SheetInfo
+
+    note = OrientationNote(
+        declination_deg=0.286,
+        convergence_deg=0.0718,
+        mine_rotation_deg=30.0,
+        date="2026-12-10",
+        model="WMM-2025",
+        topography="Synthetic terrain model; no real DEM",
+    )
+    sheet = A3Sheet(
+        SheetInfo("t", "s", "01 / 03", "p", "crs", date(2026, 1, 1)),
+        gc.build_crs_chain(gis_workspace.settings),
+    )
+    sheet.orientation_diagram((0.70, 0.128, 0.275, 0.150), note)
+    text = _figure_text(sheet)
+    for expected in ("+0.29", "+0.072", "WMM-2025", "2026-12-10", "Synthetic terrain model"):
+        assert expected in text, expected
+    assert "exaggerated" in text
+
+
+def test_permit_sheet_draws_the_overlays_and_the_overlap_table(
+    gis_workspace: GisWorkspace, tmp_path: Path
+) -> None:
+    s = gis_workspace.settings
+    permit = gc.build_permit(s).execute()
+    zones, report = gc.analyse_overlaps(s, permit)
+    from porphyry_geomodel.application.analyse_overlaps import overlay_layers
+    from porphyry_geomodel.application.build_permit import permit_layers
+    from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
+    from porphyry_geomodel.infrastructure.overlay_measure import ShapelyOverlayMeasure
+
+    conv = gc.build_crs_chain(s)
+    layers = permit_layers(permit, s.gis.crs.utm_epsg) + overlay_layers(
+        zones, report, ShapelyOverlayMeasure(conv, PyprojGeodesicArea()), s.gis.crs.utm_epsg
+    )
+    publisher = gc.build_publisher(s)
+    publisher.publish(layers)
+    transform = gc.build_transform(s)
+    data = load_map_data(publisher.path, None, None, (114.93, -1.99), transform.rotation_deg)
+    assert len(data.forest) == 3
+    assert len(data.parcels) == 6
+    assert len(data.neighbour) == 1
+    assert len(data.spatial_plan) == 5
+    assert "SYNTHETIC" in report.to_markdown()
+    renderer = MapRenderer(
+        conv, tmp_path / "maps", None, 40, 30, date(2026, 1, 1), overlap_text=report.to_text()
+    )
+    written = renderer.permit_map(data, permit)
+    assert {p.suffix for p in written} == {".pdf", ".png"}

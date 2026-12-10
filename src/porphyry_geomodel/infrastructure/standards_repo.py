@@ -14,6 +14,10 @@ CODE_LIST_FILES = (
     "qc_type",
     "hole_type",
     "confidence",
+    "forest_function",
+    "ppkh_status",
+    "plan_zone",
+    "parcel_holder",
 )
 
 

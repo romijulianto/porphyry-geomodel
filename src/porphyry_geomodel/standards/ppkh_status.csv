@@ -1,0 +1,5 @@
+code,description
+NOT_REQUIRED,No borrow-use approval needed
+REQUIRED_NOT_HELD,Borrow-use approval (PPKH) needed and not held
+APPROVED_SYNTHETIC,Borrow-use approval held (synthetic case)
+NOT_PERMITTED,Mining not permitted in the synthetic case

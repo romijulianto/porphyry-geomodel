@@ -5,6 +5,13 @@ from pathlib import Path
 
 import numpy as np
 
+from porphyry_geomodel.application.analyse_overlaps import (
+    AnalyseOverlaps,
+    OverlapReport,
+    OverlayKind,
+    OverlayZone,
+    overlay_layers,
+)
 from porphyry_geomodel.application.block_layers import (
     BlockLayerParams,
     BuildBlockLayers,
@@ -51,7 +58,12 @@ from porphyry_geomodel.infrastructure.geopackage_inspector import PyogrioInspect
 from porphyry_geomodel.infrastructure.grid_geometry import PyprojGridGeometry
 from porphyry_geomodel.infrastructure.interop.footprint import GeoJsonFootprintSource
 from porphyry_geomodel.infrastructure.maps.figures import MapRenderer, load_map_data
+from porphyry_geomodel.infrastructure.maps.sheet import OrientationNote
 from porphyry_geomodel.infrastructure.ofr_deposits import deposit_layer
+from porphyry_geomodel.infrastructure.overlay_measure import (
+    ParcelReprojector,
+    ShapelyOverlayMeasure,
+)
 from porphyry_geomodel.infrastructure.report_sink import DirectoryReportSink
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
 from porphyry_geomodel.infrastructure.surface_store import SurfaceCsvStore
@@ -326,6 +338,59 @@ def build_permit(settings: Settings) -> BuildPermit:
     )
 
 
+TOPOGRAPHY_NOTE = (
+    "synthetic terrain model of the generator, heights relative to EGM2008 (no real DEM). "
+    "A real sheet cites its DEM (for example DEMNAS or SRTM), vertical datum and date (verify)."
+)
+
+
+def build_overlay_zones(settings: Settings) -> list[OverlayZone]:
+    """The synthetic overlays as zones on the project UTM grid (parcels reprojected from TM-3)."""
+    o, t = settings.gis.overlays, build_transform(settings)
+
+    def shifted(ring: list[tuple[float, float]]) -> tuple[tuple[float, float], ...]:
+        return tuple((t.utm_e0 + de, t.utm_n0 + dn) for de, dn in ring)
+
+    zones: list[OverlayZone] = []
+    for kind, items in (
+        (OverlayKind.FOREST, o.forest),
+        (OverlayKind.SPATIAL_PLAN, o.spatial_plan),
+        (OverlayKind.NEIGHBOUR, o.neighbour),
+    ):
+        zones += [
+            OverlayZone(
+                kind,
+                z.zone_id,
+                z.code,
+                z.name,
+                shifted(z.ring),
+                {"ppkh_status": z.ppkh_status} if z.ppkh_status else {},
+            )
+            for z in items
+        ]
+    reproject = ParcelReprojector(o.parcel_epsg, settings.gis.crs.utm_epsg)
+    for parcel in o.parcels:
+        holder = parcel.holder_type.upper().replace(" ", "_")
+        zones.append(
+            OverlayZone(
+                OverlayKind.PARCEL,
+                parcel.parcel_id,
+                holder,
+                f"Parcel {parcel.parcel_id} ({parcel.holder_type}, synthetic)",
+                reproject.ring_to_utm(parcel.ring_tm3),
+                {"holder_type": holder, "source_epsg": str(o.parcel_epsg)},
+            )
+        )
+    return zones
+
+
+def analyse_overlaps(settings: Settings, permit: Permit) -> tuple[list[OverlayZone], OverlapReport]:
+    """Overlay zones and the overlap of the permit with them, hectares per class."""
+    zones = build_overlay_zones(settings)
+    measure = ShapelyOverlayMeasure(build_crs_chain(settings), PyprojGeodesicArea())
+    return zones, AnalyseOverlaps(measure).execute(permit.outline_utm, zones)
+
+
 def maps_dir(settings: Settings) -> Path:
     """Folder of the PDF and PNG maps."""
     return settings.gis.maps.maps_dir or settings.paths.outputs_dir / "maps"
@@ -354,6 +419,9 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
     countries = ext / "ne_50m_admin_0_countries.zip"
     permit = build_permit(settings).execute()
     layers = permit_layers(permit, settings.gis.crs.utm_epsg)
+    zones, overlaps = analyse_overlaps(settings, permit)
+    measure = ShapelyOverlayMeasure(build_crs_chain(settings), PyprojGeodesicArea())
+    layers += overlay_layers(zones, overlaps, measure, settings.gis.crs.utm_epsg)
     if ofr.exists():
         layers.append(deposit_layer(ofr))
     else:
@@ -361,7 +429,9 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
     publisher = build_publisher(settings)
     publisher.publish(layers)
     out_dir = settings.paths.outputs_dir / "permit"
-    DirectoryReportSink(out_dir).write("permit_vertices.md", permit.vertex_table_markdown())
+    sink = DirectoryReportSink(out_dir)
+    sink.write("permit_vertices.md", permit.vertex_table_markdown())
+    sink.write("permit_overlaps.md", overlaps.to_markdown())
     transform, conv = build_transform(settings), build_crs_chain(settings)
     lon, lat = conv.utm_to_geographic(np.array([transform.utm_e0]), np.array([transform.utm_n0]))
     data = load_map_data(
@@ -371,7 +441,25 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
         (float(lon[0]), float(lat[0])),
         transform.rotation_deg,
     )
-    renderer = MapRenderer(conv, maps_dir(settings), m.figures_dir, m.dpi, m.small_dpi)
+    factors = PyprojGridGeometry(settings.gis.crs.utm_epsg).factors(float(lon[0]), float(lat[0]))
+    a = settings.gis.azimuth
+    orientation = OrientationNote(
+        declination_deg=a.declination_deg,
+        convergence_deg=factors.convergence_deg,
+        mine_rotation_deg=transform.rotation_deg,
+        date=a.date,
+        model=a.model if a.verified else f"{a.model}, illustrative",
+        topography=TOPOGRAPHY_NOTE,
+    )
+    renderer = MapRenderer(
+        conv,
+        maps_dir(settings),
+        m.figures_dir,
+        m.dpi,
+        m.small_dpi,
+        orientation=orientation,
+        overlap_text=overlaps.to_text(),
+    )
     return permit, renderer.render_all(data, permit), notes
 
 
