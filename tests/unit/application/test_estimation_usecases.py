@@ -123,6 +123,66 @@ def test_small_domains_borrow_the_model_of_the_largest() -> None:
     assert fits[("POR_HYP", "au")].borrowed_from is None
 
 
+def sheet(code: str, holes: int, per_hole: int, cu: float, step: float) -> list[Composite]:
+    """A flat sheet drilled by vertical holes on a line: ``per_hole`` 4 m composites each."""
+    return [
+        Composite(
+            hole_id=f"{code}{h}",
+            from_m=4.0 * i,
+            to_m=4.0 * i + 4,
+            domain=code,
+            cu_pct=cu + step * ((h + i) % 3),
+            au_ppm=0.5 * cu + step * (h % 2),
+            cu_length=4.0,
+            au_length=4.0,
+            x=25.0 * h,
+            y=10.0 * (h % 4),
+            z=300.0 - 4 * i,
+        )
+        for h in range(holes)
+        for i in range(per_hole)
+    ]
+
+
+def test_a_sparse_thin_domain_borrows_from_the_best_drilled_sheet_in_its_own_frame() -> None:
+    body = [
+        comp(f"B{h}", i, "POR-HYP", 0.4 + 0.01 * i, 0.3, 10.0 * h)
+        for h in range(4)
+        for i in range(60)
+    ]
+    data = (
+        body
+        + sheet("VCL-OXD", 30, 1, 0.02, 0.01)  # 30 holes, 30 composites: the best-drilled sheet
+        + sheet("VCL-LCH", 10, 5, 0.01, 0.002)  # more composites, fewer holes
+        + sheet("VCL-SUP", 6, 2, 0.3, 0.1)  # too few composites to fit
+    )
+    eda = AnalyseDomains(
+        Loader(data), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    fits = FitVariograms(CountingFitter(), VariographyParams(min_composites=20)).execute(eda)
+    sup, donor = fits[("SUPERGENE", "cu")], fits[("OXIDE", "cu")]
+    # a sheet borrows from the sheet drilled by the most holes, not from the largest body
+    assert sup.borrowed_from == "OXIDE"
+    assert fits[("SUPERGENE", "au")].borrowed_from == "OXIDE"
+    # unfolded against its own base, not the donor's
+    assert sup.thin
+    assert sup.frame is not None
+    assert sup.frame is not donor.frame
+    assert np.allclose(sup.frame.z, [294.0] * 6)  # bottom of the deepest composite
+    # the sill is the borrower's own variance; the model's shape (relative nugget, ranges) is the donor's
+    var = float(np.var(eda.samples["SUPERGENE"].values["cu"]))
+    assert sup.sample_variance == pytest.approx(var)
+    assert sup.model.total_sill == pytest.approx(
+        donor.model.total_sill * var / donor.sample_variance
+    )
+    assert sup.model.nugget / sup.sample_variance == pytest.approx(
+        donor.model.nugget / donor.sample_variance
+    )
+    assert sup.model.structures[0].ranges == donor.model.structures[0].ranges
+    assert sup.model.domain == "SUPERGENE"
+    assert sup.n_samples == 12
+
+
 def small_blocks() -> BlockModel:
     d = BlockModelDefinition(-5.0, -5.0, 0.0, 10.0, 10.0, 10.0, 6, 2, 11)
     n = d.n_blocks

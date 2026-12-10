@@ -8,8 +8,15 @@ copper, so both elements share one search ellipsoid per domain, unless that orie
 fails the acceptance criteria for gold; gold then gets its own fans. A fan orientation is kept
 only when the data support a model in it that passes the acceptance criteria: otherwise
 (sparse data, where a fan is noise) the geological orientation (``azimuth_deg``, flat) is used.
+
+A domain with too few composites borrows a model (ADR-0017): from the fitted domain of the same
+geometry (sheet or body) drilled by the most holes, since the holes, not the composites down a
+hole, inform the lateral ranges. A borrowing sheet is unfolded against its own base, and the
+donor's nugget and sills are rescaled to the borrower's own variance: the shape of the model is
+borrowed, not its sill.
 """
 
+from collections.abc import Callable
 from dataclasses import replace
 
 import numpy as np
@@ -40,7 +47,7 @@ GEOLOGY_FALLBACK = "geology: no fit in a fan orientation passes the acceptance c
 
 
 class FitVariograms:
-    """Fit every domain with enough composites; a small domain borrows the model of the largest."""
+    """Fit every domain with enough composites; a small domain borrows a model (ADR-0017)."""
 
     def __init__(
         self,
@@ -65,17 +72,19 @@ class FitVariograms:
                 continue
             fits.update(self._fit_domain(ds, pairs))
         if fits:
-            donor = max({d for d, _ in fits}, key=lambda d: eda.samples[d].n)
-            for name in eda.samples:
-                for element in ELEMENTS:
-                    if (name, element) in fits:
-                        continue
-                    base = fits[(donor, element)]
-                    fits[(name, element)] = replace(
-                        base,
-                        model=replace(base.model, domain=name),
-                        n_samples=eda.samples[name].n,
-                        borrowed_from=donor,
+            fitted = sorted({d for d, _ in fits})
+            for name, ds in eda.samples.items():
+                missing = [e for e in ELEMENTS if (name, e) not in fits]
+                if not missing:
+                    continue
+                thin = self._is_thin(ds)
+                donor = _donor(fitted, thin, eda, self._is_thin)
+                # a sheet keeps its own geometry only when the donor is a sheet as well
+                sheet = thin and self._is_thin(eda.samples[donor])
+                frame = self._frame(ds) if sheet and p.unfold_thin else None
+                for element in missing:
+                    fits[(name, element)] = _borrow(
+                        fits[(donor, element)], ds, element, donor, sheet, frame
                     )
         if self._store is not None:
             self._store.save(fits)
@@ -85,14 +94,11 @@ class FitVariograms:
         self, ds: DomainSamples, pairs: DuplicatePairs | None
     ) -> dict[tuple[str, str], FittedVariogram]:
         p = self._params
-        geometry = hole_geometry(ds.hole_index, ds.along_m, ds.xyz, ds.lengths)
-        thin = geometry.along_hole_p50 < p.thin_domain_m
+        thin = self._is_thin(ds)
         frame: UnfoldedFrame | None = None
         xyz = ds.xyz
         if thin and p.unfold_thin:
-            frame = UnfoldedFrame(
-                *base_points(ds.hole_index, ds.xyz, ds.lengths, geometry.direction)
-            )
+            frame = self._frame(ds)
             xyz = frame.unfold(ds.xyz)
         local = _in_domain(pairs, ds) if pairs is not None else None
         out: dict[tuple[str, str], FittedVariogram] = {}
@@ -130,6 +136,78 @@ class FitVariograms:
                 m = fit.model
                 orientation = (m.azimuth_deg, m.plunge_deg, m.rotation_deg)
         return out
+
+    def _is_thin(self, ds: DomainSamples) -> bool:
+        """A sheet: the median intersected thickness is below ``thin_domain_m``."""
+        geometry = hole_geometry(ds.hole_index, ds.along_m, ds.xyz, ds.lengths)
+        return geometry.along_hole_p50 < self._params.thin_domain_m
+
+    @staticmethod
+    def _frame(ds: DomainSamples) -> UnfoldedFrame:
+        """The domain unfolded against its own base."""
+        geometry = hole_geometry(ds.hole_index, ds.along_m, ds.xyz, ds.lengths)
+        return UnfoldedFrame(*base_points(ds.hole_index, ds.xyz, ds.lengths, geometry.direction))
+
+
+def _donor(
+    fitted: list[str],
+    thin: bool,
+    eda: EdaResult,
+    is_thin: Callable[[DomainSamples], bool],
+) -> str:
+    """The fitted domain of the same geometry drilled by the most holes (then most composites).
+
+    Without a fitted domain of the same geometry, the domain with the most composites.
+    """
+
+    def holes(name: str) -> tuple[int, int]:
+        ds = eda.samples[name]
+        return int(np.unique(ds.hole_index).size), ds.n
+
+    same = [d for d in fitted if is_thin(eda.samples[d]) == thin]
+    if same:
+        return max(same, key=holes)
+    return max(fitted, key=lambda d: eda.samples[d].n)
+
+
+def _borrow(
+    base: FittedVariogram,
+    ds: DomainSamples,
+    element: str,
+    donor: str,
+    sheet: bool,
+    frame: UnfoldedFrame | None,
+) -> FittedVariogram:
+    """The donor's model rescaled to the borrower's variance, in the borrower's frame."""
+    values = ds.values[element]
+    finite = values[np.isfinite(values)]
+    var = float(np.var(finite)) if finite.size > 1 else base.sample_variance
+    k = var / base.sample_variance if base.sample_variance > 0 else 1.0
+    m = base.model
+    meta = {
+        **m.meta,
+        "borrowed_from": donor,
+        "sill_rescaled_by": k,
+        "sample_variance": var,
+        "n_samples": ds.n,
+        "unfolded": frame is not None,
+    }
+    model = replace(
+        m,
+        nugget=m.nugget * k,
+        structures=tuple(replace(st, sill=st.sill * k) for st in m.structures),
+        domain=ds.domain,
+        meta=meta,
+    )
+    return replace(
+        base,
+        model=model,
+        n_samples=ds.n,
+        sample_variance=var,
+        borrowed_from=donor,
+        thin=sheet or base.thin,
+        frame=frame,
+    )
 
 
 def _in_domain(pairs: DuplicatePairs, ds: DomainSamples) -> DuplicatePairs:
