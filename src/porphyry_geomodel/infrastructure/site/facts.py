@@ -8,13 +8,16 @@ from pathlib import Path
 
 
 @dataclass(frozen=True)
-class ResourceLine:
-    """One row of the headline resource table (Indicated + Inferred, all domains)."""
+class StatementLine:
+    """One row of the headline statement: inside the pit shell, above the NSR cut-off."""
 
-    cutoff_cu_pct: float
+    met_domain: str
+    resource_class: str
     tonnes_mt: float
     cu_pct: float
     au_gpt: float
+    cueq_pct: float
+    nsr_usd_t: float
     cu_kt: float
     au_koz: float
 
@@ -43,7 +46,7 @@ class SiteFacts:
     targets_auc_without_contact: float | None = None
     flagged_batches: tuple[str, ...] = ()
     contaminated_blanks: int | None = None
-    resource: tuple[ResourceLine, ...] = ()
+    statement: tuple[StatementLine, ...] = ()
 
 
 def _json(path: Path) -> dict[str, object]:
@@ -95,7 +98,7 @@ def collect_facts(raw_dir: Path, processed_dir: Path, outputs_dir: Path) -> Site
         contaminated_blanks=len(qaqc["contaminated_blanks"])
         if "contaminated_blanks" in qaqc
         else None,
-        resource=_resource(outputs_dir / "estimation" / "resource_table.csv"),
+        statement=_statement(outputs_dir / "estimation" / "resource_statement.csv"),
     )
 
 
@@ -118,23 +121,21 @@ def _auc(path: Path, *, without_contact: bool = False) -> float | None:
     return float(m.group(1)) if m else None
 
 
-def _resource(path: Path) -> tuple[ResourceLine, ...]:
+def _statement(path: Path) -> tuple[StatementLine, ...]:
     if not path.exists():
         return ()
     with path.open(newline="", encoding="utf-8") as fh:
-        rows = [
-            r
+        return tuple(
+            StatementLine(
+                r["met_domain"],
+                r["class"],
+                float(r["tonnes"]) / 1e6,
+                float(r["cu_pct"]),
+                float(r["au_gpt"]),
+                float(r["cueq_pct"]),
+                float(r["nsr_usd_t"]),
+                float(r["cu_kt"]),
+                float(r["au_koz"]),
+            )
             for r in csv.DictReader(fh)
-            if r["domain"] == "All" and r["class"] == "Indicated+Inferred"
-        ]
-    return tuple(
-        ResourceLine(
-            float(r["cutoff_cu_pct"]),
-            float(r["tonnes"]) / 1e6,
-            float(r["cu_pct"]),
-            float(r["au_gpt"]),
-            float(r["cu_kt"]),
-            float(r["au_koz"]),
         )
-        for r in sorted(rows, key=lambda r: float(r["cutoff_cu_pct"]))
-    )

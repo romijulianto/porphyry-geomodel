@@ -37,6 +37,8 @@ FIGURES = (
     ("02_drill_plan_a3.png", "Map 2: drill plan with collars and traces (A3 layout)"),
     ("03_prospectivity_targets_a3.png", "Map 3: fuzzy prospectivity and ranked drill targets"),
     ("est_variogram_POR_HYP_cu.png", "Directional variograms and fitted model, stock Cu"),
+    ("est_kna.png", "Kriging neighbourhood analysis: parent block size and search"),
+    ("est_contact_profile.png", "Grade against distance to the stock contact"),
     ("est_swath_all_cu.png", "Swath plot: kriged, nearest-neighbour and composite Cu"),
     ("est_truth_scatter.png", "Estimated against true Cu at block centres"),
     ("est_visual_check_section.png", "Visual check: composites over kriged blocks"),
@@ -50,7 +52,7 @@ QAQC_FIGURES = (
 )
 APPENDICES = (
     ("validation/validation_report.md", "A. Drillhole database validation"),
-    ("curation/curation_report.md", "B. Curation log summary"),
+    ("curation/curation_report.md", "B. Curation query register and frozen extract"),
     ("model/model_report.md", "C. Geological model validation"),
     ("estimation/eda_report.md", "D. Estimation domains and statistics"),
     ("estimation/validation_report.md", "E. Estimate validation"),

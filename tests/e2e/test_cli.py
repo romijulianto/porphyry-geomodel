@@ -77,8 +77,17 @@ def test_site_is_built_from_the_pipeline_outputs(tmp_path: Path) -> None:
         assert "Synthetic data" in text
         assert "fictional location" in text
     index = (out / "index.html").read_text(encoding="utf-8")
-    assert "Illustrative resource table" in index
+    # the headline is the RPEEE statement (resource_statement.csv), not the unconstrained table
+    assert "Illustrative resource statement" in index
+    assert "inside an illustrative pit shell" in index
+    assert "NSR" in index
     assert "JORC" in index
+    assert "no Competent Person" in index
+    assert "pit optimisation is deferred" not in index
+    assert "SRGI2013" in index
+    report = (out / "report.html").read_text(encoding="utf-8")
+    assert "Curation query register" in report
+    assert "Curation log summary" not in report
     layers = (out / "assets" / "layers.js").read_text(encoding="utf-8")
     for name in (
         "dh_collar_pt",

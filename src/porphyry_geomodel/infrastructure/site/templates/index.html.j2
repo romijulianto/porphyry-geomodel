@@ -26,22 +26,22 @@
   {% if facts.targets_auc %}<div class="stat"><div class="v">{{ "%.2f"|format(facts.targets_auc) }}</div><div class="l">ROC AUC of the drill-target model against the true footprint: a consistency check, not a blind test{% if facts.targets_auc_without_contact %} ({{ "%.2f"|format(facts.targets_auc_without_contact) }} without the drilling-derived contact layer){% endif %}</div></div>{% endif %}
 </div>
 
-{% if facts.resource %}
-<h2>Illustrative resource table</h2>
-<p class="note"><strong>Synthetic and fictional.</strong> Indicated + Inferred labels follow simple drill-spacing rules, not JORC 2012 or KCMI 2017; no Competent Person has reviewed this; densities and prices are assumptions.</p>
+{% if facts.statement %}
+<h2>Illustrative resource statement</h2>
+<p class="note"><strong>Synthetic and fictional; illustrative only.</strong> Not reported under JORC 2012 or KCMI 2017, and no Competent Person has reviewed it. The classes follow simple drill-spacing rules.</p>
 <div class="table-wrap"><table>
-<thead><tr><th>Cu cut-off (%)</th><th>Tonnes (Mt)</th><th>Cu (%)</th><th>Au (g/t)</th><th>Contained Cu (kt)</th><th>Contained Au (koz)</th></tr></thead>
+<thead><tr><th>Metallurgical domain</th><th>Class</th><th>Tonnes (Mt)</th><th>Cu (%)</th><th>Au (g/t)</th><th>CuEq (%)</th><th>NSR (US$/t)</th><th>Contained Cu (kt)</th><th>Contained Au (koz)</th></tr></thead>
 <tbody>
-{% for r in facts.resource %}<tr{% if r.cutoff_cu_pct == 0.3 %} style="font-weight:700;background:#f6f1ea"{% endif %}><td>{{ "%.1f"|format(r.cutoff_cu_pct) }}</td><td>{{ r.tonnes_mt|sig }}</td><td>{{ "%.2f"|format(r.cu_pct) }}</td><td>{{ "%.2f"|format(r.au_gpt) }}</td><td>{{ r.cu_kt|sig }}</td><td>{{ r.au_koz|sig }}</td></tr>{% endfor %}
+{% for r in facts.statement %}<tr{% if r.met_domain == "All" and r.resource_class == "Total" %} style="font-weight:700;background:#f6f1ea"{% endif %}><td>{{ r.met_domain }}</td><td>{{ r.resource_class }}</td><td>{{ r.tonnes_mt|sig(2) }}</td><td>{{ "%.2f"|format(r.cu_pct) }}</td><td>{{ "%.2f"|format(r.au_gpt) }}</td><td>{{ "%.2f"|format(r.cueq_pct) }}</td><td>{{ r.nsr_usd_t|sig(2) }}</td><td>{{ r.cu_kt|sig(2) }}</td><td>{{ r.au_koz|sig(2) }}</td></tr>{% endfor %}
 </tbody></table></div>
-<p class="note">Rounded: tonnes and contained metal to three significant figures, grades to two decimals. The resource is not constrained by a pit shell or any other test of reasonable prospects for eventual economic extraction (RPEEE); pit optimisation is deferred.</p>
+<p class="note">Classified material inside an illustrative pit shell (maximum-closure ultimate pit under assumed round-number economics, a test of reasonable prospects for eventual economic extraction, not a mine plan) and above a marginal NSR cut-off, by metallurgical domain: oxide and leached material get no flotation recovery and are not reported. Tonnage uses the measured core density of each estimation domain where it has enough measurements, the assumed density elsewhere. Rounded as in the report: tonnes, NSR and contained metal to two significant figures, grades to two decimals. The unconstrained grade-tonnage sensitivity is in the <a href="report.html">technical report</a>.</p>
 {% endif %}
 
 <h2>What is in the repository</h2>
 <ul>
-  <li><strong>Database and QA/QC:</strong> validation rules, CRM, blank and duplicate charts, curation log (<a href="report.html">report</a>).</li>
+  <li><strong>Database and QA/QC:</strong> validation rules, CRM, blank and duplicate charts, failed-batch actions, a curation query register and a frozen, versioned modelling extract (<a href="report.html">report</a>).</li>
   <li><strong>3D model and estimation:</strong> GemPy implicit model, variograms, local ordinary kriging validated on the true field.</li>
-  <li><strong>GIS and exchange:</strong> GeoPackage with a data standard, CRS chain (mine grid, UTM 50S, WGS 84), OMF, DXF, GOCAD and Surpac-style text exports intended for import into mining packages (not tested in them).</li>
+  <li><strong>GIS and exchange:</strong> GeoPackage with a data standard, CRS chain (mine grid fitted to control points, SRGI2013 / UTM zone 50S, explicit vertical datum), a WIUP-style permit with synthetic overlays, OMF, DXF, GOCAD and Surpac-style text exports intended for import into mining packages (not tested in them).</li>
   <li><strong>Delivery:</strong> <a href="map.html">web map</a>, <a href="viewer.html">3D viewer</a>, A3 maps, a QField template and validating import (not field-tested), training notebooks.</li>
 </ul>
 
