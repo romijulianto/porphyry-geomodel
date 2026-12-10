@@ -206,9 +206,23 @@ def test_validation_mean_check_truth_errors_and_swaths() -> None:
     )
     por = next(m for m in v.mean_checks if m.domain == "POR_HYP" and m.element == "cu")
     assert por.ok_mean == pytest.approx(0.45)
-    assert por.passed == (abs(por.relative_difference) <= 0.05)
-    halo = next(m for m in v.mean_checks if m.domain == "HALO_HYP" and m.element == "cu")
-    assert not halo.passed  # 0.45 against composites at 0.05
+    # ADR-0007: the gate compares OK with the nearest-neighbour mean (0.45 against 0.50: -10 %)
+    assert por.nn_mean == pytest.approx(0.5)
+    assert por.ok_vs_nn == pytest.approx(-0.1)
+    assert por.gated
+    assert not por.passed
+    assert por.truth_mean == pytest.approx(0.44)
+    # the cell-declustered mean stays a diagnostic with its cell size; one candidate size has
+    # no interior minimum
+    assert por.cell_size_m == 30.0
+    assert not por.interior_minimum
+    assert por.relative_difference == pytest.approx(
+        (0.45 - por.declustered_mean) / por.declustered_mean
+    )
+    close = ValidateEstimate(None, ValidationParams(mean_tolerance=0.11)).execute(
+        out.blocks, eda, out.result
+    )
+    assert next(m for m in close.mean_checks if m.domain == "POR_HYP").passed
     allm = next(t for t in v.truth if t.domain == "ALL" and t.element == "cu").metrics
     assert allm["ok"].rmse == pytest.approx(0.01)
     assert allm["nn"].rmse == pytest.approx(0.06)

@@ -64,12 +64,14 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
     )
     validation = ec.build_validation(s).execute(outcome.blocks, eda, est)
     for m in validation.mean_checks:
+        gate = ("pass" if m.passed else "FAIL") if m.gated else "not gated"
         typer.echo(
-            f"  mean check {m.domain} {m.element}: OK {m.informed_ok_mean:.3f} vs declustered "
-            f"{m.declustered_mean:.3f} ({100 * m.informed_relative_difference:+.1f} % on "
-            f"{m.n_informed} informed blocks, {'pass' if m.passed else 'FAIL'}); NN "
-            f"{m.informed_nn_mean:.3f}"
+            f"  mean check {m.domain} {m.element}: OK {m.ok_mean:.3f} vs NN {m.nn_mean:.3f} "
+            f"({100 * m.ok_vs_nn:+.1f} %, {gate}); true {m.truth_mean:.3f}; cell-declustered "
+            f"{m.declustered_mean:.3f} (cell {m.cell_size_m:g} m)"
         )
+    if any(m.gated and not m.passed for m in validation.mean_checks):
+        typer.echo("  warning: a main domain misses the 5 % mean gate against the NN mean")
     for t in validation.truth:
         if t.domain == "ALL":
             typer.echo(

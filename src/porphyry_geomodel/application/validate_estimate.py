@@ -29,7 +29,7 @@ ALL = "ALL"
 
 
 class ValidateEstimate:
-    """Compare the estimate with the declustered composites and with the true field."""
+    """Compare the estimate with the NN declustered mean (ADR-0007) and with the true field."""
 
     def __init__(
         self,
@@ -89,30 +89,41 @@ class ValidateEstimate:
                 if not sel.any():
                     continue
                 inf = sel & informed
-                ref = dom.decluster[e].declustered_mean
+                dec = dom.decluster[e]
+                ref = dec.declustered_mean
                 ok_mean = float(ok[sel].mean())
+                nn_mean = float(nn[sel].mean())
                 inf_ok = float(ok[inf].mean()) if inf.any() else float("nan")
+                inf_nn = float(nn[inf].mean()) if inf.any() else float("nan")
                 inf_diff = relative_difference(inf_ok, ref)
+                vs_nn = relative_difference(ok_mean, nn_mean)
+                best = dec.sizes.index(dec.cell_size_m)
                 out.append(
                     MeanCheck(
                         domain=name,
                         element=e,
                         n_blocks=int(sel.sum()),
                         ok_mean=ok_mean,
-                        nn_mean=float(nn[sel].mean()),
+                        nn_mean=nn_mean,
                         declustered_mean=ref,
                         naive_mean=dom.decluster[e].naive_mean,
                         relative_difference=relative_difference(ok_mean, ref),
-                        passed=bool(abs(inf_diff) <= self._params.mean_tolerance),
+                        passed=bool(abs(vs_nn) <= self._params.mean_tolerance),
                         n_informed=int(inf.sum()),
                         informed_ok_mean=inf_ok,
-                        informed_nn_mean=float(nn[inf].mean()) if inf.any() else float("nan"),
+                        informed_nn_mean=inf_nn,
                         informed_truth_mean=(
                             float(np.nanmean(truth[e][inf]))
                             if e in truth and inf.any()
                             else float("nan")
                         ),
                         informed_relative_difference=inf_diff,
+                        ok_vs_nn=vs_nn,
+                        informed_ok_vs_nn=relative_difference(inf_ok, inf_nn),
+                        gated=name in MAIN_DOMAINS,
+                        cell_size_m=dec.cell_size_m,
+                        interior_minimum=0 < best < len(dec.sizes) - 1,
+                        truth_mean=float(np.nanmean(truth[e][sel])) if e in truth else float("nan"),
                     )
                 )
         return out

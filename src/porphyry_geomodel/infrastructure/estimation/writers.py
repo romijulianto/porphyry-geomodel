@@ -14,7 +14,6 @@ from porphyry_geomodel.application.estimation_models import (
     ValidationResult,
 )
 from porphyry_geomodel.domain.blocks import BlockModel
-from porphyry_geomodel.domain.estimate_validation import relative_difference
 from porphyry_geomodel.domain.estimation_domains import MAIN_DOMAINS
 from porphyry_geomodel.domain.resource import ResourceRow
 from porphyry_geomodel.infrastructure.estimation import charts
@@ -145,28 +144,47 @@ class FileValidationWriter:
         lines = [
             "# Estimate validation (synthetic, fictional deposit)",
             "",
-            "## 1. Global mean check (OK blocks against declustered composites)",
+            "## 1. Global mean check (AC9, ADR-0007)",
             "",
-            "The check is made on the blocks classified Inferred or better (the drilled volume that "
-            'the declustered composites represent). The "all estimated" columns also include the '
-            "weakly informed fringe up to the maximum estimation distance. NN is the nearest-"
-            "neighbour (polygonal) mean of the same blocks; the true mean is read from the "
-            "synthetic field and is shown only to judge which reference is right.",
+            "**Gate.** The kriged (OK) mean of the estimated blocks is compared with the "
+            "nearest-neighbour (polygonal) declustered mean of the same blocks, within 5 % per "
+            "main domain (POR_HYP, HALO_HYP, SUPERGENE) and element. The thin oxide and leached "
+            "sheets are reported but not gated. The true mean is read from the synthetic field "
+            "and shown to judge the references; it is not part of the gate.",
             "",
-            "| Domain | Element | Informed blocks | OK mean | Cell-declustered composites | Difference | "
-            "<= 5 % | NN mean | OK vs NN | True mean | All estimated blocks | OK mean (all) | "
-            "Difference (all) |",
-            "|---|---|---:|---:|---:|---:|:--:|---:|---:|---:|---:|---:|---:|",
+            "| Domain | Element | Blocks | OK mean | NN mean | OK vs NN | Gate (<= 5 %) | "
+            "True mean | Informed blocks | OK vs NN (informed) |",
+            "|---|---|---:|---:|---:|---:|:--:|---:|---:|---:|",
         ]
         for m in v.mean_checks:
             u = UNITS[m.element]
+            verdict = ("yes" if m.passed else "NO") if m.gated else "n/a (not gated)"
             lines.append(
-                f"| {m.domain} | {m.element.upper()} ({u}) | {m.n_informed} | {_f(m.informed_ok_mean)} | "
-                f"{m.declustered_mean:.3f} | {100 * m.informed_relative_difference:+.1f} % | "
-                f"{'yes' if m.passed else 'no'} | {_f(m.informed_nn_mean)} | "
-                f"{100 * relative_difference(m.informed_ok_mean, m.informed_nn_mean):+.1f} % | "
-                f"{_f(m.informed_truth_mean)} | "
-                f"{m.n_blocks} | {m.ok_mean:.3f} | {100 * m.relative_difference:+.1f} % |"
+                f"| {m.domain} | {m.element.upper()} ({u}) | {m.n_blocks} | {m.ok_mean:.3f} | "
+                f"{m.nn_mean:.3f} | {100 * m.ok_vs_nn:+.1f} % | {verdict} | "
+                f"{_f(m.truth_mean)} | {m.n_informed} | {100 * m.informed_ok_vs_nn:+.1f} % |"
+            )
+        lines += [
+            "",
+            "### Secondary diagnostic: cell-declustered composite mean",
+            "",
+            "Cell declustering (16 origin offsets, cell size 20-200 m chosen by the minimum "
+            "declustered mean) is not resolving the clustering of these thin, trend-dominated "
+            "shells: where the table says no interior minimum, the declustered mean fell "
+            "monotonically with cell size and the rule picked the largest candidate. It is "
+            "therefore a diagnostic, not the gate. Differences are for the blocks classified "
+            "Inferred or better.",
+            "",
+            "| Domain | Element | Naive composite mean | Cell-declustered mean | Cell size (m) | "
+            "Interior minimum | OK (informed) | OK vs declustered |",
+            "|---|---|---:|---:|---:|:--:|---:|---:|",
+        ]
+        for m in v.mean_checks:
+            lines.append(
+                f"| {m.domain} | {m.element.upper()} ({UNITS[m.element]}) | {m.naive_mean:.3f} | "
+                f"{m.declustered_mean:.3f} | {m.cell_size_m:g} | "
+                f"{'yes' if m.interior_minimum else 'no (largest cell chosen)'} | "
+                f"{_f(m.informed_ok_mean)} | {100 * m.informed_relative_difference:+.1f} % |"
             )
         if v.truth:
             lines += [

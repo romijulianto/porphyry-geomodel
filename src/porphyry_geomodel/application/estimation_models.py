@@ -252,10 +252,13 @@ class EstimationResult:
 
 @dataclass(frozen=True)
 class MeanCheck:
-    """Global mean check of one domain and element.
+    """Global mean check of one domain and element (ADR-0007).
 
-    ``passed`` tests the blocks classified Inferred or better (the drilled volume the declustered
-    composites represent); the all-blocks columns include the weakly informed fringe.
+    ``passed`` is the AC9 gate: the kriged mean is within the tolerance of the nearest-neighbour
+    (polygonal) declustered mean of the same estimated blocks; it counts only for the main domains
+    (``gated``). The cell-declustered composite mean is kept as a secondary diagnostic with the
+    chosen cell size and whether its size curve had an interior minimum. The ``informed_*``
+    columns repeat the comparison on the blocks classified Inferred or better.
     """
 
     domain: str
@@ -265,13 +268,19 @@ class MeanCheck:
     nn_mean: float
     declustered_mean: float
     naive_mean: float
-    relative_difference: float
+    relative_difference: float  # OK against the cell-declustered composite mean (diagnostic)
     passed: bool
     n_informed: int = 0
     informed_ok_mean: float = float("nan")
     informed_nn_mean: float = float("nan")
     informed_truth_mean: float = float("nan")
-    informed_relative_difference: float = float("nan")
+    informed_relative_difference: float = float("nan")  # OK against the cell-declustered mean
+    ok_vs_nn: float = float("nan")  # (OK - NN) / NN on all estimated blocks: the gate
+    informed_ok_vs_nn: float = float("nan")
+    gated: bool = True
+    cell_size_m: float = float("nan")
+    interior_minimum: bool = False
+    truth_mean: float = float("nan")  # true mean of all estimated blocks (validation only)
 
 
 @dataclass(frozen=True)
