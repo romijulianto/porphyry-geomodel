@@ -1,5 +1,6 @@
 """The three A3 maps: permit, drill plan with geochemistry, prospectivity and targets."""
 
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -25,9 +26,15 @@ from porphyry_geomodel.infrastructure.raster import Grid, read_geotiff
 
 PROJECT = "Bukit Hijau porphyry Cu-Au prospect (fictional) - porphyry-geomodel, synthetic data"
 CRS_NOTE = (
-    "SRGI2013 / UTM zone 50S (EPSG:9490), grid metres.\nGraticule: SRGI2013 (EPSG:9470), dashed.\n"
-    "Mine grid: rotated, RL = elevation (EGM2008) + 1000 m (geodesy_report.md).\nFictional location."
+    "Mine grid: rotated from UTM, RL = elevation (EGM2008) + 1000 m (docs/geodesy.md).\n"
+    "Fictional location."
 )
+DATA_SOURCE = (
+    "Synthetic data from a seeded generator (porphyry-geomodel). Inset: Natural Earth; "
+    "USGS OFR 2008-1155."
+)
+#: Abbreviation spelled out once on the sheet (ADR-0020; PP 23/2021 Pasal 1 angka 32).
+PPKH_NOTE = "PPKH: Persetujuan Penggunaan Kawasan Hutan (forest-area use approval)"
 RIGHT = 0.700  # left edge of the right-hand panel (figure fraction)
 RIGHT_W = 0.275
 DIAGRAM_RECT = (RIGHT, 0.128, RIGHT_W, 0.150)  # declination and convergence diagram, every sheet
@@ -192,14 +199,18 @@ class MapRenderer:
 
     def _sheet(self, title: str, subtitle: str, number: str) -> A3Sheet:
         return A3Sheet(
-            SheetInfo(title, subtitle, number, PROJECT, CRS_NOTE, self._date), self._conv
+            SheetInfo(title, subtitle, number, PROJECT, CRS_NOTE, self._date, DATA_SOURCE),
+            self._conv,
         )
 
     def _save(self, sheet: A3Sheet, stem: str) -> list[Path]:
         pdf, png = self._maps / f"{stem}.pdf", self._maps / f"{stem}.png"
         small = self._figs / f"{stem}.png" if self._figs is not None else None
         sheet.save(pdf, png, self._dpi, small, self._small)
-        return [pdf, png] + ([small] if small else [])
+        if self._figs is None:
+            return [pdf, png]
+        shutil.copyfile(pdf, self._figs / f"{stem}.pdf")  # the vector sheet beside its preview
+        return [pdf, png, small, self._figs / f"{stem}.pdf"] if small else [pdf, png]
 
     def _diagram(self, sheet: A3Sheet) -> None:
         if self._orientation is not None:
@@ -302,6 +313,7 @@ class MapRenderer:
                 ),
                 Line2D([], [], color="#7a7a7a", ls="--", lw=0.6, label="Graticule SRGI2013"),
                 *overlay_handles,
+                Line2D([], [], color="none", label=PPKH_NOTE),
             ],
             (RIGHT, 0.565, RIGHT_W, 0.205),
             size=6.5,

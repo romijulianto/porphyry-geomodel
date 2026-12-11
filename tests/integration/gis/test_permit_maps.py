@@ -220,7 +220,7 @@ def test_sources_file_lists_url_checksum_retrieval_and_license(tmp_path: Path) -
 
 def test_fit_extent_picks_a_nice_scale_with_the_frame_aspect() -> None:
     xlim, ylim, scale = fit_extent((0.0, 0.0, 3000.0, 2000.0))
-    assert scale in (10000, 15000)
+    assert scale == 20000  # 1:15,000 is not a standard scale (ADR-0035)
     frame_w = (xlim[1] - xlim[0]) / scale * 1000.0
     frame_h = (ylim[1] - ylim[0]) / scale * 1000.0
     assert frame_w / frame_h == pytest.approx(0.620 * A3_MM[0] / (0.800 * A3_MM[1]), rel=1e-6)
@@ -246,8 +246,11 @@ def test_a3_sheets_are_written_as_pdf_and_png_without_external_data(
     )
     renderer = MapRenderer(conv, tmp_path / "maps", tmp_path / "figs", 40, 30, date(2026, 1, 1))
     written = renderer.render_all(data, permit)
-    assert len(written) == 9
+    assert len(written) == 12  # per sheet: PDF, PNG, small PNG and the PDF copy next to it
     assert {p.suffix for p in written} == {".pdf", ".png"}
+    for stem in ("01_permit_a3", "02_drill_plan_a3", "03_prospectivity_targets_a3"):
+        copy = tmp_path / "figs" / f"{stem}.pdf"
+        assert copy.read_bytes() == (tmp_path / "maps" / f"{stem}.pdf").read_bytes()
     pdf = next(p for p in written if p.suffix == ".pdf").read_bytes()
     box = pdf.decode("latin-1").split("/MediaBox")[1][:40]
     assert "1190.5" in box
@@ -315,7 +318,7 @@ def test_orientation_diagram_carries_declination_convergence_date_and_dem_note(
 
 
 def test_permit_sheet_draws_the_overlays_and_the_overlap_table(
-    gis_workspace: GisWorkspace, tmp_path: Path
+    gis_workspace: GisWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     s = gis_workspace.settings
     permit = gc.build_permit(s).execute()
@@ -338,8 +341,23 @@ def test_permit_sheet_draws_the_overlays_and_the_overlap_table(
     assert len(data.neighbour) == 1
     assert len(data.spatial_plan) == 5
     assert "SYNTHETIC" in report.to_markdown()
+    from porphyry_geomodel.infrastructure.maps.sheet import A3Sheet
+
+    legend_labels: list[str] = []
+    original = A3Sheet.legend
+
+    def record(self: A3Sheet, handles: object, *args: object, **kwargs: object) -> None:
+        legend_labels.extend(h.get_label() for h in handles)  # type: ignore[attr-defined]
+        original(self, handles, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(A3Sheet, "legend", record)
     renderer = MapRenderer(
         conv, tmp_path / "maps", None, 40, 30, date(2026, 1, 1), overlap_text=report.to_text()
     )
     written = renderer.permit_map(data, permit)
     assert {p.suffix for p in written} == {".pdf", ".png"}
+    joined = "\n".join(legend_labels)
+    assert "PPKH" in joined
+    assert "Persetujuan Penggunaan Kawasan Hutan" in joined  # abbreviation spelled out (AC100d)
+    for retired in ("borrow-use", "borrow use", "IPPKH", "pinjam pakai"):
+        assert retired.lower() not in joined.lower(), retired
