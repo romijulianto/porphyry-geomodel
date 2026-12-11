@@ -87,7 +87,7 @@ def annotate_3d(
     )
     dx, dy = x1 - x0, y1 - y0
     if parallel:
-        return _annotate_parallel(plotter, bounds, rl, z_scale)
+        return _annotate_parallel(plotter, bounds, rl, z_scale, camera_position)
     length = nice_length(dx)
     cam = camera_position or (x0, y0, z1)
     near_x = x0 if abs(cam[0] - x0) <= abs(cam[0] - x1) else x1
@@ -174,6 +174,7 @@ def _annotate_parallel(
     bounds: tuple[float, float, float, float, float, float],
     rl: tuple[float, float],
     z_scale: float,
+    camera_position: tuple[float, float, float] | None,
 ) -> Cartography:
     """Scale bar in the image plane and the north arrow of a parallel-projection view."""
     cam = plotter.camera
@@ -211,9 +212,12 @@ def _annotate_parallel(
         always_visible=True,
         name="scale_bar_label",
     )
-    # north arrow: mine-grid +Y, drawn from the box centre and projected like everything else
+    # north arrow: mine-grid +Y, beside the base edge nearest to the camera (as in perspective)
     arrow_len = 0.25 * (y1 - y0)
-    base = np.array([x0 - 0.12 * (x1 - x0), y0, z0])
+    cam = camera_position or tuple(float(v) for v in cam.position)
+    near_x = x0 if abs(cam[0] - x0) <= abs(cam[0] - x1) else x1
+    out_x = -1.0 if near_x == x0 else 1.0
+    base = np.array([near_x + out_x * 0.12 * (x1 - x0), y0, z0 - 0.04 * (_z1 - z0)])
     arrow = pv.Arrow(start=base, direction=(0.0, 1.0, 0.0), scale=arrow_len)
     plotter.add_mesh(arrow, color="black", name="north_arrow", lighting=False)
     plotter.add_point_labels(

@@ -218,7 +218,8 @@ def test_the_atlas_steps_through_predefined_standard_scales(project: ET.Element)
     atlas_map = main_map.find("AtlasMap")
     assert atlas_map is not None
     assert atlas_map.get("scalingMode") == "1"  # predefined
-    scales = [float(e.text or "0") for e in project.iter("scale")]
+    scales = [float(e.get("Value", "0")) for e in project.iter("Scale")]
+    assert project.find("ProjectViewSettings").get("UseProjectScales") == "1"  # type: ignore[union-attr]
     assert set(STANDARD_SCALES) <= {round(s) for s in scales}
 
 
@@ -239,8 +240,8 @@ def test_each_layout_has_a_utm_grid_and_a_dms_graticule(project: ET.Element, nam
 @pytest.mark.parametrize("name", ["permit_a3", "target_atlas_a3"])
 def test_each_layout_has_a_title_block_and_a_north_diagram(project: ET.Element, name: str) -> None:
     ids = _item_ids(_layout(project, name))
-    assert TITLE_BLOCK_ITEMS <= ids
-    assert DIAGRAM_ITEMS <= ids
+    assert ids >= TITLE_BLOCK_ITEMS
+    assert ids >= DIAGRAM_ITEMS
 
 
 def test_the_title_block_states_scale_crs_source_and_the_disclaimer(project: ET.Element) -> None:
@@ -285,7 +286,9 @@ def test_the_committed_qgis_pdfs_embed_the_font_as_truetype(pdf: str) -> None:
     assert all(f.startswith("DejaVuSans") for f in fonts), fonts
     assert "/FontFile2" in data
     assert "/Type3" not in data
-    assert "/MediaBox [0 0 1190.5" in data or "1190.5" in data.split("/MediaBox")[1][:40]
+    box = re.search(r"/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)", data)
+    assert box is not None
+    assert (round(float(box.group(1))), round(float(box.group(2)))) == (1191, 842)  # A3 landscape
 
 
 def test_the_qgis_script_and_the_matplotlib_sheets_use_the_same_scales_and_grid_spacing() -> None:

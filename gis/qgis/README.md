@@ -8,9 +8,9 @@ run with the Python that ships with QGIS, not with `uv`.
 | File | What it is |
 |---|---|
 | `porphyry_geomodel.qgz` | The QGIS project: 14 GeoPackage layers and the prospectivity raster, styled, in groups; two map themes (`permit_overview`, `target_atlas`); the layouts below |
-| layout `permit_a3` | A3 landscape permit map: title, legend, scale bar, north arrow, SRGI2013 / UTM 50S coordinate grid (every 500 m), permit corner table, "SYNTHETIC DATA" disclaimer |
-| layout `target_atlas_a3` | The same furniture with an atlas: one page per row of `target_drill_pl`, sorted by rank, each page zoomed to its target with the target facts and rationale |
-| `renders/` | The layouts rendered from the project: `permit_a3.png`, `atlas_<target>.png` (one per target), `target_atlas_a3.pdf` |
+| layout `permit_a3` | A3 landscape permit map at the standard scale 1:10,000: title block (project, sheet, scale ratio, CRS and grids, source, date), legend, scale bar, north arrow and north diagram (true, grid, magnetic and mine north), SRGI2013 / UTM 50S grid (every 500 m, grey) beside a DMS graticule (SRGI2013 geographic, every 30", blue dashed), permit corner table, "SYNTHETIC DATA" disclaimer |
+| layout `target_atlas_a3` | The same furniture with an atlas: one page per row of `target_drill_pl`, sorted by rank, each page zoomed to its target and snapped to a predefined standard scale (the project's scale list), grid spacing following the page's scale, with the target facts and rationale |
+| `renders/` | The layouts rendered from the project: `permit_a3.pdf` and `target_atlas_a3.pdf` (the vector print files, DejaVu Sans embedded) and PNG previews at 110 dpi: `permit_a3.png`, `atlas_<target>.png` (one per target) |
 | `permit_overlap_ha.model3` | Processing model: permit overlap with one overlay layer, hectares per class |
 | `overlap_comparison.md` | The model run on every overlay and compared with the pipeline's `permit_overlap_tbl` |
 | `build_project.py`, `build_model.py`, `compare_overlap.py` | The scripts that produce the files above |
@@ -25,7 +25,7 @@ The data sources are **relative**: the project sits in `gis/qgis/` and reads
 QGIS 4.2.3 is installed at `C:\Program Files\QGIS 4.2.3`; adjust the path for another install.
 
 ```powershell
-uv run pgm all --config configs/default.yaml          # writes outputs/gis/
+uv run pgm all --config configs/default.yaml          # writes outputs/gis/ and outputs/maps/orientation.json
 $env:QT_QPA_PLATFORM = "offscreen"                     # no window is opened
 $env:QT_QPA_FONTDIR  = "C:\Windows\Fonts"              # text in the renders needs a font directory
 $py = "C:\Program Files\QGIS 4.2.3\bin\python-qgis.bat"
@@ -40,6 +40,26 @@ script writes the project, removes the two things QGIS stores that do not belong
 file (an absolute path for the atlas coverage layer, the saving user's login), then renders. The
 committed project and renders come from the default configuration (120 holes, one ranked target,
 so the atlas has one page: it grows with the number of targets).
+
+## Cartographic standards (ADR-0035)
+
+- **Scale.** The permit layout is snapped to 1:10,000 (`setScale`, centre kept), and the atlas
+  uses the *Predefined* scaling mode with the project's scale list, so no page prints at an
+  arbitrary scale such as 1:10,695. The list is the same as in the matplotlib sheets
+  (1:1,000 ... 1:100,000, 1-2-5 series plus 1:2,500 and 1:25,000); a test compares the two.
+- **Grids.** `utm_grid` (EPSG:9490, metres, annotated left and bottom) and `geo_grid` (EPSG:9470,
+  degrees-minutes-seconds, annotated top and right). The atlas grids are data-defined from
+  `@map_scale`.
+- **Font.** Every text format names **DejaVu Sans**. The build script registers it from the
+  matplotlib that ships inside the QGIS Python (`QFontDatabase.addApplicationFont`) and stops if the
+  family is missing, so the build never prints in a fallback by accident. The `.qgz` stores only the
+  family name: on a machine without DejaVu Sans, QGIS substitutes a default font and flags the
+  missing font in the layout (not tested here; install DejaVu Sans to reproduce the renders).
+  `QT_QPA_FONTDIR` is still needed offscreen on Windows. The PDFs embed the font as TrueType.
+- **Terms.** The forest legend says PPKH and spells it out (Persetujuan Penggunaan Kawasan Hutan,
+  forest-area use approval; ADR-0020).
+- **North diagram.** Reads `outputs/maps/orientation.json` (convergence, declination, mine-grid
+  rotation, model and date), which `pgm maps` writes; the build stops if it is missing.
 
 ## Using the Processing model
 
