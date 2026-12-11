@@ -327,7 +327,8 @@ class MapRenderer:
                 *overlay_handles,
             ],
             (RIGHT, 0.565, RIGHT_W, 0.205),
-            size=6.5,
+            # the two pit-shell entries would push a 6.5 pt legend into the coordinate table
+            size=6.5 if len(overlay_handles) <= 8 else 6.0,
         )
         rows = [f"{'V':>2} {'Longitude':>13} {'Latitude':>12} {'Easting':>10} {'Northing':>10}"]
         rows += [
