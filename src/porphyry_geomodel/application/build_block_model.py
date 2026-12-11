@@ -22,10 +22,15 @@ def block_definition(
 ) -> BlockModelDefinition:
     """Grid covering the structural extent, origin snapped to multiples of the block size.
 
-    The top is the highest collar plus ``top_margin_m`` (blocks above topography are coded air).
+    The top is the highest collar or the highest point of the DTM over the extent, whichever is
+    higher, plus ``top_margin_m`` (blocks above topography are coded air): the ground of the model
+    is the DTM (spec 005 AC84), and a ridge above every collar must not be cut off.
     """
     xmin, xmax, ymin, ymax, zmin, _ = inputs.extent
-    ztop = float(inputs.collars[:, 2].max()) + top_margin_m
+    highest = float(inputs.collars[:, 2].max())
+    if inputs.topography is not None:
+        highest = max(highest, inputs.topography.max_rl)
+    ztop = highest + top_margin_m
     dx, dy, dz = size
     x0, y0, z0 = (math.floor(v / s) * s for v, s in ((xmin, dx), (ymin, dy), (zmin, dz)))
     nx = math.ceil((xmax - x0) / dx)

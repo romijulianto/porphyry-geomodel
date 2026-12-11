@@ -37,6 +37,7 @@ from porphyry_geomodel.domain.structural import (
     modelled_lithology,
     pick_contacts,
 )
+from porphyry_geomodel.domain.topography import Terrain, TopographyGrid
 
 Located = list[tuple[str, np.ndarray, str, str, float]]
 
@@ -69,6 +70,10 @@ class ModelValidation:
     holdout_vs_truth: Agreement | None = None
     log_vs_truth: dict[str, float] = field(default_factory=dict)
     fault: dict[str, object] = field(default_factory=dict)  # where the model's fault came from
+    #: collar RL minus the DTM under the collar (spec 005 AC84): the collars check the DTM, they
+    #: no longer draw the ground; empty when the model has no DTM
+    collar_vs_dtm: dict[str, float] = field(default_factory=dict)
+    topography: str = ""  # where the ground surface came from
 
 
 @dataclass(frozen=True)
@@ -172,6 +177,19 @@ def interpret_fault_from_logs(
     return interpret_fault(runs, np.array(picks, dtype=float).reshape(-1, 3), criteria)
 
 
+def collar_check(collars: np.ndarray, dtm: TopographyGrid | None) -> dict[str, float]:
+    """Collar RL minus the DTM at each collar: count, mean, RMS and largest absolute difference."""
+    if dtm is None or not len(collars):
+        return {}
+    diff = collars[:, 2] - dtm(collars[:, :2])
+    return {
+        "n": float(len(diff)),
+        "mean_m": float(diff.mean()),
+        "rms_m": float(np.sqrt(np.mean(diff**2))),
+        "max_abs_m": float(np.abs(diff).max()),
+    }
+
+
 def holdout_split(hole_ids: list[str], every: int) -> tuple[list[str], list[str]]:
     """Deterministic split: every ``every``-th hole (sorted by id) is held out; ``0`` disables."""
     if every <= 0:
@@ -271,11 +289,15 @@ class BuildGeologicalModel:
         holdout_every: int = 5,
         truth: TrueGeologySource | None = None,
         fault: FaultPlan | None = None,
+        terrain: Terrain | None = None,
+        dtm_spacing_m: float = 10.0,
     ) -> None:
         """Wire the curated repository, the modeller and the optional store and auditor.
 
         ``fault`` decides the model's fault (spec 004 AC73); without it the fault of
-        ``structural`` is used as it is.
+        ``structural`` is used as it is. ``terrain`` is the project DTM: every model built here
+        takes its ground surface from it, sampled every ``dtm_spacing_m`` over the model extent
+        (spec 005 AC84); without it the modeller interpolates the collar elevations.
         """
         self._repository = repository
         self._modeller = modeller
@@ -286,6 +308,28 @@ class BuildGeologicalModel:
         self._holdout_every = holdout_every
         self._truth = truth
         self._fault = fault
+        self._terrain = terrain
+        self._dtm_spacing = dtm_spacing_m
+
+    @property
+    def topography_source(self) -> str:
+        """Where the ground surface of the model comes from, in words for the report."""
+        if self._terrain is None:
+            return "interpolated from the collar elevations (no DTM given)"
+        return f"project DTM, sampled every {self._dtm_spacing:g} m over the model extent"
+
+    def _inputs(
+        self,
+        holes: list[Drillhole],
+        traces: dict[str, DesurveyedTrace],
+        params: StructuralParams,
+    ) -> StructuralInputs:
+        """Structural inputs of ``holes``, with the DTM over their extent when there is one."""
+        inputs = build_inputs(holes, traces, params)
+        if self._terrain is None:
+            return inputs
+        grid = TopographyGrid.sample(self._terrain, inputs.extent[:4], self._dtm_spacing)
+        return replace(inputs, topography=grid)
 
     def _resolve_fault(
         self, db: DrillholeDatabase, holes: list[Drillhole], traces: dict[str, DesurveyedTrace]
@@ -324,14 +368,16 @@ class BuildGeologicalModel:
         traces = DesurveyHoles(self._repository).execute(db).traces
         fault = self._resolve_fault(db, holes, traces)
         params = self._params(fault)
-        inputs = build_inputs(holes, traces, params)
+        inputs = self._inputs(holes, traces, params)
         model = self._modeller.build(inputs)
         fault_summary = fault.summary() if fault is not None else {}
+        collars = collar_check(inputs.collars, inputs.topography)
         if not validate:
             empty = Agreement(0, float("nan"), {}, {})
             val = ModelValidation(
-                empty, empty, None, len(holes), 0, inputs.n_contacts, fault=fault_summary
-            )
+                empty, empty, None, len(holes), 0, inputs.n_contacts, fault=fault_summary,
+                collar_vs_dtm=collars, topography=self.topography_source,
+            )  # fmt: skip
             return GeologicalModelResult(model, inputs, val, tuple(holes), fault)
         located = _located_composites(holes, traces, self._composite)
         xyz = np.array([x[1] for x in located])
@@ -349,7 +395,7 @@ class BuildGeologicalModel:
             held = [h for h in holes if h.collar.hole_id in set(held_ids)]
             # the held-out holes inform neither the contacts nor the fault of the cross-check
             cv_params = self._params(self._resolve_fault(db, fit, traces))
-            cv_model = self._modeller.build(build_inputs(fit, traces, cv_params))
+            cv_model = self._modeller.build(self._inputs(fit, traces, cv_params))
             cv_located = _located_composites(held, traces, self._composite)
             if cv_located:
                 cv_xyz = np.array([x[1] for x in cv_located])
@@ -371,6 +417,8 @@ class BuildGeologicalModel:
             holdout_truth,
             vs_truth[2],
             fault_summary,
+            collars,
+            self.topography_source,
         )
         if self._store:
             self._store.save(validation, inputs)
@@ -395,7 +443,7 @@ class BuildGeologicalModel:
         variants = fault_variants(surface, shifts) if surface is not None else {"no fault": None}
         rows = []
         for name, variant in variants.items():
-            inputs = build_inputs(holes, traces, replace(self._structural, fault=variant))
+            inputs = self._inputs(holes, traces, replace(self._structural, fault=variant))
             model = self._modeller.build(inputs)
             logs = _agreement(model.lithology_at(xyz), [x[2] for x in located], LITHOLOGY_CODES)
             truth = self._against_truth(model, located)[0]

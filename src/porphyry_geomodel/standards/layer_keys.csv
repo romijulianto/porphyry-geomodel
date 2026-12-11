@@ -23,3 +23,4 @@ dh_query_tbl,query_id
 dh_extract_tbl,extract_name
 dh_extract_table_tbl,extract_name;table_file
 geol_stock_tin_pl3d,surface;triangle_no
+bm_pit_shell_pl,shell_id

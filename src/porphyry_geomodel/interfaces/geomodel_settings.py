@@ -128,6 +128,12 @@ class ModelSettings(_Model):
     pick_min_run_m: float = 4.0  # logged runs thinner than this (log slivers) are not contacts
     padding_m: float = 150.0
     z_padding_m: float = 100.0
+    # spec 005 AC84 (ADR-0028): the ground surface of the model is the project DTM, sampled every
+    # ``dtm_spacing_m`` over the model extent; "collars" interpolates the collar elevations (the
+    # earlier practice, kept for comparison: 24.1 m RMSE against the true ground on the default
+    # data). ``topography_smoothing`` applies to the collar interpolation only.
+    topography: Literal["dtm", "collars"] = "dtm"
+    dtm_spacing_m: float = Field(default=10.0, gt=0.0)
     topography_smoothing: float = 0.5
     depth_smoothing: float = 5.0
     holdout_every: int = 5

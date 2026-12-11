@@ -421,6 +421,23 @@ CREATE TABLE IF NOT EXISTS geol_stock_tin_pl3d (
     PRIMARY KEY (surface, triangle_no)
 );
 
+-- Plan footprints of the illustrative RPEEE pit shells (spec 005 AC86, ADR-0027): unconstrained
+-- and constrained by the permit, protection forest, river buffer and neighbouring permit. The
+-- overlap columns are the pipeline's geodesic hectares; v_pit_shell_overlap recomputes them.
+CREATE TABLE IF NOT EXISTS bm_pit_shell_pl (
+    shell_id      text PRIMARY KEY CHECK (shell_id IN ('UNCONSTRAINED', 'CONSTRAINED')),
+    label         text NOT NULL,
+    constraints_applied text NOT NULL,
+    n_columns     integer NOT NULL CHECK (n_columns >= 1),
+    area_ha       numeric(12, 3) NOT NULL CHECK (area_ha > 0),
+    floor_elev_m  numeric(8, 2) NOT NULL,
+    outside_permit_ha numeric(12, 3) NOT NULL CHECK (outside_permit_ha >= 0),
+    protection_forest_ha numeric(12, 3) NOT NULL CHECK (protection_forest_ha >= 0),
+    river_buffer_ha numeric(12, 3) NOT NULL CHECK (river_buffer_ha >= 0),
+    neighbour_permit_ha numeric(12, 3) NOT NULL CHECK (neighbour_permit_ha >= 0),
+    geom          geometry(MultiPolygon, 9490) NOT NULL
+);
+
 -- Spatial indexes ------------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS ix_dh_collar_geom      ON dh_collar_pt3d      USING gist (geom);
 CREATE INDEX IF NOT EXISTS ix_dh_trace_geom       ON dh_trace_ln3d     USING gist (geom);
@@ -433,6 +450,7 @@ CREATE INDEX IF NOT EXISTS ix_land_forest_geom    ON land_forest_pl    USING gis
 CREATE INDEX IF NOT EXISTS ix_land_plan_geom      ON land_spatialplan_pl USING gist (geom);
 CREATE INDEX IF NOT EXISTS ix_land_neighbour_geom ON land_neighbourpermit_pl USING gist (geom);
 CREATE INDEX IF NOT EXISTS ix_land_parcel_geom    ON land_parcel_pl    USING gist (geom);
+CREATE INDEX IF NOT EXISTS ix_bm_pit_shell_geom   ON bm_pit_shell_pl   USING gist (geom);
 -- the nd operator class indexes the third dimension, which ST_3DDWithin and ST_3DDistance use
 CREATE INDEX IF NOT EXISTS ix_stock_tin_geom      ON geol_stock_tin_pl3d USING gist (geom gist_geometry_ops_nd);
 CREATE INDEX IF NOT EXISTS ix_dh_composite_geom_nd ON dh_composite_pt3d USING gist (geom gist_geometry_ops_nd);

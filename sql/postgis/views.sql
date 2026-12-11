@@ -42,6 +42,11 @@ SELECT 'spatial_plan', 'NONE', '',
            ST_Difference(p.geom, (SELECT ST_Union(geom) FROM geodb.land_spatialplan_pl)), 3), 4326)::geography) / 1e4
 FROM geodb.permit_boundary_pl AS p;
 
+-- Pit-shell overlap with each constraint layer, in hectares (spec 005 AC86) -----------------------
+-- One row per shell and constraint layer; see geodb.pit_shell_overlap in functions.sql.
+CREATE OR REPLACE VIEW geodb.v_pit_shell_overlap AS
+SELECT * FROM geodb.pit_shell_overlap();
+
 -- Collars outside the permit ---------------------------------------------------------------------
 -- The collar position (Z dropped) is tested against the permit polygon with ST_Covers, so a collar
 -- exactly on the boundary counts as inside, as in the pipeline (ShapelyPermitContainment).

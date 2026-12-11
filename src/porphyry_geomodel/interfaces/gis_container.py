@@ -280,7 +280,10 @@ def block_model_exists(settings: Settings) -> bool:
 
 def collect_layers(settings: Settings) -> list[LayerData]:
     """Every layer the project holds: drillholes, QC and register, surface data, permit, overlays
-    and, when the model step has run, the block, contour and stock-surface layers."""
+    and, when the model step has run, the block, contour and stock-surface layers; when the
+    report step has run, the pit-shell layers (spec 005 AC86)."""
+    from porphyry_geomodel.interfaces.pit_container import build_pit_shell_layers
+
     utm = settings.gis.crs.utm_epsg
     layers, _ = build_layer_builder(settings).execute(build_crs_report(settings).execute())
     permit = build_permit(settings).execute()
@@ -290,6 +293,7 @@ def collect_layers(settings: Settings) -> list[LayerData]:
     layers += overlay_layers(zones, overlaps, measure, utm)
     if block_model_exists(settings):
         layers += build_block_layers(settings).execute()
+    layers += build_pit_shell_layers(settings).execute()
     return layers
 
 

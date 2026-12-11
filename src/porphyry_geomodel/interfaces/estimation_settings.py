@@ -1,6 +1,7 @@
 """Configuration of the Phase 3 steps: domaining, variography, kriging, validation, resource."""
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -126,6 +127,19 @@ class PitSettings(_Model):
             "leached": (0.0, 0.0),
         }
     )
+    # spec 005 AC85 (ADR-0027): surface constraints the shell may not cross, in the order they
+    # are applied cumulatively; each is also applied alone. Empty: the shell of ADR-0010 alone.
+    constraints: tuple[
+        Literal["permit", "protection_forest", "river_buffer", "neighbour_permit"], ...
+    ] = ("permit", "protection_forest", "river_buffer", "neighbour_permit")
+
+    @field_validator("constraints")
+    @classmethod
+    def _each_once(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        repeated = sorted({k for k in value if value.count(k) > 1})
+        if repeated:
+            raise ValueError(f"constraint(s) {repeated} listed more than once")
+        return value
 
 
 class SequentialCuSettings(_Model):

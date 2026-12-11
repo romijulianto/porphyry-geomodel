@@ -39,6 +39,10 @@ class ShapelyOverlayMeasure:
             total += area
         return total / 10_000.0
 
+    def geometry_ha(self, geom: BaseGeometry) -> float:
+        """Geodesic area of any polygonal shapely geometry in project UTM (holes subtracted)."""
+        return self._ha(geom)
+
     def area_ha(self, ring: Ring) -> float:
         """Geodesic area of one ring."""
         return self._ha(Polygon(ring))

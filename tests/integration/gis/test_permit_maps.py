@@ -343,3 +343,33 @@ def test_permit_sheet_draws_the_overlays_and_the_overlap_table(
     )
     written = renderer.permit_map(data, permit)
     assert {p.suffix for p in written} == {".pdf", ".png"}
+
+
+def test_permit_sheet_draws_the_unconstrained_and_constrained_pit_shells(
+    gis_workspace: GisWorkspace, tmp_path: Path
+) -> None:
+    """Spec 005 AC86: both shell outlines on the A3 permit sheet, with a legend entry each."""
+    import matplotlib.pyplot as plt
+
+    from porphyry_geomodel.application.build_permit import permit_layers
+    from porphyry_geomodel.infrastructure.maps.figures import draw_pit_shells
+    from tests.integration.gis.conftest import stand_in_pit_shells
+
+    s = gis_workspace.settings
+    permit = gc.build_permit(s).execute()
+    publisher = gc.build_publisher(s)
+    publisher.publish([*permit_layers(permit, s.gis.crs.utm_epsg), stand_in_pit_shells(s)])
+    transform = gc.build_transform(s)
+    data = load_map_data(publisher.path, None, None, (114.93, -1.99), transform.rotation_deg)
+    assert list(data.pit_shells["shell_id"]) == ["UNCONSTRAINED", "CONSTRAINED"]
+    fig, ax = plt.subplots()
+    handles = draw_pit_shells(ax, data.pit_shells)
+    plt.close(fig)
+    labels = [h.get_label() for h in handles]
+    assert labels == [
+        "Pit shell, unconstrained (illustrative RPEEE)",
+        "Pit shell, constrained (illustrative RPEEE)",
+    ]
+    renderer = MapRenderer(gc.build_crs_chain(s), tmp_path / "maps", None, 40, 30, date(2026, 1, 1))
+    written = renderer.permit_map(data, permit)
+    assert {p.suffix for p in written} == {".pdf", ".png"}

@@ -21,6 +21,10 @@ from porphyry_geomodel.domain.density import DENSITY_DOMAINS
 from porphyry_geomodel.domain.estimation_domains import HALO_PROX, MAIN_DOMAINS
 from porphyry_geomodel.domain.resource import ResourceRow
 from porphyry_geomodel.infrastructure.estimation import charts, eda_charts
+from porphyry_geomodel.infrastructure.estimation.pit_shell_writer import (
+    pit_shell_section,
+    write_pit_shells,
+)
 from porphyry_geomodel.infrastructure.formatting import significant as _sig
 
 STOCK = "POR_HYP"  # the stock estimation domain quoted next to the all-domain headline
@@ -467,6 +471,8 @@ class FileResourceWriter:
                      _f(st.au_gpt, 4), _f(st.cueq_pct, 4), _f(st.nsr_usd_t, 2),
                      f"{st.cu_kt:.3f}", f"{st.au_koz:.3f}"]
                 )  # fmt: skip
+        if resource.shells is not None:
+            write_pit_shells(self._dir, resource.shells)
         charts.plot_grade_tonnage(resource, self._dir / "grade_tonnage_curve.png")
         if resource.nsr_curve is not None:
             c = resource.nsr_curve
@@ -638,7 +644,19 @@ class FileResourceWriter:
     @staticmethod
     def _statement_section(res: ResourceResult) -> list[str]:
         econ = res.params.pit
-        lines = ["## 1. Statement: inside the illustrative pit shell, above the NSR cut-off", ""]
+        constrained = res.shells is not None and bool(res.shells.order)
+        shell = "illustrative pit shell"
+        if constrained:
+            shell += ", constrained by the permit and the land status,"
+        lines = [f"## 1. Statement: inside the {shell} above the NSR cut-off", ""]
+        if (res.pit is None or not res.statement) and res.shells is not None:
+            return [
+                *lines,
+                "The shell holds no reportable material: every ore column is forbidden by a "
+                "constraint or needs one that is (section 1.3).",
+                "",
+                *pit_shell_section(res.shells),
+            ]
         if res.pit is None or not res.statement:
             return [*lines, "No pit shell was computed (no solver wired).", ""]
         pit = res.pit
@@ -672,7 +690,8 @@ class FileResourceWriter:
             "the precision of an illustrative estimate on synthetic data supports no more. "
             "Unrounded values: `resource_statement.csv`.",
             "",
-            f"Pit shell: {_sig(pit.total_tonnes / 1e6, 2)} Mt in-ground inside the shell, of which "
+            f"{'Constrained pit' if constrained else 'Pit'} shell: "
+            f"{_sig(pit.total_tonnes / 1e6, 2)} Mt in-ground inside the shell, of which "
             f"{_sig(pit.ore_tonnes / 1e6, 2)} Mt is reported (strip ratio "
             f"{_sig(pit.strip_ratio, 2)}); {pit.n_cells} cells of "
             f"{'x'.join(f'{v:g}' for v in pit.cell_size_m)} m; undiscounted value "
@@ -691,6 +710,7 @@ class FileResourceWriter:
             "",
             *_metallurgy_section(res),
             *_depth_section(res),
+            *(pit_shell_section(res.shells) if res.shells is not None else []),
         ]
         return lines
 

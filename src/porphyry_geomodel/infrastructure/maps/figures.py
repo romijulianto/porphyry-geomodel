@@ -63,6 +63,7 @@ class MapData:
     spatial_plan: gpd.GeoDataFrame = field(default_factory=lambda: _empty())
     neighbour: gpd.GeoDataFrame = field(default_factory=lambda: _empty())
     parcels: gpd.GeoDataFrame = field(default_factory=lambda: _empty())
+    pit_shells: gpd.GeoDataFrame = field(default_factory=lambda: _empty())
     layers_missing: list[str] = field(default_factory=list)
 
 
@@ -114,7 +115,28 @@ def load_map_data(
         spatial_plan=_read(gpkg, "land_spatialplan_pl", available),
         neighbour=_read(gpkg, "land_neighbourpermit_pl", available),
         parcels=_read(gpkg, "land_parcel_pl", available),
+        pit_shells=_read(gpkg, "bm_pit_shell_pl", available),
     )
+
+
+#: shell id -> colour, line style and legend label of its outline (spec 005 AC86)
+PIT_SHELL_STYLES = (
+    ("UNCONSTRAINED", "#000000", "--", "Pit shell, unconstrained (illustrative RPEEE)"),
+    ("CONSTRAINED", "#d55e00", "-", "Pit shell, constrained (illustrative RPEEE)"),
+)
+
+
+def draw_pit_shells(ax: Axes, shells: gpd.GeoDataFrame) -> list[Line2D]:
+    """Outline each pit shell of ``bm_pit_shell_pl``; returns the legend handles."""
+    handles: list[Line2D] = []
+    if not len(shells):
+        return handles
+    for shell_id, colour, style, label in PIT_SHELL_STYLES:
+        sel = shells[shells["shell_id"] == shell_id]
+        if len(sel):
+            sel.boundary.plot(ax=ax, color=colour, linewidth=1.4, linestyle=style, zorder=4.5)
+            handles.append(Line2D([], [], color=colour, ls=style, lw=1.4, label=label))
+    return handles
 
 
 def _location_inset(data: MapData) -> Callable[[Axes], None] | None:
@@ -259,6 +281,7 @@ class MapRenderer:
         ax = sheet.ax
         sheet.set_extent(_bounds(data.permit), margin=0.12)
         overlay_handles = self._draw_overlays(ax, data)
+        overlay_handles += draw_pit_shells(ax, data.pit_shells)
         data.permit.plot(ax=ax, facecolor="none", edgecolor="#b00020", linewidth=2.2, zorder=3.8)
         if len(data.collars):
             data.collars.plot(ax=ax, color="#333333", markersize=5, zorder=4)
@@ -304,7 +327,8 @@ class MapRenderer:
                 *overlay_handles,
             ],
             (RIGHT, 0.565, RIGHT_W, 0.205),
-            size=6.5,
+            # the two pit-shell entries would push a 6.5 pt legend into the coordinate table
+            size=6.5 if len(overlay_handles) <= 8 else 6.0,
         )
         rows = [f"{'V':>2} {'Longitude':>13} {'Latitude':>12} {'Easting':>10} {'Northing':>10}"]
         rows += [

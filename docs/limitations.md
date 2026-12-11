@@ -27,6 +27,16 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   contiguous volumes, and is capped at Inferred within 70 m of the two holes without a downhole
   survey. Figures are rounded to two significant figures (tonnes, NSR, contained metal) and two
   decimals (grades). Do not use any figure for an investment or reporting decision.
+- **The constrained shell is a screening, not mine planning (ADR-0027).** The statement is
+  reported inside the shell constrained by the permit, protection forest, river buffer and
+  neighbouring IUP. Each constraint forbids whole 30 m pit columns; there is no setback beyond the
+  layers themselves, no pit design (ramps, berms, haul roads), no waste dump or stockpile
+  footprint, and no study of a river diversion, although the river buffer is the constraint that
+  halves the shell on the default data. The 90 m width of the river buffer is illustrative, not
+  taken from a regulation. Land parcels and the limited production forest that still needs a PPKH
+  are assumed obtainable, which is an assumption, not a legal opinion. The shell cannot leave the
+  block-model extent, so the protection forest and the neighbouring permit, which lie outside it,
+  are never tested (TD-027).
 - **Public regional data** (USGS OFR 2008-1155, Natural Earth) are context only and come with
   their own accuracy limits; see `data/external/SOURCES.md`.
 
@@ -55,8 +65,13 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   no boundary rule repairs stock volume far from any contact. A stock F1 gate (0.80 on the
   default data, measured 0.85) now fails a regression of the stock geometry; it is set from the
   current result, not as a quality target.
-- **Topography.** 120 collars constrain a ridge-and-valley surface only loosely: the modelled
-  topography differs from the true one by 24.1 m RMSE.
+- **Topography.** The ground surface of the model is the project DTM (ADR-0028), 0.60 m RMSE from
+  the true ground (24.1 m when it was interpolated from the 120 collars). The DTM is synthetic and
+  shares the generator's ground plus a smooth 1.2 m error: it carries none of the faults of a real
+  DEM (vegetation and building bias, voids, a vertical datum to reconcile, a resolution such as
+  DEMNAS's 0.27 arc-second), so the 0.60 m says the workflow uses a DTM correctly, not how well a
+  real DEM would do (TD-028). The collars check it to 0.78 m RMS; the top metre or two of a few
+  holes now lies above the modelled ground.
 
 ## Estimation
 
@@ -94,7 +109,7 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   passes the 5 % gate (-1.4 % Cu, -1.2 % Au against the NN mean); on the spec-003 data it missed
   (-6.2 %, -7.2 %) with the same model and search. It rests on 86 composites in 38 holes, so another
   seed or a few holes could move it back outside. The secondary-sulphide class carries 0.79 Mt of the
-  57 Mt statement (integrated run, 2026-12-11).
+  31 Mt statement (default run of spec 005, 2026-12-11).
 - **Two contacts are profiled.** The stock / proximal-halo contact is hard and the proximal /
   distal one soft on the evidence of their grade profiles (ADR-0009); the weathering boundaries and
   the dyke are hard by assumption.

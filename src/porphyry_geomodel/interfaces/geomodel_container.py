@@ -105,6 +105,8 @@ def build_geological_model(settings: Settings, audit: bool = True) -> BuildGeolo
         m.holdout_every,
         CsvTrueGeologyLog(settings.paths.truth_dir / "true_log.csv"),
         FaultPlan(method="none") if m.fault is None else m.fault.plan(),
+        terrain=terrain(settings) if m.topography == "dtm" else None,
+        dtm_spacing_m=m.dtm_spacing_m,
     )
 
 

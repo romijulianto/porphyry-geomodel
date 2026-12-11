@@ -1,6 +1,7 @@
 """Parameter objects and result objects of the estimation use cases."""
 
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
@@ -28,6 +29,9 @@ from porphyry_geomodel.domain.variography import (
     UnfoldedFrame,
     VariogramModel,
 )
+
+if TYPE_CHECKING:  # the shell analysis imports the ports, which import these models
+    from porphyry_geomodel.application.pit_constraints import ShellAnalysis
 
 Array = NDArray[np.float64]
 ELEMENTS = ("cu", "au")
@@ -864,3 +868,6 @@ class ResourceResult:
     depth_bands: tuple[DepthBandRow, ...] = ()
     class_profiles: tuple[ClassProfile, ...] = ()
     below_data_limit_m: float | None = None
+    #: the shell without constraints, with each GIS constraint alone and with all of them (spec 005
+    #: AC85); the statement and ``pit`` are those of the constrained shell
+    shells: "ShellAnalysis | None" = None

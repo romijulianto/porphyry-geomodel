@@ -34,6 +34,42 @@ LANGUAGE sql STABLE AS $$
     WHERE d.distance_m IS NOT NULL
 $$;
 
+-- Pit-shell overlap with each constraint layer, in hectares (spec 005 AC86, ADR-0027) ------------
+-- One row per shell of bm_pit_shell_pl (or only the shell named) and constraint layer, applied or
+-- not: the part of the footprint outside the permit, and the part inside the protection forest
+-- (status OPEN_PIT_PROHIBITED), the river buffer (spatial-plan code PROT) and the neighbouring
+-- permit. Measured as v_permit_overlap_zone is: planar difference or intersection on EPSG:9490,
+-- geodesic area on the WGS 84 ellipsoid. A layer with no zone measures 0. The constrained shell
+-- should measure 0 against every layer.
+CREATE OR REPLACE FUNCTION geodb.pit_shell_overlap(
+    only_shell text DEFAULT NULL
+) RETURNS TABLE (
+    shell_id text,
+    constraint_key text,
+    overlap_ha double precision
+)
+LANGUAGE sql STABLE AS $$
+    SELECT s.shell_id, c.constraint_key,
+           COALESCE(ST_Area(ST_Transform(ST_CollectionExtract(
+               CASE WHEN c.mode = 'outside' THEN ST_Difference(s.geom, c.geom)
+                    ELSE ST_Intersection(s.geom, c.geom) END, 3), 4326)::geography) / 1e4, 0)
+    FROM geodb.bm_pit_shell_pl AS s
+    CROSS JOIN (
+        SELECT 'permit' AS constraint_key, 'outside' AS mode, ST_Union(p.geom) AS geom
+        FROM geodb.permit_boundary_pl AS p
+        UNION ALL
+        SELECT 'protection_forest', 'inside', ST_Union(f.geom)
+        FROM geodb.land_forest_pl AS f WHERE f.ppkh_status = 'OPEN_PIT_PROHIBITED'
+        UNION ALL
+        SELECT 'river_buffer', 'inside', ST_Union(z.geom)
+        FROM geodb.land_spatialplan_pl AS z WHERE z.code = 'PROT'
+        UNION ALL
+        SELECT 'neighbour_permit', 'inside', ST_Union(n.geom)
+        FROM geodb.land_neighbourpermit_pl AS n
+    ) AS c
+    WHERE only_shell IS NULL OR s.shell_id = only_shell
+$$;
+
 -- QC failures by batch --------------------------------------------------------------------------
 -- The same rules as domain/qaqc_actions.py (one assessment for the review, the extract and this
 -- function). A CRM insert is a mislabel when it is outside the failure limit of its labelled CRM in

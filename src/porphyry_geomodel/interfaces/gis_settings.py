@@ -293,6 +293,8 @@ class OverlaySettings(_Model):
     ]
     # Zones of one kind never overlap, so the classes add up to the permit area. The river
     # margin (RT-03) is a band between the mining and plantation zones on either side of it.
+    # Its 90 m width is illustrative: no river-margin (sempadan sungai) regulation was checked
+    # for it. The constrained pit shell treats it as the river buffer (spec 005 AC85).
     spatial_plan: list[OverlayPolygonSettings] = [
         OverlayPolygonSettings(
             zone_id="RT-01",

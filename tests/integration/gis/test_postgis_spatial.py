@@ -3,7 +3,7 @@
 Every test compares a result computed in PostGIS (views and functions in ``sql/postgis``) with the
 result the pipeline computed for the same data, within a stated tolerance:
 
-* overlap hectares: 0.01 ha. The pipeline rounds to 0.001 ha; both measure geodesic areas of a
+* overlap hectares (permit and pit shells): 0.01 ha. The pipeline rounds to 0.001 ha; both measure geodesic areas of a
   planar UTM intersection on the WGS 84 ellipsoid, so the remainder is rounding. The smallest
   class is about 10 ha, so 0.01 ha is 0.1 percent of it and 0.002 percent of the 484 ha permit.
 * collars outside the permit: exact (a set of hole ids).
@@ -29,6 +29,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
 from porphyry_geomodel.application.gis_model import LayerData
+from porphyry_geomodel.application.pit_constraints import CONSTRAINED, UNCONSTRAINED
+from porphyry_geomodel.application.pit_layers import OVERLAP_FIELDS
 from porphyry_geomodel.domain.qaqc import QcStatus
 from porphyry_geomodel.domain.qaqc_actions import assess_batches
 from porphyry_geomodel.domain.qc_records import QcType
@@ -100,6 +102,37 @@ def test_overlap_per_class_matches_the_pipeline_table(
     assert got.keys() == expected.keys()
     for key, ha in expected.items():
         assert got[key] == pytest.approx(ha, abs=OVERLAP_TOLERANCE_HA), key
+
+
+def test_pit_shell_overlap_with_each_constraint_matches_the_pipeline(
+    postgis_loaded: PostgisLoader, full_layers: list[LayerData]
+) -> None:
+    """Spec 005 AC86: ``pit_shell_overlap`` and its view against the pipeline's hectares."""
+    layer = _layer(full_layers, "bm_pit_shell_pl")
+    expected: dict[tuple[str, str], float] = {}
+    for i, shell_id in enumerate(layer.columns["shell_id"]):
+        for name, key in OVERLAP_FIELDS.items():
+            expected[(str(shell_id), key)] = float(layer.columns[name][i])  # type: ignore[arg-type]
+    rows = _query(
+        postgis_loaded, "SELECT shell_id, constraint_key, overlap_ha FROM geodb.v_pit_shell_overlap"
+    )
+    got = {(str(s), str(k)): float(ha) for s, k, ha in rows}  # type: ignore[arg-type]
+    assert got.keys() == expected.keys()
+    for key, ha in expected.items():
+        assert got[key] == pytest.approx(ha, abs=OVERLAP_TOLERANCE_HA), key
+    keys = OVERLAP_FIELDS.values()
+    assert min(expected[(UNCONSTRAINED, k)] for k in keys) > 1.0  # every layer is crossed
+    assert max(expected[(CONSTRAINED, k)] for k in keys) < OVERLAP_TOLERANCE_HA  # and cleared
+    one = _query(postgis_loaded, "SELECT * FROM geodb.pit_shell_overlap('CONSTRAINED')")
+    assert {(str(r[0]), str(r[1])) for r in one} == {k for k in expected if k[0] == CONSTRAINED}
+    areas = _query(
+        postgis_loaded,
+        "SELECT shell_id, area_ha, ST_Area(ST_Transform(geom, 4326)::geography) / 1e4 "
+        "FROM geodb.bm_pit_shell_pl",
+    )
+    assert len(areas) == 2
+    for shell_id, stored, measured in areas:
+        assert float(measured) == pytest.approx(float(stored), abs=OVERLAP_TOLERANCE_HA), shell_id  # type: ignore[arg-type]
 
 
 def test_overlap_agrees_with_the_permit_geodesic_area(
