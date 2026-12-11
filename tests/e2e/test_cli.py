@@ -3,9 +3,12 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import yaml
 from typer.testing import CliRunner
 
+from porphyry_geomodel.infrastructure.interop.constraints import DxfConstraintExporter
+from porphyry_geomodel.infrastructure.interop.dtm_files import AsciiGridExporter
 from porphyry_geomodel.interfaces.cli import app
 from tests.conftest import CI_SMALL
 
@@ -62,7 +65,6 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     # spec 004: the TIN that composites_near_stock measures against is the stock contact of the
     # geological model this run built, with a fault interpreted from the data (AC73), not a plane
     # or a dome taken from the generator
-    import numpy as np
 
     model_dir = tmp_path / "outputs" / "model"
     fault = json.loads((model_dir / "model_validation.json").read_text("utf-8"))["fault"]
@@ -98,6 +100,12 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     blocks = json.loads((interop / "block-csv" / "bukit-hijau_blocks.json").read_text("utf-8"))
     assert blocks["mine_grid_definition"]["file"] == "../mine_grid/mine_grid.json"
     assert "FAIL" not in (interop / "mine_grid_report.md").read_text(encoding="utf-8")
+    # integration of workstreams A and B: the layers lie on the exported DTM grid, which has the
+    # nodes of the model's ground surface (millimetre levels in the ASCII grid)
+    grid = AsciiGridExporter().read_back(interop / "dtm" / "ascii-grid")
+    for layer in DxfConstraintExporter().read_back(interop / "constraints" / "dxf"):
+        for f in layer.features:
+            assert np.abs(f.xyz[:, 2] - grid(f.xyz[:, :2])).max() < 2e-3, layer.name
 
 
 def test_site_is_built_from_the_pipeline_outputs(tmp_path: Path) -> None:

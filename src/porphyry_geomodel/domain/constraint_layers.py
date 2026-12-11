@@ -61,6 +61,18 @@ class ConstraintLayer:
         return sum(len(f.xyz) for f in self.features)
 
 
+def ring_to_mine_grid(ring_utm: Array, transform: MineGridTransform) -> Array:
+    """A ring (E, N) on the project UTM grid as (X, Y) in the mine grid, shape (n, 2).
+
+    The one place where a surface polygon enters the mine grid: the export here and the pit-shell
+    constraints of ADR-0027 (``infrastructure/pit_shells.ring_to_mine``) both call it, so the
+    polygons that limit the shell are the polygons the mine-grid deliverables carry.
+    """
+    pts = np.asarray(ring_utm, dtype=float)
+    x, y = transform.from_utm(pts[:, 0], pts[:, 1])
+    return np.column_stack([x, y])
+
+
 def to_mine_grid(
     layers: Sequence[SourceLayer], transform: MineGridTransform, terrain: Terrain
 ) -> list[ConstraintLayer]:
@@ -69,7 +81,8 @@ def to_mine_grid(
     for layer in layers:
         features = []
         for f in layer.features:
-            x, y = transform.from_utm(f.ring_utm[:, 0], f.ring_utm[:, 1])
+            xy = ring_to_mine_grid(f.ring_utm, transform)
+            x, y = xy[:, 0], xy[:, 1]
             z = terrain(x, y)
             features.append(ConstraintFeature(f.feature_id, f.label, np.column_stack([x, y, z])))
         out.append(ConstraintLayer(layer.name, layer.title, layer.source, tuple(features)))

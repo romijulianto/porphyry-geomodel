@@ -1,7 +1,8 @@
 """The DTM as a regular grid and a decimated TIN in the mine grid (spec 005 B, AC89).
 
 The terrain is sampled on a regular grid (nodes at ``x0 + i d``, ``y0 + j d``; RL in metres, the
-grid axes are the mine-grid X and Y). The TIN keeps every ``stride``-th node in both directions
+grid axes are the mine-grid X and Y), the ``TopographyGrid`` the geological model reads its ground
+from (ADR-0028). The TIN keeps every ``stride``-th node in both directions
 and splits each coarse cell into two triangles; the diagonal of each cell is the one that fits the
 source nodes of that cell better. The decimation is therefore stated, not hidden: the report gives
 the node counts, the triangle count and the largest and RMS vertical difference between the TIN
@@ -15,34 +16,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from porphyry_geomodel.domain.mesh import SurfaceMesh
+from porphyry_geomodel.domain.topography import TopographyGrid
 
 Array = NDArray[np.float64]
-
-
-@dataclass(frozen=True)
-class DtmGrid:
-    """Terrain levels (RL, metres) at the nodes of a regular grid; ``rl`` has shape (ny, nx)."""
-
-    x0: float
-    y0: float
-    spacing_m: float
-    rl: Array
-
-    @property
-    def ny(self) -> int:
-        """Rows (northing direction)."""
-        return int(self.rl.shape[0])
-
-    @property
-    def nx(self) -> int:
-        """Columns (easting direction)."""
-        return int(self.rl.shape[1])
-
-    def node_xy(self) -> tuple[Array, Array]:
-        """Mine-grid X and Y of every node, shape (ny, nx)."""
-        xs = self.x0 + self.spacing_m * np.arange(self.nx)
-        ys = self.y0 + self.spacing_m * np.arange(self.ny)
-        return np.meshgrid(xs, ys)
 
 
 @dataclass(frozen=True)
@@ -67,21 +43,24 @@ def sample_grid(
     y_max: float,
     spacing_m: float,
     stride: int,
-) -> DtmGrid:
+) -> TopographyGrid:
     """Grid covering the extent, with a size that the TIN stride divides exactly.
 
     The origin is rounded down to the coarse spacing so that the TIN nodes fall on round
-    coordinates; the extent only grows.
+    coordinates; the extent only grows. The grid is a ``TopographyGrid`` sampled the way the
+    geological model samples its ground (spec 005 AC84): with the same spacing its nodes fall on
+    the model's nodes.
     """
     coarse = spacing_m * stride
     x0 = float(np.floor(x_min / coarse) * coarse)
     y0 = float(np.floor(y_min / coarse) * coarse)
     cells_x = int(np.ceil((x_max - x0) / coarse))
     cells_y = int(np.ceil((y_max - y0) / coarse))
-    nx, ny = cells_x * stride + 1, cells_y * stride + 1
-    grid = DtmGrid(x0, y0, spacing_m, np.zeros((ny, nx)))
-    x, y = grid.node_xy()
-    return DtmGrid(x0, y0, spacing_m, np.asarray(terrain(x, y), dtype=float))
+    extent = (x0, x0 + cells_x * coarse, y0, y0 + cells_y * coarse)
+    grid = TopographyGrid.sample(terrain, extent, spacing_m)
+    if (grid.nx, grid.ny) != (cells_x * stride + 1, cells_y * stride + 1):  # pragma: no cover
+        raise ValueError("the sampled grid does not match the TIN stride")
+    return grid
 
 
 def _cell_heights(rl: Array, stride: int) -> tuple[Array, Array, Array, Array]:
@@ -93,7 +72,7 @@ def _cell_heights(rl: Array, stride: int) -> tuple[Array, Array, Array, Array]:
     return z00, z10, z01, z11
 
 
-def _both_interpolants(grid: DtmGrid, stride: int) -> tuple[Array, Array]:
+def _both_interpolants(grid: TopographyGrid, stride: int) -> tuple[Array, Array]:
     """TIN height at every source node for the two diagonals; shape (ny - 1 + ..., ...) per node.
 
     Returned arrays have the shape of the source grid. Nodes on a shared cell edge take the value
@@ -116,7 +95,9 @@ def _both_interpolants(grid: DtmGrid, stride: int) -> tuple[Array, Array]:
     return slash.astype(float), back.astype(float)
 
 
-def decimate(grid: DtmGrid, stride: int, name: str = "dtm") -> tuple[SurfaceMesh, Decimation]:
+def decimate(
+    grid: TopographyGrid, stride: int, name: str = "dtm"
+) -> tuple[SurfaceMesh, Decimation]:
     """Decimated TIN of the grid and the statement of what the decimation did."""
     if stride < 1 or (grid.nx - 1) % stride or (grid.ny - 1) % stride:
         raise ValueError("the grid size minus one must be a multiple of the TIN stride")

@@ -5,7 +5,9 @@ regular grid. The geological model reads its ground surface from such a grid, sa
 project DTM over the model extent, and interpolates bilinearly between the nodes. Collar elevations
 are not used to draw the ground; they are checked against it.
 
-Coordinates are mine-grid metres and heights are RL, like every other input of the model.
+Coordinates are mine-grid metres and heights are RL, like every other input of the model. The
+mine-grid DTM export (``domain/dtm.py``, spec 005 AC89) samples the same class on the same lattice
+over a larger extent, so the exported grid is the model's ground where the two overlap.
 """
 
 import math
@@ -39,6 +41,20 @@ class TopographyGrid:
     def ny(self) -> int:
         """Nodes along y."""
         return int(self.rl.shape[0])
+
+    @property
+    def spacing_m(self) -> float:
+        """Node spacing of a square grid (the mine-grid DTM export writes square cells)."""
+        if self.dx != self.dy:
+            raise ValueError(f"the grid is not square: dx {self.dx:g} m, dy {self.dy:g} m")
+        return self.dx
+
+    def node_xy(self) -> tuple[Array, Array]:
+        """Mine-grid X and Y of every node, each of shape ``(ny, nx)``."""
+        xs = self.x0 + self.dx * np.arange(self.nx)
+        ys = self.y0 + self.dy * np.arange(self.ny)
+        gx, gy = np.meshgrid(xs, ys)
+        return gx, gy
 
     @property
     def max_rl(self) -> float:

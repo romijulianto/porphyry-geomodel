@@ -14,9 +14,9 @@ from pathlib import Path
 
 import rasterio
 
-from porphyry_geomodel.domain.dtm import DtmGrid
 from porphyry_geomodel.domain.interchange import InteropBundle
 from porphyry_geomodel.domain.mesh import SurfaceMesh
+from porphyry_geomodel.domain.topography import TopographyGrid
 from porphyry_geomodel.infrastructure.interop.common import DECIMALS, bundle_of, safe_name
 from porphyry_geomodel.infrastructure.interop.dxf import DxfExporter
 from porphyry_geomodel.infrastructure.interop.omf_format import OmfExporter
@@ -54,7 +54,9 @@ class AsciiGridExporter:
 
     format_name = "ascii-grid"
 
-    def export(self, grid: DtmGrid, directory: Path, sidecar: dict[str, object]) -> list[Path]:
+    def export(
+        self, grid: TopographyGrid, directory: Path, sidecar: dict[str, object]
+    ) -> list[Path]:
         """Write ``dtm.asc`` and ``dtm.asc.json``."""
         directory.mkdir(parents=True, exist_ok=True)
         half = grid.spacing_m / 2.0
@@ -73,11 +75,11 @@ class AsciiGridExporter:
         meta.write_text(json.dumps(sidecar, indent=2) + "\n", encoding="utf-8", newline="\n")
         return [path, meta]
 
-    def read_back(self, directory: Path) -> DtmGrid:
+    def read_back(self, directory: Path) -> TopographyGrid:
         """Read the grid with GDAL (rasterio); node coordinates come from the raster geometry."""
         with rasterio.open(directory / "dtm.asc") as src:
             data = src.read(1).astype(float)[::-1]
             cell = float(src.transform.a)
             x0 = float(src.transform.c) + cell / 2.0
             y0 = float(src.bounds.bottom) + cell / 2.0
-        return DtmGrid(x0, y0, cell, data)
+        return TopographyGrid(x0, y0, cell, cell, data)

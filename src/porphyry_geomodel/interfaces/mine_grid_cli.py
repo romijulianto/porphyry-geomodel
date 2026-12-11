@@ -9,6 +9,7 @@ import typer
 
 from porphyry_geomodel.application.export_dtm import ExportDtm
 from porphyry_geomodel.application.export_mine_grid import ExportConstraints
+from porphyry_geomodel.domain.constraint_layers import ring_to_mine_grid
 from porphyry_geomodel.infrastructure.interop.constraints import (
     CONSTRAINT_EXPORTERS,
     READERS,
@@ -33,7 +34,9 @@ DTM_READERS = {
 }
 TERRAIN = (
     "synthetic terrain model of the generator (true ground surface plus a smooth survey error of "
-    "1.2 m amplitude), RL in the mine grid; not a real DEM"
+    "1.2 m amplitude), RL in the mine grid; not a real DEM. Sampled on the nodes of the geological "
+    "model's ground surface (the same grid where the extents overlap); the constraint layers are "
+    "draped on this grid"
 )
 
 
@@ -53,18 +56,17 @@ def minegrid(config: ConfigOption = DEFAULT_CONFIG) -> None:
     definition = build_mine_grid_definition(s)
     ref = geo.mine_grid_reference(s)
     out = geo.interop_dir(s)
-    terrain = geo.terrain(s)
-    constraints = ExportConstraints(
-        GeoPackageConstraintSource(gpkg, m.river_buffer_codes),
-        terrain,
-        build_transform(s),
-        [cls() for cls in CONSTRAINT_EXPORTERS],
-        out / "constraints",
-        ref,
-        READERS,
+    transform = build_transform(s)
+    source = GeoPackageConstraintSource(gpkg, m.river_buffer_codes)
+    # the DTM first: the grid of the geological model's ground (same class, same lattice;
+    # ADR-0028) over the constraint layers plus a margin, so the layers can be draped on it
+    pts = np.vstack(
+        [
+            ring_to_mine_grid(f.ring_utm, transform)
+            for layer in source.load()
+            for f in layer.features
+        ]
     )
-    c_results, layers = constraints.execute()
-    pts = np.vstack([f.xyz for layer in layers for f in layer.features])
     extent = (
         float(pts[:, 0].min() - m.dtm_margin_m),
         float(pts[:, 1].min() - m.dtm_margin_m),
@@ -72,8 +74,8 @@ def minegrid(config: ConfigOption = DEFAULT_CONFIG) -> None:
         float(pts[:, 1].max() + m.dtm_margin_m),
     )
     dtm = ExportDtm(
-        terrain,
-        m.dtm_spacing_m,
+        geo.terrain(s),
+        m.dtm_spacing_m or s.modelling.model.dtm_spacing_m,
         m.tin_spacing_m,
         tin_exporters(),
         AsciiGridExporter(),
@@ -82,6 +84,17 @@ def minegrid(config: ConfigOption = DEFAULT_CONFIG) -> None:
         DTM_READERS,
         TERRAIN,
     ).execute(extent)
+    grid = dtm.grid
+    constraints = ExportConstraints(
+        source,
+        lambda x, y: grid(np.column_stack([x, y])),  # Z: the exported DTM grid, bilinear
+        transform,
+        [cls() for cls in CONSTRAINT_EXPORTERS],
+        out / "constraints",
+        ref,
+        READERS,
+    )
+    c_results, layers = constraints.execute()
     report = write_report(
         out / "mine_grid_report.md", definition, layers, c_results, dtm, m.tolerance_m
     )

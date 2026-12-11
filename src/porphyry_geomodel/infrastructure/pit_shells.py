@@ -30,6 +30,7 @@ from porphyry_geomodel.application.pit_constraints import (
     Ring,
 )
 from porphyry_geomodel.application.pit_layers import PitShellMasks
+from porphyry_geomodel.domain.constraint_layers import ring_to_mine_grid
 from porphyry_geomodel.domain.crs import MineGridTransform
 
 #: an overlap smaller than this (m2) is a shared edge or a rounding sliver, not an overlap
@@ -37,10 +38,8 @@ MIN_OVERLAP_M2 = 0.01
 
 
 def ring_to_mine(ring: Ring, transform: MineGridTransform) -> Polygon:
-    """A UTM ring as a polygon in mine-grid coordinates."""
-    pts = np.asarray(ring, dtype=float)
-    x, y = transform.from_utm(pts[:, 0], pts[:, 1])
-    return Polygon(np.column_stack([x, y]))
+    """A UTM ring as a polygon in mine-grid coordinates (the transform of the mine-grid export)."""
+    return Polygon(ring_to_mine_grid(np.asarray(ring, dtype=float), transform))
 
 
 def zone_to_mine(zone: ConstraintZone, transform: MineGridTransform) -> BaseGeometry:

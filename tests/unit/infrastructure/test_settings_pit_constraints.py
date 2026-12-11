@@ -68,3 +68,17 @@ def test_the_shell_layers_measure_every_constraint_even_when_fewer_apply(tmp_pat
     assert [z.key for z in builder.zones] == list(ORDER)
     assert builder.execute() == []  # no report has run in this folder
     assert pit_container.pit_shells_path(s).name == "pit_shells.npz"
+
+
+def test_the_river_buffer_codes_are_shared_with_the_mine_grid_export(tmp_path: Path) -> None:
+    """Integration of workstreams A and B: one setting names the river-buffer zones.
+
+    The pit constraint and the mine-grid export (``gis.mine_grid.river_buffer_codes``) read the
+    same list, so the shell is limited by the polygons a mine geologist receives.
+    """
+    s = small_settings(tmp_path)
+    default = pit_container.constraint_zones(s, ["river_buffer"])[0]
+    assert default.rings
+    grid = s.gis.mine_grid.model_copy(update={"river_buffer_codes": ["NO_SUCH_CODE"]})
+    other = s.model_copy(update={"gis": s.gis.model_copy(update={"mine_grid": grid})})
+    assert pit_container.constraint_zones(other, ["river_buffer"])[0].rings == ()

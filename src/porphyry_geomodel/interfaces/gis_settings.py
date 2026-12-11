@@ -455,8 +455,12 @@ class MineGridExportSettings(_Model):
     name: str = "Bukit Hijau mine grid (synthetic, fictional)"
     definition_dir: Path = Path("gis/mine_grid")  # committed: WKT2, PROJ pipeline, JSON
     tolerance_m: float = 1e-6  # read-back tolerance of the constraint layers (AC88)
-    river_buffer_codes: list[str] = ["PROT"]  # spatial-plan codes exported as the river buffer
-    dtm_spacing_m: float = 10.0  # ASCII grid of the DTM
+    # spatial-plan codes of the river buffer: exported as its own layer here, and the zones the
+    # pit-shell constraint ``river_buffer`` forbids (ADR-0027), so both read the same polygons
+    river_buffer_codes: list[str] = ["PROT"]
+    # ASCII grid of the DTM; null: the spacing of the model's ground (modelling.model.dtm_spacing_m),
+    # so the exported grid shares its nodes
+    dtm_spacing_m: float | None = None
     tin_spacing_m: float = 40.0  # decimated TIN: every n-th node of the grid
     dtm_margin_m: float = 100.0  # DTM extent beyond the permit, in the mine grid
 

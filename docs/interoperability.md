@@ -150,10 +150,15 @@ polylines and 3DFACEs; it does not read XDATA, so the hole id of a trace is not 
 The permit boundary, the forest-area overlay, the spatial-plan overlay, the river-margin buffer, the
 neighbouring exploration permit and the drill targets are read from the project GeoPackage
 (EPSG:9490), transformed through the fitted Helmert mine grid and **draped on the DTM**: X and Y by
-`MineGridTransform.from_utm`, Z the DTM level (RL) at each vertex. Each polygon becomes a closed 3D
+`domain.constraint_layers.ring_to_mine_grid` (`MineGridTransform.from_utm`), the same function that
+brings the permit, protection forest, river buffer and neighbouring IUP into the pit grid for the
+constrained shell (ADR-0027), and Z the level (RL) of the exported DTM grid below (bilinear) at each
+vertex, so every polyline lies on the delivered terrain. A test checks that the polygons that limit
+the shell are, vertex for vertex, the exported polygons (within the 0.1 mm the GeoPackage stores). Each polygon becomes a closed 3D
 polyline (the exterior ring; the synthetic layers have no holes and a polygon with a hole is
 refused). The river buffer is the spatial-plan zones whose code is in `gis.mine_grid.river_buffer_codes`
-(`PROT`, "River margin protection zone"); the other spatial-plan zones stay in `SPATIAL_PLAN`.
+(`PROT`, "River margin protection zone"), the same list the pit-shell constraint `river_buffer`
+reads; the other spatial-plan zones stay in `SPATIAL_PLAN`.
 
 | Format | Layout | Read back by |
 |---|---|---|
@@ -181,9 +186,11 @@ the read-back errors, and a `mine_grid_definition` member that points at the min
 ## The DTM in the mine grid (AC89)
 
 The DTM is the synthetic terrain model of the generator (true ground surface plus a smooth survey
-error of 1.2 m amplitude), RL in the mine grid. It is sampled on a regular grid
-(`gis.mine_grid.dtm_spacing_m`, 10 m) over the extent of the constraint layers plus
-`dtm_margin_m` (100 m), and written as:
+error of 1.2 m amplitude), RL in the mine grid. It is sampled as the `TopographyGrid` the
+geological model reads its ground surface from (ADR-0028), at the model's spacing
+(`modelling.model.dtm_spacing_m`, 10 m, unless `gis.mine_grid.dtm_spacing_m` sets another) and on
+the same lattice, over the extent of the constraint layers plus `dtm_margin_m` (100 m): where the
+two extents overlap, the exported nodes are the model's ground. It is written as:
 
 - **ASCII grid** (`dtm/ascii-grid/dtm.asc`, ESRI ASCII layout): RL to the millimetre, rows north to
   south, values at the cell centres (which are the grid nodes), axes the mine-grid X and Y, so the

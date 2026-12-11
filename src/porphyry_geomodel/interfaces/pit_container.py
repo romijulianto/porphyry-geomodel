@@ -5,7 +5,8 @@ The constraints are the layers the project already models (``gis.permit``, ``gis
 - ``permit``: the shell stays inside the permit boundary;
 - ``protection_forest``: forest zones with the status ``OPEN_PIT_PROHIBITED`` (Hutan Lindung,
   UU 41/1999 Pasal 38(4); ADR-0020);
-- ``river_buffer``: spatial-plan zones coded ``PROT``, the river margin (sempadan sungai style);
+- ``river_buffer``: spatial-plan zones with a code of ``gis.mine_grid.river_buffer_codes`` (default
+  ``PROT``), the river margin (sempadan sungai style), the same zones the mine-grid export writes;
   its width in the configuration is illustrative, not taken from a regulation;
 - ``neighbour_permit``: every neighbouring permit.
 
@@ -34,13 +35,16 @@ from porphyry_geomodel.interfaces.settings import Settings
 ALL_CONSTRAINTS = ("permit", "protection_forest", "river_buffer", "neighbour_permit")
 
 
-def _picked(zones: Sequence[OverlayZone], category: str, select: str = "") -> list[OverlayZone]:
-    """Zones of one overlay category, optionally only those with a code or PPKH status."""
+def _picked(
+    zones: Sequence[OverlayZone], category: str, select: Sequence[str] | None = None
+) -> list[OverlayZone]:
+    """Zones of one overlay category; with ``select``, only those with one of its codes or PPKH
+    statuses (an empty ``select`` picks none)."""
     return [
         z
         for z in zones
         if z.kind.value == category
-        and (not select or z.code == select or z.attributes.get("ppkh_status") == select)
+        and (select is None or z.code in select or z.attributes.get("ppkh_status") in select)
     ]
 
 
@@ -70,14 +74,15 @@ def constraint_zones(settings: Settings, keys: Sequence[str] | None = None) -> l
             "protection_forest",
             "Protection forest",
             "Hutan Lindung: open-pit mining prohibited, UU 41/1999 Pasal 38(4)",
-            _picked(zones, "forest_area", "OPEN_PIT_PROHIBITED"),
+            _picked(zones, "forest_area", ["OPEN_PIT_PROHIBITED"]),
         ),
         "river_buffer": lambda: _zone(
             "river_buffer",
             "River buffer",
             "river margin (sempadan sungai style) of the spatial plan; its width is "
             "illustrative, not taken from a regulation",
-            _picked(zones, "spatial_plan", "PROT"),
+            # the same codes as the mine-grid export of the river buffer (ADR-0029)
+            _picked(zones, "spatial_plan", settings.gis.mine_grid.river_buffer_codes),
         ),
         "neighbour_permit": lambda: _zone(
             "neighbour_permit",

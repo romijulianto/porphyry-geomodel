@@ -9,8 +9,9 @@ from typing import Protocol
 import numpy as np
 
 from porphyry_geomodel.domain.constraint_layers import Terrain
-from porphyry_geomodel.domain.dtm import Decimation, DtmGrid, decimate, sample_grid
+from porphyry_geomodel.domain.dtm import Decimation, decimate, sample_grid
 from porphyry_geomodel.domain.mesh import SurfaceMesh
+from porphyry_geomodel.domain.topography import TopographyGrid
 
 ASCII_GRID_DECIMALS = 3  # millimetres
 
@@ -34,11 +35,13 @@ class GridExporter(Protocol):
 
     format_name: str
 
-    def export(self, grid: DtmGrid, directory: Path, sidecar: dict[str, object]) -> list[Path]:
+    def export(
+        self, grid: TopographyGrid, directory: Path, sidecar: dict[str, object]
+    ) -> list[Path]:
         """Write the grid and its sidecar."""
         ...
 
-    def read_back(self, directory: Path) -> DtmGrid:
+    def read_back(self, directory: Path) -> TopographyGrid:
         """Read the grid back with an independent reader."""
         ...
 
@@ -58,7 +61,7 @@ class DtmResult:
 class DtmExport:
     """Everything the DTM export produced."""
 
-    grid: DtmGrid
+    grid: TopographyGrid
     mesh: SurfaceMesh
     decimation: Decimation
     results: tuple[DtmResult, ...]
@@ -131,7 +134,7 @@ class ExportDtm:
         )
         return DtmExport(grid, mesh, stats, tuple(results))
 
-    def _grid_description(self, grid: DtmGrid) -> dict[str, object]:
+    def _grid_description(self, grid: TopographyGrid) -> dict[str, object]:
         return {
             "axes": "mine-grid X (east) and Y (north); the grid is axis-aligned in the mine grid, "
             "not in UTM",
@@ -144,7 +147,7 @@ class ExportDtm:
             "rows": grid.ny,
         }
 
-    def _sidecar(self, grid: DtmGrid, stats: Decimation) -> dict[str, object]:
+    def _sidecar(self, grid: TopographyGrid, stats: Decimation) -> dict[str, object]:
         return {
             "description": "DTM in the local mine grid; synthetic, fictional",
             "mine_grid_definition": {
@@ -159,7 +162,7 @@ class ExportDtm:
         }
 
     def _summary(
-        self, grid: DtmGrid, stats: Decimation, results: Sequence[DtmResult]
+        self, grid: TopographyGrid, stats: Decimation, results: Sequence[DtmResult]
     ) -> dict[str, object]:
         return {
             "description": "DTM in the local mine grid; synthetic, fictional",
