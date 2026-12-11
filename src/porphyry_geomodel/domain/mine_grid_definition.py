@@ -104,7 +104,7 @@ class MineGridDefinition:
         )
 
     def wkt2(self) -> str:
-        """WKT2 (ISO 19162:2019) engineering CRS of the mine grid, metres, X east, Y north, RL up."""
+        """WKT2 (ISO 19162:2019) engineering CRS: metres, X east, Y north, RL up."""
         t = self.transform
         remark = (
             f"Local mine grid tied to {self.utm_name} (EPSG:{self.utm_epsg}) by a least-squares "

@@ -12,6 +12,7 @@ from porphyry_geomodel.interfaces import (
     estimation_cli,
     geomodel_cli,
     gis_cli,
+    mine_grid_cli,
     notebooks_cli,
     site_cli,
     validation_cli,
@@ -100,6 +101,7 @@ def composite(config: ConfigOption = DEFAULT_CONFIG) -> None:
 geomodel_cli.register(app)
 estimation_cli.register(app)
 gis_cli.register(app)
+mine_grid_cli.register(app)
 site_cli.register(app)
 validation_cli.register(app)
 notebooks_cli.register(app)
@@ -119,6 +121,7 @@ def run_all(config: ConfigOption = DEFAULT_CONFIG) -> None:
     geomodel_cli.viz(config)
     geomodel_cli.interop(config)
     gis_cli.run_chain(config)
+    mine_grid_cli.minegrid(config)
 
 
 if __name__ == "__main__":  # pragma: no cover

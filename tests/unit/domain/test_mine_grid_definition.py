@@ -72,19 +72,22 @@ def test_wkt2_is_a_three_axis_engineering_crs() -> None:
     wkt = _definition().wkt2()
     assert wkt.startswith('ENGCRS["Test mine grid (synthetic)"')
     assert wkt.count("AXIS[") == 3
-    assert "reduced level" in wkt and "LENGTHUNIT" in wkt
+    assert "reduced level" in wkt
+    assert "LENGTHUNIT" in wkt
 
 
 def test_dict_holds_parameters_errors_control_points_and_residuals() -> None:
     d = _definition()
     data = json.loads(json.dumps(d.to_dict()))  # JSON-serialisable
     h = data["helmert"]
-    assert h["scale"] == d.fit.scale and h["rotation_deg"] == d.fit.rotation_deg
+    assert h["scale"] == d.fit.scale
+    assert h["rotation_deg"] == d.fit.rotation_deg
     assert h["a"] == pytest.approx(d.fit.scale * math.cos(math.radians(d.fit.rotation_deg)))
     assert h["b"] == pytest.approx(d.fit.scale * math.sin(math.radians(d.fit.rotation_deg)))
     assert (h["tx_m"], h["ty_m"]) == (d.fit.tx, d.fit.ty)
     se = data["standard_errors"]
-    assert se["scale"] == d.fit.scale_sd and se["rotation_deg"] == d.fit.rotation_sd_deg
+    assert se["scale"] == d.fit.scale_sd
+    assert se["rotation_deg"] == d.fit.rotation_sd_deg
     assert se["degrees_of_freedom"] == 2 * 5 - 4
     assert se["sigma0_m"] == d.fit.sigma0_m
     assert len(data["control_points"]) == 5
