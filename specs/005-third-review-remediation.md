@@ -78,7 +78,7 @@ design of the walls against a constraint boundary.
 |---|---|---|
 | AC84 | Done (workstream A) | DTM ground, 10 m grid (ADR-0028): topography RMSE 0.60 m against 24.1 m; collar RL minus DTM mean +0.05 m, RMS 0.78 m; lithology 97.27 / 98.33 % (logs / truth), was 97.35 / 98.41 %; stock F1 0.849; unconstrained statement 60 Mt (was 57 Mt). Tests: `test_topography.py`, `test_dtm_topography.py`, `test_geomodel_usecases.py` |
 | AC85 | Done (workstream A) | ADR-0027: statement inside the constrained shell, 31 Mt at 0.22 % Cu, 0.23 g/t Au (67 kt Cu, 224 koz Au); the river buffer alone removes 29 Mt reported (79 kt Cu, 250 koz Au); the other three lose nothing on the default data. Tests: `test_pit.py` (hand-checkable section), `test_pit_constraint_report.py`, `test_pit_constraint_mask.py`, `test_pit_shell_report.py` |
-| AC86 | Done (workstream A) | `bm_pit_shell_pl`, `bm_pit_floor_pl3d`, both outlines on `01_permit_a3`; `pit_shell_overlap` / `v_pit_shell_overlap` tested live in the `postgis` job (CI_RUN_PLACEHOLDER); standards check 40 layers, 0 violations |
+| AC86 | Done (workstream A) | `bm_pit_shell_pl`, `bm_pit_floor_pl3d`, both outlines on `01_permit_a3`; `pit_shell_overlap` / `v_pit_shell_overlap` tested live in the `postgis` job (CI run 48703243673, 21 live tests passed); standards check 40 layers, 0 violations |
 | AC87 | Done (workstream A) | Methodology Sections 5, 9 and 10; limitations; TD-001 updated, TD-027 and TD-028 opened; ADR-0027, ADR-0028; README statement row and constraint line; CHANGELOG |
 | AC88 | Open (workstream B) | |
 | AC89 | Open (workstream B) | |
