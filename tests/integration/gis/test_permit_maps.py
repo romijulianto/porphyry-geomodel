@@ -351,11 +351,20 @@ def test_permit_sheet_draws_the_overlays_and_the_overlap_table(
         original(self, handles, *args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(A3Sheet, "legend", record)
+    scales: list[int] = []
+    original_extent = A3Sheet.set_extent
+
+    def spy(self: A3Sheet, *args: object, **kwargs: object) -> int:
+        scales.append(original_extent(self, *args, **kwargs))  # type: ignore[arg-type]
+        return scales[-1]
+
+    monkeypatch.setattr(A3Sheet, "set_extent", spy)
     renderer = MapRenderer(
         conv, tmp_path / "maps", None, 40, 30, date(2026, 1, 1), overlap_text=report.to_text()
     )
     written = renderer.permit_map(data, permit)
     assert {p.suffix for p in written} == {".pdf", ".png"}
+    assert scales == [10000]  # the 2.5 km permit fills the sheet at 1:10,000, not 1:20,000
     joined = "\n".join(legend_labels)
     assert "PPKH" in joined
     assert "Persetujuan Penggunaan Kawasan Hutan" in joined  # abbreviation spelled out (AC100d)

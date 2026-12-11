@@ -111,17 +111,28 @@ def test_the_scale_bar_is_a_round_number_of_metres_whose_paper_length_matches(sc
     mantissa = length_m / 10 ** np.floor(np.log10(length_m))
     assert round(mantissa, 6) in (1.0, 2.0, 5.0)
     assert 40.0 <= paper_mm <= 100.0
+    assert scale_bar_length(scale, 50.0)[1] >= 40.0
 
 
-def test_the_drawn_scale_bar_states_the_ratio_and_its_paper_length(conv: PyprojCrsChain) -> None:
+def test_the_drawn_scale_bar_is_true_at_a3_and_states_the_ratio_and_its_paper_length(
+    conv: PyprojCrsChain,
+) -> None:
     sheet = _sheet(conv)
     sheet.finish_map()
+    sheet.title_block()
     length_m, paper_mm = sheet.scale_bar
-    texts = [t.get_text() for t in sheet.ax.texts]
-    assert any(f"1:{sheet.scale:,}" in t and f"{paper_mm:.0f} mm" in t for t in texts), texts
+    assert sheet.scale_axes is not None
+    texts = [t.get_text() for t in sheet.scale_axes.texts]
+    assert any(f"{paper_mm:.0f} mm" in t and f"1:{sheet.scale:,}" in t for t in texts), texts
     assert any(t.startswith(f"{length_m:,.0f}") for t in texts), texts
-    bar_width = sum(p.get_width() for p in sheet.ax.patches if p.get_gid() == "scale_bar")
+    bar_width = sum(p.get_width() for p in sheet.scale_axes.patches if p.get_gid() == "scale_bar")
     assert bar_width == pytest.approx(length_m)
+    # the axes are paper_mm wide on the A3 page and span length_m metres: true to scale
+    sheet.fig.canvas.draw()
+    box = sheet.scale_axes.get_window_extent()
+    width_mm = box.width / sheet.fig.dpi * 25.4
+    assert width_mm == pytest.approx(paper_mm, rel=1e-3)
+    assert length_m / (width_mm / 1000.0) == pytest.approx(sheet.scale, rel=1e-3)
     plt.close(sheet.fig)
 
 
@@ -215,3 +226,23 @@ def test_no_retired_term_appears_in_the_map_code() -> None:
     for source in root.glob("*.py"):
         text = source.read_text(encoding="utf-8").lower()
         assert not any(term in text for term in FORBIDDEN_TERMS), source.name
+
+
+def test_the_orientation_note_is_written_next_to_the_maps_for_the_qgis_script(
+    tmp_path: Path,
+) -> None:
+    import json
+
+    from porphyry_geomodel.infrastructure.maps.sheet import OrientationNote
+
+    note = OrientationNote(0.286, 0.0718, 27.0, "2026-12-10", "WMM-2025", "Synthetic terrain")
+    path = note.write_json(tmp_path / "maps" / "orientation.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data == {
+        "declination_deg": 0.286,
+        "convergence_deg": 0.0718,
+        "mine_rotation_deg": 27.0,
+        "date": "2026-12-10",
+        "model": "WMM-2025",
+        "topography": "Synthetic terrain",
+    }

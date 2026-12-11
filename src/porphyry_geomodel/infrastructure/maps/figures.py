@@ -43,6 +43,10 @@ FOREST_STYLES = (
     ("HP", "#6fb36f", "//", "Production forest, PPKH held (synthetic)"),
     ("HL", "#2e7d32", "xx", "Protection forest, open-pit mining prohibited (synthetic)"),
 )
+GRID_HANDLES = (
+    Line2D([], [], color="#8c8c8c", lw=0.8, label="UTM grid, SRGI2013 / UTM 50S (m)"),
+    Line2D([], [], color="#1f5fa8", ls="--", lw=0.9, label="Graticule SRGI2013 (DMS)"),
+)
 PLAN_STYLES = (
     ("MIN", "#c76a00", "Spatial plan: mining zone (synthetic)"),
     ("PLANT", "#6b8e23", "Spatial plan: plantation zone (synthetic)"),
@@ -268,7 +272,7 @@ class MapRenderer:
         """Permit boundary, numbered vertices, collars and the coordinate table."""
         sheet = self._sheet("Exploration permit map", f"Permit {permit.permit_id}", "01 / 03")
         ax = sheet.ax
-        sheet.set_extent(_bounds(data.permit), margin=0.12)
+        sheet.set_extent(_bounds(data.permit), margin=0.02)
         overlay_handles = self._draw_overlays(ax, data)
         data.permit.plot(ax=ax, facecolor="none", edgecolor="#b00020", linewidth=2.2, zorder=3.8)
         if len(data.collars):
@@ -311,7 +315,7 @@ class MapRenderer:
                     markersize=4,
                     label="Drillhole collar",
                 ),
-                Line2D([], [], color="#7a7a7a", ls="--", lw=0.6, label="Graticule SRGI2013"),
+                *GRID_HANDLES,
                 *overlay_handles,
                 Line2D([], [], color="none", label=PPKH_NOTE),
             ],
@@ -405,6 +409,7 @@ class MapRenderer:
                     label="Soil sample (Au ppb)",
                 ),
                 Line2D([], [], color="#b00020", ls="--", lw=1.4, label="Permit boundary"),
+                *GRID_HANDLES,
             ],
             (RIGHT, 0.470, RIGHT_W, 0.175),
         )
@@ -512,6 +517,7 @@ class MapRenderer:
                     [], [], marker="o", color="black", ls="", markersize=4, label="Drillhole collar"
                 ),
                 Line2D([], [], color="#b00020", ls="--", lw=1.4, label="Permit boundary"),
+                *GRID_HANDLES,
             ],
             (RIGHT, 0.505, RIGHT_W, 0.14),
         )

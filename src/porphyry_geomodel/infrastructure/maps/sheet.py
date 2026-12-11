@@ -6,10 +6,11 @@ DejaVu Sans (shipped with matplotlib) and embedded in the PDF as TrueType, so th
 depend on a font installed on the reader's machine.
 """
 
+import json
 import math
 import textwrap
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
@@ -54,6 +55,8 @@ SHEET_RC: dict[str, object] = {
     "pdf.fonttype": 42,
     "ps.fonttype": 42,
 }
+#: The scale bar sits in the title block's scale cell, so its paper length is at most this (mm).
+SCALE_BAR_MAX_MM = 50.0
 PDF_METADATA: dict[str, str | None] = {
     "Creator": "porphyry-geomodel (matplotlib)",
     "Subject": "Synthetic data, fictional location",
@@ -89,6 +92,12 @@ class OrientationNote:
     model: str
     topography: str
 
+    def write_json(self, path: Path) -> Path:
+        """Write the angles beside the maps; the QGIS build script reads them from here."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
+        return path
+
 
 def fit_extent(
     bounds: tuple[float, float, float, float], margin: float = 0.08
@@ -115,7 +124,7 @@ def fit_extent(
     return (cx - half_w, cx + half_w), (cy - half_h, cy + half_h), scale
 
 
-def scale_bar_length(scale: int, max_paper_mm: float = 100.0) -> tuple[float, float]:
+def scale_bar_length(scale: int, max_paper_mm: float = 50.0) -> tuple[float, float]:
     """Length of the scale bar in metres (1, 2 or 5 times a power of ten) and on paper in mm.
 
     The longest round length that does not exceed ``max_paper_mm`` on paper at ``scale``.
@@ -142,25 +151,26 @@ class A3Sheet:
         self.ax: Axes = self.fig.add_axes(MAP_RECT)
         self.scale = 0
         self.scale_bar: tuple[float, float] = (0.0, 0.0)
+        self.scale_axes: Axes | None = None
 
     # ------------------------------------------------------------------ map frame
     def set_extent(self, bounds: tuple[float, float, float, float], margin: float = 0.08) -> int:
         """Fix the limits and return the scale denominator."""
         xlim, ylim, self.scale = fit_extent(bounds, margin)
+        self.scale_bar = scale_bar_length(self.scale, SCALE_BAR_MAX_MM)
         self.ax.set_xlim(xlim)
         self.ax.set_ylim(ylim)
         self.ax.set_aspect("equal", adjustable="box")
         return self.scale
 
     def finish_map(self, *, mine_grid_rotation_deg: float | None = None) -> None:
-        """Grid, graticule, scale bar, north arrow and the disclaimer box."""
+        """Grid, graticule, north arrow and the disclaimer box (the scale bar is in the title block)."""
         ax = self.ax
         ax.tick_params(labelsize=7, direction="in", top=False, right=False)
         ax.set_xlabel("Easting (m), SRGI2013 / UTM zone 50S", fontsize=7)
         ax.set_ylabel("Northing (m)", fontsize=7)
         self._utm_grid()
         self._graticule()
-        self._scale_bar()
         self._north_arrow(mine_grid_rotation_deg)
         ax.text(
             0.5,
@@ -199,59 +209,6 @@ class A3Sheet:
             line.set_gid("utm_grid")
         ax.set_xlim(x0, x1)
         ax.set_ylim(y0, y1)
-
-    def _scale_bar(self) -> None:
-        """Two-segment bar of a round length, true at A3, with the ratio stated under it."""
-        ax = self.ax
-        length_m, paper_mm = scale_bar_length(self.scale)
-        self.scale_bar = (length_m, paper_mm)
-        (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
-        left, base = x0 + 0.03 * (x1 - x0), y0 + 0.045 * (y1 - y0)
-        bar_h = 1.8 / 1000.0 * self.scale  # 1.8 mm on paper
-        ax.add_patch(
-            Rectangle(
-                (left - 0.01 * (x1 - x0), base - 0.032 * (y1 - y0)),
-                length_m + 0.04 * (x1 - x0),
-                bar_h + 0.085 * (y1 - y0),
-                facecolor="white",
-                edgecolor="none",
-                alpha=0.85,
-                zorder=7,
-            )
-        )
-        half = length_m / 2.0
-        for i, colour in enumerate(("black", "white")):
-            seg = Rectangle(
-                (left + i * half, base),
-                half,
-                bar_h,
-                facecolor=colour,
-                edgecolor="black",
-                lw=0.8,
-                zorder=8,
-            )
-            seg.set_gid("scale_bar")
-            ax.add_patch(seg)
-        for i in range(3):
-            value = i * half
-            ax.text(
-                left + value,
-                base + bar_h * 1.4,
-                f"{value:,.0f}" + (" m" if i == 2 else ""),
-                ha="center",
-                va="bottom",
-                fontsize=7,
-                zorder=9,
-            )
-        ax.text(
-            left,
-            base - bar_h * 0.6,
-            f"Scale 1:{self.scale:,} at A3 (bar = {paper_mm:.0f} mm on paper)",
-            ha="left",
-            va="top",
-            fontsize=6.5,
-            zorder=9,
-        )
 
     def _north_arrow(self, rotation_deg: float | None) -> None:
         ax = self.ax
@@ -357,8 +314,8 @@ class A3Sheet:
             fontsize=size,
             title=title,
             title_fontsize=size + 1,
-            borderpad=0.8,
-            labelspacing=0.7,
+            borderpad=0.6,
+            labelspacing=0.5,
         )
         leg.get_frame().set_edgecolor("black")
 
@@ -466,14 +423,14 @@ class A3Sheet:
 
     # ------------------------------------------------------------------ title block
     def title_block(self) -> None:
-        """Bottom strip: title, sheet, scale, CRS and grid note, data source, date, disclaimer."""
+        """Bottom strip: title, sheet, scale and bar, CRS and grid note, data source, date."""
         f, info = self.fig, self.info
         y0, h = 0.022, 0.100
         cells = [
-            (0.020, 0.300, "TITLE"),
-            (0.320, 0.070, "SHEET"),
-            (0.390, 0.090, "SCALE (A3)"),
-            (0.480, 0.300, "COORDINATE SYSTEM AND GRIDS"),
+            (0.020, 0.290, "TITLE"),
+            (0.310, 0.060, "SHEET"),
+            (0.370, 0.130, "SCALE (A3)"),
+            (0.500, 0.280, "COORDINATE SYSTEM AND GRIDS"),
             (0.780, 0.130, "DATA SOURCE"),
             (0.910, 0.070, "DATE"),
         ]
@@ -486,14 +443,15 @@ class A3Sheet:
         f.text(
             0.024, y0 + 0.020, "\n".join(textwrap.wrap(info.project, 62)), fontsize=6.5, va="bottom"
         )
-        f.text(0.324, y0 + h - 0.040, info.sheet, fontsize=11, fontweight="bold", va="top")
-        f.text(0.394, y0 + h - 0.040, f"1:{self.scale:,}", fontsize=12, fontweight="bold", va="top")
+        f.text(0.314, y0 + h - 0.040, info.sheet, fontsize=10, fontweight="bold", va="top")
+        f.text(0.374, y0 + h - 0.034, f"1:{self.scale:,}", fontsize=12, fontweight="bold", va="top")
+        self._scale_bar_axes(y0)
         grid = GRID_INTERVAL_M.get(self.scale, 0)
         notes = (
-            f"{UTM_NOTE}\n{info.crs_note}\nGrid lines every {grid:,} m (grey). "
+            f"{UTM_NOTE}\n{info.crs_note}\nGrid lines every {grid:,} m (grey).\n"
             "Graticule (blue, dashed): SRGI2013 (EPSG:9470), degrees, minutes, seconds."
         )
-        f.text(0.484, y0 + h - 0.024, notes, fontsize=5.8, va="top", linespacing=1.35)
+        f.text(0.504, y0 + h - 0.024, notes, fontsize=5.8, va="top", linespacing=1.35)
         f.text(
             0.784,
             y0 + h - 0.024,
@@ -513,6 +471,42 @@ class A3Sheet:
             ha="center",
             va="bottom",
         )
+
+    def _scale_bar_axes(self, y0: float) -> None:
+        """Two-segment bar of a round length, drawn at A3 size in the title block's scale cell.
+
+        The axes are ``paper_mm`` wide on the page and span ``length_m`` metres, so one millimetre
+        of the bar is ``scale`` millimetres on the ground, true on a 1:1 print of the sheet.
+        """
+        length_m, paper_mm = self.scale_bar
+        ax = self.fig.add_axes((0.376, y0 + 0.020, paper_mm / A3_MM[0], 3.0 / A3_MM[1]))
+        ax.set_xlim(0.0, length_m)
+        ax.set_ylim(0.0, 1.0)
+        ax.axis("off")
+        half = length_m / 2.0
+        for i, colour in enumerate(("black", "white")):
+            seg = Rectangle((i * half, 0.0), half, 1.0, facecolor=colour, edgecolor="black", lw=0.8)
+            seg.set_gid("scale_bar")
+            ax.add_patch(seg)
+        for i in range(3):
+            value = i * half
+            ax.text(
+                value,
+                1.35,
+                f"{value:,.0f}" + (" m" if i == 2 else ""),
+                ha="right" if i == 2 else "center",
+                va="bottom",
+                fontsize=7,
+            )
+        ax.text(
+            0.0,
+            -0.6,
+            f"Bar = {paper_mm:.0f} mm on A3 (1:{self.scale:,})",
+            ha="left",
+            va="top",
+            fontsize=6.5,
+        )
+        self.scale_axes = ax
 
     # ------------------------------------------------------------------ output
     def save(
