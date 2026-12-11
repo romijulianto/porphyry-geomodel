@@ -61,6 +61,11 @@ flowchart TB
   `StructuralModeller`, `VariogramFitter`, `GradeEstimator`, `BlockModelStore`, `Renderer`,
   `MapPublisher`, `ExternalDataSource`. Validation rules are small strategy classes behind a
   `ValidationRule` protocol, so a rule is added without touching the validator (open/closed).
+  Phase 4 adds the pit-shell constraints and layers (`pit_constraints.py`, `BuildPitShellLayers`,
+  ADR-0027), the DTM as the model ground (ADR-0028), the mine-grid export (`ExportConstraints`,
+  `ExportDtm`, ADR-0029, sharing the ring transform and the DTM grid with the pit shell, ADR-0033),
+  classification evidence per block (ADR-0030), the assay store with umpire review (ADR-0031) and
+  the cartographic sheet conventions (ADR-0032).
 - **infrastructure**: adapters implementing the ports: `CsvDrillholeRepository`,
   `GeoPackageRepository`, `PostgisRepository` (optional extra), `GempyModeller`,
   `GstoolsVariogramFitter`, `LocalOrdinaryKriging` (scipy KD-tree neighbourhood, vectorised
@@ -69,8 +74,8 @@ flowchart TB
   `UsgsDownloader`, `SyntheticPorphyryGenerator`, and the static-site builder (`infrastructure/site/`,
   Jinja2 templates in `site/templates/`, a small Markdown converter, glTF export for the 3D viewer).
 - **interfaces**: `pgm` Typer CLI (`synth`, `validate`, `qaqc`, `curate`, `composite`, `model`,
-  `blockmodel`, `estimate`, `report`, `interop`, `crs`, `geochem`, `gis`, `target`, `maps`, `field`,
-  `standards`, `viz`, `site`, `all`) and a composition root that wires adapters into use cases from a pydantic
+  `blockmodel`, `estimate`, `report`, `interop`, `crs`, `geochem`, `gis`, `target`, `external`,
+  `maps`, `minegrid`, `field`, `standards`, `viz`, `site`, `blind`, `notebooks`, `all`) and a composition root that wires adapters into use cases from a pydantic
   settings object loaded from `configs/*.yaml`.
 
 Principles: single responsibility per use case and adapter; dependency inversion through ports;
@@ -125,7 +130,7 @@ porphyry-geomodel/
 ├─ configs/{default.yaml,ci-small.yaml}
 ├─ data/{external,raw,processed}/        # raw = synthetic output; processed git-ignored
 ├─ docs/{architecture.md,methodology.md,data-dictionary.md,limitations.md,tech-debt.md,adr/,figures/}
-├─ gis/{styles/*.qml, qgis/porphyry-geomodel.qgz (optional, built with QGIS 4 if present)}
+├─ gis/{styles/*.qml, qgis/porphyry_geomodel.qgz (optional, built with QGIS 4 if present)}
 ├─ notebooks/walkthrough.ipynb           # narrative tour that calls the use cases
 ├─ docker/compose.postgis.yml
 ├─ .github/workflows/{ci.yml,pages.yml}

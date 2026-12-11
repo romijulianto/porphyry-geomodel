@@ -161,7 +161,7 @@ Leapfrog, Micromine, Datamine and Surpac imports; axis-aligned in the mine grid.
 ## 5. Project GeoPackage (`outputs/gis/porphyry_geomodel.gpkg`)
 
 Every layer has a row in `meta_layer` (`layer_name, title, source, crs_epsg, created, synthetic,
-license, geometry_type, n_features`). Counts below are from the default configuration.
+license, geometry_type, n_features`); `n_features` holds the count of each layer on the run that wrote it.
 
 The drillhole layers and tables hold the **curated** database (all 120 holes: the two holes
 without a survey are kept with their planned orientation and `survey_confidence = LOW`), never the raw one. `pgm gis` reads `data/processed/curated/` and stops
@@ -237,7 +237,7 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 | north reference | `MAG`, `TRUE`, `GRID`, `MINE` |
 | spatial-plan zone | `MIN`, `PLANT`, `PROT`, `SETTLE` |
 | parcel holder | `COMMUNITY`, `PLANTATION_LEASE` |
-| estimation domain | `POR_HYP`, `HALO_HYP`, `SUPERGENE`, `OXIDE`, `LEACHED`, `WASTE` (dyke, not estimated) |
+| estimation domain | `POR_HYP`, `HALO_PROX`, `HALO_HYP`, `SUPERGENE`, `OXIDE`, `LEACHED`, `WASTE` (dyke, not estimated) |
 | resource class (illustrative) | `Indicated`, `Inferred`; `Measured` is never assigned |
 
 ## 7. PostGIS (`sql/postgis/`)

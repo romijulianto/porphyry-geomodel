@@ -7,7 +7,7 @@ run with the Python that ships with QGIS, not with `uv`.
 
 | File | What it is |
 |---|---|
-| `porphyry_geomodel.qgz` | The QGIS project: 14 GeoPackage layers and the prospectivity raster, styled, in groups; two map themes (`permit_overview`, `target_atlas`); the layouts below |
+| `porphyry_geomodel.qgz` | The QGIS project: 15 GeoPackage layers (among them `bm_pit_shell_pl`, the unconstrained and the constrained pit shell) and the prospectivity raster, styled, in groups; two map themes (`permit_overview`, `target_atlas`); the layouts below |
 | layout `permit_a3` | A3 landscape permit map at the standard scale 1:10,000: title block (project, sheet, scale ratio, CRS and grids, source, date), legend, scale bar, north arrow and north diagram (true, grid, magnetic and mine north), SRGI2013 / UTM 50S grid (every 500 m, grey) beside a DMS graticule (SRGI2013 geographic, every 30", blue dashed), permit corner table, "SYNTHETIC DATA" disclaimer |
 | layout `target_atlas_a3` | The same furniture with an atlas: one page per row of `target_drill_pl`, sorted by rank, each page zoomed to its target and snapped to a predefined standard scale (the project's scale list), grid spacing following the page's scale, with the target facts and rationale |
 | `renders/` | The layouts rendered from the project: `permit_a3.pdf` and `target_atlas_a3.pdf` (the vector print files, DejaVu Sans embedded) and PNG previews at 110 dpi: `permit_a3.png`, `atlas_<target>.png` (one per target) |

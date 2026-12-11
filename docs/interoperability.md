@@ -175,7 +175,7 @@ confirmed either; import one layer first and look at it.
 
 **Tolerance.** The read-back X, Y, taken back to UTM through the inverse transformation, equal the
 source ring within 1e-6 m (`gis.mine_grid.tolerance_m`), and the read-back Z equals the written Z
-within the same tolerance. On the ci-small run the text formats (six decimals in the mine grid) show
+within the same tolerance. On the default run the text formats (six decimals in the mine grid) show
 0.65 micrometre horizontally and 0.50 micrometre vertically; DXF and OMF, which store doubles, show
 0. A separate test applies the published PROJ pipeline (below) to the source coordinates with pyproj
 and compares it with the DXF vertices read by GDAL: they agree to 1 mm (the test bound), which checks the repository's own transformation code against PROJ.
@@ -204,7 +204,7 @@ two extents overlap, the exported nodes are the model's ground. It is written as
 
 **Decimation, stated.** The TIN keeps every `tin_spacing_m / dtm_spacing_m`-th node (40 m, so every
 fourth node of the 10 m grid) and splits each coarse cell into two triangles; the diagonal is the
-one that fits the source nodes of that cell better. On the ci-small run this keeps 12,864 of 203,073
+one that fits the source nodes of that cell better. On the default run this keeps 12,864 of 203,073
 nodes in 25,270 triangles, and against the source grid nodes the TIN differs by at most 1.62 m
 (RMS 0.48 m). The figures of the current run are in `outputs/interop/dtm/dtm.json` and
 `mine_grid_report.md`; a test interpolates the TIN read back from each file and reproduces the stated
@@ -259,7 +259,7 @@ fitted rotation and scale, and the RL offset. Generic recipe, true for any packa
 3. Heights: RL = orthometric height (above EGM2008) + 1000 m. Ellipsoidal GNSS heights must lose
    the geoid undulation first (about 48 m at the site).
 4. Check on one known point: the control point `CP05` (mine 10039.997 / 20029.991) must come out at
-   UTM 270049.248 / 9780008.572 within the residual of the fit (about 1 cm).
+   UTM 270049.248 / 9780008.572 within the residual of the fit at that point (17 mm; residual RMS 7.7 mm over the five points).
 
 What each vendor documents (read on **2026-12-11**; menu names change between versions, and nothing
 here was run in the packages):

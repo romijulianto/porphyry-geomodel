@@ -89,8 +89,9 @@ Measured on a developer laptop (2026-12-11, shared with other jobs), step by ste
 
 These are the times of the phase-3 integrated run (2026-12-11), every step run separately.
 
-The site is 40 files and 5.5 MB (the two executed notebook pages included), well under the
-GitHub Pages limits. A hosted runner can be
+The site is 37 files and 5.7 MB on the integrated default run of phase 4 (2026-12-11), before
+the two executed notebook pages the Pages build adds (40 files and 5.5 MB with them on the phase-3
+run), well under the GitHub Pages limits. A hosted runner can be
 slower than the laptop, so the build job allows 90 minutes (it allowed 45 for the coarser build
 of about 7.5 minutes). If the build ever approaches that limit, the fault-sensitivity rebuilds
 (`modelling.model.fault.sensitivity`) are the first candidate to move out of the Pages run, and

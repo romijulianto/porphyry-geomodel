@@ -76,7 +76,7 @@ class InjectedDetection:
 
 @dataclass(frozen=True)
 class BlindResult:
-    """The blind defect set of the same run: defects of types the rules were not written for."""
+    """The blind defect set of the same run: defects injected independently of the rules."""
 
     n_detected: int
     n_injected: int

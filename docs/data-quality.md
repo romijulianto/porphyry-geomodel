@@ -90,7 +90,7 @@ lowers the collar by the geoid undulation (about 48 m at the site).
 | recovery_over_100 | 4 | 4 | 100 % | `recovery_out_of_bounds` |
 | merged_long_sample | 4 | 4 | 100 % | `sample_length_outlier` |
 | batch_cu_in_ppm | 3 | 3 | 100 % | `assay_unit_confusion`, `assay_above_bound` |
-| batch_au_in_ppb | 3 | 3 | 100 % | `assay_unit_confusion` |
+| batch_au_in_ppb | 3 | 3 | 100 % | `assay_unit_confusion`, `assay_above_bound` |
 | batch_date_typo | 3 | 3 | 100 % | `reported_before_received` |
 | **cell_decimal_shift** (one Cu x 10) | 4 | **0** | **0 %** | no rule |
 | **duplicated_survey_station** | 4 | **0** | **0 %** | no rule |
@@ -103,9 +103,10 @@ lowers the collar by the geoid undulation (about 48 m at the site).
 
 Issues raised: 328; **false positives: 0**; baseline on the clean data: 0, although the clean data
 now hold 47 magnetite-disturbed magnetic stations (their azimuths stay inside the jump and dogleg
-limits once converted to the mine grid). A second seed (91) gives the same split: 61 of 87, 0
-false positives (367 issues). Measured on the merged phase-3 data (2026-12-11); WS-D measured
-57 of 83 on the earlier schema, without the new type.
+limits once converted to the mine grid). On the phase-3 data a second seed (91) gave the same
+split: 61 of 87, 0 false positives (367 issues). Measured on the integrated default run of spec 005
+(2026-12-11), the same split as on the merged phase-3 data; WS-D measured 57 of 83 on the earlier
+schema, without the new type.
 
 **How to read this.**
 
@@ -142,7 +143,8 @@ deliveries (`tests/unit/application/test_store_rules.py`).
 `v_best_value` in PostGIS): an accepted re-assay beats the original, an umpire or duplicate result is
 never chosen, a quarantined, sentinel or missing result is never chosen. For a sample with no
 re-assay the best value is its original, so compositing receives the same values as before: on the
-default run 15,421 of the 15,451 composites are identical to the run before the store (to 1e-9);
+default run of the assay-store workstream 15,421 of the 15,451 composites were identical to the
+run before the store (to 1e-9);
 the 30 that differ lie in five holes, the ones with a re-assay (`tests/integration/test_assay_store.py`
 proves the same on the small run).
 
@@ -207,7 +209,7 @@ batch are left out):
 The bias that was set (+1.5 % Cu, -2 % Au) lies inside both confidence intervals, so the check
 recovers it; with about 1,400 and 960 pairs a bias of this size is statistically different from zero
 for both elements while staying inside the 5 % limit: the check passes and says so. Au has fewer
-pairs because 480 pairs (against 51 for Cu) lie below five detection limits (0.025 g/t) and are left
+pairs because 481 pairs (against 51 for Cu) lie below five detection limits (0.025 g/t) and are left
 out. A tested case with a
 known bias of 12 % fails the bias limit (`tests/unit/application/test_review_umpire.py`).
 

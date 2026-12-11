@@ -47,7 +47,7 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   only. The late phase `PO2` and the breccia `BRX` are logged but modelled and estimated as part of
   the stock (`POR`), so the block model shows neither the dilution of `PO2` nor the enrichment of
   `BRX`, and the stock domain mixes three grade populations (stock correlation with the true
-  grade 0.55 at block support).
+  grade 0.52 at block support).
 - **The fault is not a GemPy fault object.** The contact picks are unfaulted, modelled and
   refaulted; the fault does not displace the stock in the model. Its plane is interpreted from
   the broken core and the offset host contact (ADR-0024), never taken from the generator; on
@@ -59,15 +59,15 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   a real thin unit.
 - **Stock over-extension (TD-007).** The modelled stock is larger than the true one (precision
   0.75, recall 0.98 against the true geometry), so blocks that are host rock in the truth are
-  estimated as stock, the richest domain. In the stock the kriged mean is 0.316 % Cu against a true
-  0.262 % (about 21 % high; NN 0.331). The mean gate (ADR-0007) compares OK with NN, both of which
+  estimated as stock, the richest domain. In the stock the kriged mean is 0.315 % Cu against a true
+  0.262 % (about 20 % high; NN 0.329). The mean gate (ADR-0007) compares OK with NN, both of which
   inherit the domain model, so it **passes while the bias exists**: it tests the estimator, not
   the geology. Only the comparison with the generator's truth reveals it. The cause is geometric;
   no boundary rule repairs stock volume far from any contact. A stock F1 gate (0.80 on the
   default data, measured 0.85) now fails a regression of the stock geometry; it is set from the
   current result, not as a quality target.
 - **Topography.** The ground surface of the model is the project DTM (ADR-0028), 0.60 m RMSE from
-  the true ground (24.1 m when it was interpolated from the 120 collars). The DTM is synthetic and
+  the true ground (24.1 m when it was interpolated from the 120 collars, ADR-0028). The DTM is synthetic and
   shares the generator's ground plus a smooth 1.2 m error: it carries none of the faults of a real
   DEM (vegetation and building bias, voids, a vertical datum to reconcile, a resolution such as
   DEMNAS's 0.27 arc-second), so the 0.60 m says the workflow uses a DTM correctly, not how well a
@@ -97,10 +97,11 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   and stock blocks with no stock composite within 45 m (half the 90 m drill spacing) keep their
   grade but carry no class (ADR-0026, 9,275 estimated sub-blocks). Under the spacing rule the
   remaining Inferred stock was the deepest stock, +33 % against the truth. Since ADR-0030 Inferred
-  is decided by the variogram and the kriging efficiency: 9.1 Mt of the 57 Mt statement, 99 % of it
-  stock between the holes with a mean Cu kriging efficiency of 0.14, overestimated by 7 % (Indicated
-  +2 %). It grades above Indicated (0.36 against 0.23 % Cu) because the stock carries both the grade
-  and the shortest continuity; read it as a less certain grade that needs infill drilling, not as
+  is decided by the variogram and the kriging efficiency: 2.8 Mt of the 31 Mt statement, all of it
+  stock between the holes with a mean Cu kriging efficiency of 0.13 (Indicated 0.60), overestimated
+  by 7 % (Indicated +2 %). It grades above Indicated (0.36 against 0.21 % Cu) because the stock
+  carries both the grade and the shortest continuity, while Indicated also holds the lower-grade
+  halo near the stock (35 % of it is stock); read it as a less certain grade that needs infill drilling, not as
   a better one. The thresholds are set from the variograms and the KNA, not fitted to the truth
   (TD-032).
 - **Variogram axes and the package export (ADR-0030, TD-031).** Each structure is reported with
@@ -113,9 +114,10 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   supergene blanket on the default data) borrows the model of the best-drilled domain of the same
   geometry, with its sill rescaled to its own variance. The borrowed model was accepted on the
   donor, not on the borrower.
-- **Supergene mean gate on fragile ground (TD-017).** On the spec-004 data the supergene estimate
-  passes the 5 % gate (-1.4 % Cu, -1.2 % Au against the NN mean); on the spec-003 data it missed
-  (-6.2 %, -7.2 %) with the same model and search. It rests on 86 composites in 38 holes, so another
+- **Supergene mean gate on fragile ground (TD-017).** On the integrated default run of spec 005 the
+  supergene estimate passes the 5 % gate (-1.7 % Cu, -0.6 % Au against the NN mean; -1.4 % and
+  -1.2 % on the spec-004 data); on the spec-003 data it missed (-6.2 %, -7.2 %) with the same model
+  and search. It rests on 86 composites in 38 holes, so another
   seed or a few holes could move it back outside. The secondary-sulphide class carries 0.79 Mt of the
   31 Mt statement (default run of spec 005, 2026-12-11).
 - **Two contacts are profiled.** The stock / proximal-halo contact is hard and the proximal /
@@ -127,8 +129,8 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   the holes the kriging efficiency of that block is only 0.13; the classification, not the block
   size, carries those blocks. No change-of-support correction to a selective mining unit and no
   conditional simulation (TD-002): the grade-tonnage curve is a curve of estimated blocks.
-- **IDW matches OK on the error against the truth** (+1.1 % Cu and +1.0 % Au RMSE over all
-  domains on the integrated run). OK is kept for
+- **IDW matches OK on the error against the truth** (+1.2 % Cu and +0.8 % Au RMSE over all
+  domains on the integrated default run of spec 005). OK is kept for
   its kriging variance, slope of regression and kriging efficiency, which drive the classification,
   not for a lower error.
 - **Percentile caps in the composite file (TD-016).** `pgm composite` still writes 99.5th-percentile
