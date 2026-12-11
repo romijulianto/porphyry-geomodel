@@ -107,7 +107,7 @@ def test_overlap_per_class_matches_the_pipeline_table(
 def test_pit_shell_overlap_with_each_constraint_matches_the_pipeline(
     postgis_loaded: PostgisLoader, full_layers: list[LayerData]
 ) -> None:
-    """Spec 005 AC86: ``v_pit_shell_overlap`` against the hectares the pipeline stored."""
+    """Spec 005 AC86: ``pit_shell_overlap`` and its view against the pipeline's hectares."""
     layer = _layer(full_layers, "bm_pit_shell_pl")
     expected: dict[tuple[str, str], float] = {}
     for i, shell_id in enumerate(layer.columns["shell_id"]):
@@ -123,6 +123,8 @@ def test_pit_shell_overlap_with_each_constraint_matches_the_pipeline(
     keys = OVERLAP_FIELDS.values()
     assert min(expected[(UNCONSTRAINED, k)] for k in keys) > 1.0  # every layer is crossed
     assert max(expected[(CONSTRAINED, k)] for k in keys) < OVERLAP_TOLERANCE_HA  # and cleared
+    one = _query(postgis_loaded, "SELECT * FROM geodb.pit_shell_overlap('CONSTRAINED')")
+    assert {(str(r[0]), str(r[1])) for r in one} == {k for k in expected if k[0] == CONSTRAINED}
     areas = _query(
         postgis_loaded,
         "SELECT shell_id, area_ha, ST_Area(ST_Transform(geom, 4326)::geography) / 1e4 "
