@@ -48,6 +48,7 @@ from enum import StrEnum
 import numpy as np
 from numpy.typing import NDArray
 
+from porphyry_geomodel.domain.assay_store import BestValue, ResultType
 from porphyry_geomodel.domain.database import DrillholeDatabase
 from porphyry_geomodel.domain.drillhole import (
     Assay,
@@ -60,10 +61,17 @@ from porphyry_geomodel.domain.drillhole import (
 from porphyry_geomodel.domain.geomagnetic import GeomagneticReference
 from porphyry_geomodel.domain.grades import DetectionLimits
 from porphyry_geomodel.domain.qaqc_actions import (
+    BatchAssessment,
     FailedBatchPolicy,
     QaqcLimits,
+    ReassayRequest,
     assess_batches,
     reassay_requests,
+)
+from porphyry_geomodel.domain.store_curation import (
+    ReassayChange,
+    build_store,
+    treat_extra_results,
 )
 from porphyry_geomodel.domain.survey_qc import (
     MagneticQcLimits,
@@ -154,6 +162,16 @@ REGISTER_RULES: dict[str, tuple[str, QueryStatus, str]] = {
         QueryStatus.OPEN,
         "values kept and flagged failed_batch; re-assay requested",
     ),
+    "failed_batch_reassayed": (
+        "laboratory",
+        QueryStatus.CLOSED,
+        "re-assay accepted: its values replace the failed batch's values in the extract",
+    ),
+    "blank_adjacent_reassayed": (
+        "laboratory",
+        QueryStatus.CLOSED,
+        "re-assay accepted: its values replace the flagged neighbours' values in the extract",
+    ),
     "flag_blank_adjacent": (
         "laboratory",
         QueryStatus.OPEN,
@@ -240,6 +258,8 @@ class CurationResult:
     n_holes_in: int = 0
     queries: tuple[Query, ...] = ()
     extract: ExtractInfo = ExtractInfo(1, None)
+    best_values: tuple[BestValue, ...] = ()  # the value each sample and element contributes
+    reassay_changes: tuple[ReassayChange, ...] = ()  # what the accepted re-assays change
 
     def counts_by_rule(self) -> dict[str, int]:
         """Number of logged actions per rule."""
@@ -310,13 +330,50 @@ def curate_database(
     liths = _repair_intervals("lithology", liths, depth, log)
     assays = _rename_duplicate_sample_ids(assays, database, log)
     assays = tuple(_repair_values(a, params.detection_limits, log) for a in assays)
-    assays = _apply_qaqc(replace(database, assays=assays), params, log)
+    reported = {a.sample_id: a for a in assays}
+    checked = replace(database, assays=assays)
+    assessment = assess_batches(checked, params.qaqc_limits)
+    requests = reassay_requests(checked, assessment, params.qaqc_limits)
+    dl = params.detection_limits
+    extra = treat_extra_results(
+        database.results,
+        frozenset(assessment.failed_batches),
+        params.failed_batch_policy,
+        {"cu": dl.cu_pct, "au": dl.au_ppm},
+    )
+    log.extend(CurationAction(*n) for n in extra.notes)
+    assays = _apply_qaqc(checked, params, log, assessment, requests, extra.covered)
     collars, surveys = _disturbed_magnetic_stations(collars, surveys, params, log)
     collars, surveys = _planned_orientation(collars, surveys, log)
     curated = replace(database, collars=collars, surveys=surveys, assays=assays, lithologies=liths)
     curated = _prune_dependents(curated)
+    best: tuple[BestValue, ...] = ()
+    changes: tuple[ReassayChange, ...] = ()
+    if database.results:
+        originals = {
+            r.result_id: r for r in database.results if r.result_type is ResultType.ORIGINAL
+        }
+        outcome = build_store(
+            curated.assays,
+            reported,
+            originals,
+            database.dispatches,
+            extra,
+            {r.sample_id: r.reason for r in requests},
+        )
+        curated = replace(
+            curated,
+            assays=outcome.assays,
+            samples=outcome.samples,
+            dispatches=outcome.dispatches,
+            results=outcome.results,
+        )
+        best, changes = outcome.best, outcome.changes
     excluded = _find_excluded(curated)
     curated = _remove_holes(curated, {e.hole_id for e in excluded})
+    kept_ids = {a.sample_id for a in curated.assays}
+    best = tuple(b for b in best if b.sample_id in kept_ids)
+    changes = tuple(c for c in changes if c.sample_id in kept_ids)
     extract = ExtractInfo(params.extract_version, params.extract_date or _data_cutoff(database))
     actions = tuple(log)
     return CurationResult(
@@ -326,6 +383,8 @@ def curate_database(
         n_holes_in=n_in,
         queries=register_queries(actions, extract.extract_date),
         extract=extract,
+        best_values=best,
+        reassay_changes=changes,
     )
 
 
@@ -533,12 +592,19 @@ def _repair_values(a: Assay, limits: DetectionLimits, log: list[CurationAction])
 
 
 def _apply_qaqc(
-    database: DrillholeDatabase, params: CurationParams, log: list[CurationAction]
+    database: DrillholeDatabase,
+    params: CurationParams,
+    log: list[CurationAction],
+    assessment: BatchAssessment,
+    requests: tuple[ReassayRequest, ...],
+    covered: frozenset[str] = frozenset(),
 ) -> tuple[Assay, ...]:
-    """Failed batches, blank neighbours and CRM mislabels act on the extract (see module doc)."""
-    limits = params.qaqc_limits
-    assessment = assess_batches(database, limits)
-    requests = reassay_requests(database, assessment, limits)
+    """Failed batches, blank neighbours and CRM mislabels act on the extract (see module doc).
+
+    ``covered`` holds the samples whose accepted re-assay supplies the extract value (the
+    best-value step of ``domain.store_curation``): a batch or a blank whose samples are all
+    covered is logged as re-assayed (a closed query), the others stay open.
+    """
     failed = set(assessment.failed_batches)
     quarantine = params.failed_batch_policy is FailedBatchPolicy.QUARANTINE
     adjacent = {r.sample_id: r for r in requests if r.reason == "blank_adjacent"}
@@ -559,28 +625,41 @@ def _apply_qaqc(
         out.append(a)
     for batch in assessment.failed_batches:
         rows = [a for a in database.assays if a.batch_id == batch and a.sample_status == "ASSAYED"]
+        if not rows:  # a re-assay batch: logged with the other extra results
+            continue
         metres = sum(a.to_m - a.from_m for a in rows)
+        done = sum(a.sample_id in covered for a in rows)
+        if done == len(rows):
+            rule = "failed_batch_reassayed"
+            tail = f"all {done} re-assayed and accepted; the re-assay values enter the extract"
+        else:
+            rule = "quarantine_failed_batch" if quarantine else "flag_failed_batch"
+            tail = f"{done} of {len(rows)} re-assayed; re-assay requested"
         log.append(
             CurationAction(
-                "quarantine_failed_batch" if quarantine else "flag_failed_batch",
+                rule,
                 "assay",
                 "",
                 batch,
                 f"batch {batch} failed its CRM control: {len(rows)} routine samples, "
-                f"{metres:.0f} m; re-assay requested",
+                f"{metres:.0f} m; {tail}",
             )
         )
     by_blank = {q.sample_id: q for q in database.qc_samples}
     for blank_id in assessment.contaminated_blanks:
-        n = sum(1 for r in adjacent.values() if r.detail.endswith(blank_id))
+        near = [r.sample_id for r in adjacent.values() if r.detail.endswith(blank_id)]
+        n = len(near)
+        done = sum(s in covered for s in near)
+        rule = "blank_adjacent_reassayed" if n and done == n else "flag_blank_adjacent"
         log.append(
             CurationAction(
-                "flag_blank_adjacent",
+                rule,
                 "qc",
                 "",
                 blank_id,
                 f"blank {blank_id} (batch {by_blank[blank_id].batch_id}) above its action limit: "
-                f"{n} neighbouring routine samples flagged for re-assay",
+                f"{n} neighbouring routine samples flagged for re-assay"
+                + (f", {done} re-assayed" if done else ""),
             )
         )
     for m in assessment.mislabels:
@@ -741,6 +820,7 @@ def _remove_holes(database: DrillholeDatabase, hole_ids: set[str]) -> DrillholeD
     if not hole_ids:
         return database
     kept_ids = {a.sample_id for a in database.assays if a.hole_id not in hole_ids}
+    kept_samples = {s.sample_id for s in database.samples if s.hole_id not in hole_ids}
     return replace(
         database,
         collars=tuple(c for c in database.collars if c.hole_id not in hole_ids),
@@ -752,4 +832,7 @@ def _remove_holes(database: DrillholeDatabase, hole_ids: set[str]) -> DrillholeD
         densities=tuple(x for x in database.densities if x.hole_id not in hole_ids),
         sequential_cu=tuple(x for x in database.sequential_cu if x.sample_id in kept_ids),
         multi_element=tuple(x for x in database.multi_element if x.sample_id in kept_ids),
+        samples=tuple(x for x in database.samples if x.hole_id not in hole_ids),
+        dispatches=tuple(x for x in database.dispatches if x.sample_id in kept_samples),
+        results=tuple(x for x in database.results if x.sample_id in kept_samples),
     )

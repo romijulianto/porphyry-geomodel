@@ -122,8 +122,10 @@ def _assay_value(raw: str, flag: str | None) -> tuple[float | None, ValueFlag]:
     value, parsed = parse_assay_cell(raw)
     if not flag:
         return value, parsed
-    if flag == ValueFlag.MISSING.value or raw.strip() == "":
+    if flag == ValueFlag.MISSING.value:
         return None, ValueFlag.MISSING
+    if raw.strip() == "":  # a held-out value keeps its flag (quarantined, sentinel)
+        return None, ValueFlag(flag)
     return float(raw), ValueFlag(flag)
 
 
