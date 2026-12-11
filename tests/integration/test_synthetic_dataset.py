@@ -52,7 +52,9 @@ def test_ac2_same_seed_gives_byte_identical_files_and_other_seed_differs(tmp_pat
     assert set(a) == {
         "collar.csv",
         "survey.csv",
-        "assay.csv",
+        "sample.csv",
+        "dispatch.csv",
+        "result.csv",
         "lithology.csv",
         "alteration.csv",
         "recovery.csv",
@@ -64,7 +66,7 @@ def test_ac2_same_seed_gives_byte_identical_files_and_other_seed_differs(tmp_pat
         "manifest.json",
     }
     assert a == b
-    for name in ("collar.csv", "survey.csv", "assay.csv", "lithology.csv", "qc.csv"):
+    for name in ("collar.csv", "survey.csv", "result.csv", "lithology.csv", "qc.csv"):
         assert a[name] != c[name], name
 
 

@@ -29,7 +29,7 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     cfg = str(_config(tmp_path))
     result = runner.invoke(app, ["all", "--config", cfg])
     assert result.exit_code == 0, result.output
-    for name in ("collar", "survey", "assay", "lithology", "qc", "crm"):
+    for name in ("collar", "survey", "sample", "dispatch", "result", "lithology", "qc", "crm"):
         assert (tmp_path / "raw" / f"{name}.csv").exists()
     assert (tmp_path / "truth" / "true_field.npz").exists()
     assert (tmp_path / "outputs" / "validation" / "validation_report.md").exists()

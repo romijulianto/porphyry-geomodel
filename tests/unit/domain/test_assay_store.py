@@ -92,9 +92,7 @@ def test_an_umpire_does_not_replace_an_original_even_when_the_original_is_missin
     assert best.rule == "no_usable_result"
 
 
-@pytest.mark.parametrize(
-    "flag", [ValueFlag.QUARANTINED, ValueFlag.SENTINEL, ValueFlag.MISSING]
-)
+@pytest.mark.parametrize("flag", [ValueFlag.QUARANTINED, ValueFlag.SENTINEL, ValueFlag.MISSING])
 def test_an_unusable_reassay_does_not_replace_a_good_original(flag: ValueFlag) -> None:
     best = _only(
         [_r("R1", ResultType.ORIGINAL, 0.50), _r("R2", ResultType.REASSAY, None, flag=flag)]

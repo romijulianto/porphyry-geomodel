@@ -26,7 +26,9 @@ def _pairs(
     ("p", "df", "expected"),
     [(0.975, 10, 2.2281), (0.975, 30, 2.0423), (0.975, 100, 1.9840), (0.995, 5, 4.0321)],
 )
-def test_the_student_t_quantile_matches_published_tables(p: float, df: int, expected: float) -> None:
+def test_the_student_t_quantile_matches_published_tables(
+    p: float, df: int, expected: float
+) -> None:
     assert t_quantile(p, df) == pytest.approx(expected, abs=1e-3)
 
 
@@ -65,7 +67,8 @@ def test_the_bias_interval_contains_the_true_bias_and_the_regression_matches_it(
     assert s.bias_pct == pytest.approx(4.0, abs=0.5)
     assert s.bias_significant
     assert s.rma.slope == pytest.approx(1.04, abs=0.02)
-    assert s.rma.slope_ci[0] <= 1.04 + 0.01 and s.rma.slope_ci[1] >= 1.04 - 0.01
+    assert s.rma.slope_ci[0] <= 1.05
+    assert s.rma.slope_ci[1] >= 1.03
 
 
 def test_hard_percentiles_follow_the_known_precision() -> None:

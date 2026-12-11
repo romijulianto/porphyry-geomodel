@@ -114,6 +114,12 @@ class Assay(Interval):
     reported_on: date | None = None
     sample_status: str = "ASSAYED"  # ``NS``: not sampled (core loss); values stay empty
     qc_status: str = "accepted"  # ``failed_batch``, ``blank_adjacent``: see domain.qaqc_actions
+    # The normalised store (domain.assay_store): the original results this record was read from,
+    # and the type of the result that supplies each value (``original`` or ``reassay``).
+    cu_result_id: str = ""
+    au_result_id: str = ""
+    cu_source: str = "original"
+    au_source: str = "original"
 
 
 @dataclass(frozen=True)

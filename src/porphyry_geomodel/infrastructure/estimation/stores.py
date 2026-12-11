@@ -124,16 +124,32 @@ class FileVariogramStore:
 
 
 class CsvDuplicateSource:
-    """Field duplicates of ``qc.csv`` joined to their parent interval in ``assay.csv``."""
+    """Field duplicates of ``qc.csv`` joined to their parent interval.
+
+    The parent is a row of ``assay.csv`` (one row per sample) or, in the normalised store,
+    its ``sample`` row with the original ``result`` of each element.
+    """
 
     def __init__(self, raw_dir: Path) -> None:
-        """Read ``qc.csv`` and ``assay.csv`` below ``raw_dir``."""
+        """Read ``qc.csv`` and the assay tables below ``raw_dir``."""
         self._dir = raw_dir
+
+    def _parents(self) -> dict[str, dict[str, str]]:
+        if (self._dir / "assay.csv").exists():
+            with (self._dir / "assay.csv").open(encoding="utf-8", newline="") as fh:
+                return {r["sample_id"]: r for r in csv.DictReader(fh)}
+        with (self._dir / "sample.csv").open(encoding="utf-8", newline="") as fh:
+            parents = {r["sample_id"]: dict(r) for r in csv.DictReader(fh)}
+        columns = {"cu": "cu_pct", "au": "au_ppm"}
+        with (self._dir / "result.csv").open(encoding="utf-8", newline="") as fh:
+            for r in csv.DictReader(fh):
+                if r["result_type"] == "original" and r["sample_id"] in parents:
+                    parents[r["sample_id"]].setdefault(columns[r["element"]], r["value"])
+        return parents
 
     def load(self) -> DuplicatePairs:
         """Every field duplicate with its parent; non-numeric grades become ``nan``."""
-        with (self._dir / "assay.csv").open(encoding="utf-8", newline="") as fh:
-            parents = {r["sample_id"]: r for r in csv.DictReader(fh)}
+        parents = self._parents()
         holes: list[str] = []
         depth: list[float] = []
         original: dict[str, list[float]] = {"cu": [], "au": []}

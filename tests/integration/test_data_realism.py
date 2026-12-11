@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from porphyry_geomodel.infrastructure.synthetic.assay_store import flatten_originals
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.infrastructure.synthetic.generator import (
     SyntheticDataset,
@@ -22,7 +23,7 @@ def clean() -> SyntheticDataset:
 
 def _zoned_samples(ds: SyntheticDataset) -> pd.DataFrame:
     """Assayed samples with the TRUE weathering zone and unit at their midpoint."""
-    a = ds.tables["assay"]
+    a = flatten_originals(ds.tables)
     a = a[a["sample_status"] == "ASSAYED"].copy()
     a["mid"] = 0.5 * (a["from_m"] + a["to_m"])
     truth = ds.truth_tables["true_log"]
@@ -213,9 +214,9 @@ def test_core_tables_are_complete_and_consistent(clean: SyntheticDataset) -> Non
     assert (
         sequential["cu_as_pct"] + sequential["cu_cn_pct"] <= sequential["cu_t_pct"] + 1e-3
     ).all()
-    assert set(seq["sample_id"]) <= set(t["assay"]["sample_id"])
+    assert set(seq["sample_id"]) <= set(flatten_originals(t)["sample_id"])
     me = t["multielement"]
-    assert len(me) == len(t["assay"][t["assay"]["sample_status"] == "ASSAYED"])
+    assert len(me) == int((flatten_originals(t)["sample_status"] == "ASSAYED").sum())
     assert {"mo_ppm", "s_pct"} <= set(me.columns)
 
 
@@ -308,7 +309,7 @@ def test_sequential_copper_exists_only_where_copper_is_oxidised(clean: Synthetic
 
 
 def test_assays_carry_method_certificate_and_dates(clean: SyntheticDataset) -> None:
-    a = clean.tables["assay"]
+    a = flatten_originals(clean.tables)
     a = a[a["sample_status"] == "ASSAYED"]
     assert (a["lab_method"] != "").all()
     assert a["certificate_no"].str.len().min() > 0
@@ -318,7 +319,7 @@ def test_assays_carry_method_certificate_and_dates(clean: SyntheticDataset) -> N
 
 
 def test_rc_precollars_and_core_loss_in_the_leached_cap(clean: SyntheticDataset) -> None:
-    collar, a = clean.tables["collar"], clean.tables["assay"]
+    collar, a = clean.tables["collar"], flatten_originals(clean.tables)
     rc = collar[collar["hole_type"] == "RCD"]
     assert len(rc) >= 1
     assert (rc["precollar_m"] > 0).all()
@@ -339,9 +340,9 @@ def test_a_failed_batch_biases_the_routine_samples_too() -> None:
     biased = SyntheticPorphyryGenerator(cfg).generate(defects=True, truth=False)
     plain = SyntheticPorphyryGenerator(cfg).generate(defects=False, truth=False)
     batch = biased.manifest["details"]["biased_crm_batch"][0]["batch_id"]
-    assays = biased.tables["assay"]
+    assays = flatten_originals(biased.tables)
     b = assays[(assays["batch_id"] == batch) & (assays["sample_status"] == "ASSAYED")]
-    c = plain.tables["assay"].set_index("sample_id")
+    c = flatten_originals(plain.tables).set_index("sample_id")
     shared = b[b["sample_id"].isin(c.index)]
     assert len(shared) > 10
     ratio = (
@@ -352,11 +353,11 @@ def test_a_failed_batch_biases_the_routine_samples_too() -> None:
 
 
 def test_qc_is_numbered_blind_within_the_routine_sequence(clean: SyntheticDataset) -> None:
-    ids = pd.concat([clean.tables["assay"]["sample_id"], clean.tables["qc"]["sample_id"]])
+    ids = pd.concat([clean.tables["sample"]["sample_id"], clean.tables["qc"]["sample_id"]])
     assert ids.is_unique
     qc_rows = clean.tables["qc"]["sample_id"].str[1:].astype(int)
     routine = (
-        clean.tables["assay"].query("sample_status == 'ASSAYED'")["sample_id"].str[1:].astype(int)
+        clean.tables["sample"].query("sample_status == 'ASSAYED'")["sample_id"].str[1:].astype(int)
     )
     # one ticket book: QC numbers fall inside the routine range (at most a trailing insert outside)
     outside = set(qc_rows) - set(range(int(routine.min()), int(routine.max()) + 1))
