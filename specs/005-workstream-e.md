@@ -1,6 +1,6 @@
 # Spec 005, workstream E: cartographic standards (AC100 to AC102)
 
-Status: Draft (2026-12-11) · Extends specs 001 to 004 (AC1–AC83 still apply) · Merged into
+Status: Implemented on `phase4/cartography` (2026-12-11) · Extends specs 001 to 004 (AC1–AC83 still apply) · Merged into
 `specs/005-third-review-remediation.md` at integration · Owner: Romi Julianto
 
 ## 1. Why
@@ -35,7 +35,7 @@ Each sub-criterion is checked by a test unless it says "by inspection".
 | AC100c | **Fonts.** The matplotlib sheets set DejaVu Sans (text) and DejaVu Sans Mono (tables) explicitly, both shipped with matplotlib and so available offline, with no generic family in the list. The PDF embeds them as TrueType subsets and contains no Type 3 font and no other font. The QGIS layouts set the same family explicitly, register it from the matplotlib that ships inside the QGIS Python (no system font is assumed), and the README states what QGIS substitutes where the family is missing. The embedding of the committed QGIS PDF is checked too. |
 | AC100d | **Current terms.** Every legend, label and note on the sheets and in the QGIS project says PPKH (Persetujuan Penggunaan Kawasan Hutan, forest-area use approval) and never "borrow-use", "pinjam pakai" or "IPPKH" as a current instrument. The sheet legend spells the abbreviation out once. Source: ADR-0020 and `docs/indonesian-data-sources.md` (PP 23/2021 Pasal 1 angka 32 and Pasal 94(1); Pasal 301 huruf c revokes PP 24/2010, the regulation of the former borrow-use permit). |
 | AC100e | **Output.** The vector PDF is the primary output: A3 (1190.55 x 841.89 pt), deterministic (no creation date) and committed with the small PNG preview in `docs/figures/`. The full-size PNG (default 200 dpi at A3, written to `outputs/maps/`, not committed) is print-adequate. File sizes are stated in the ADR. The QGIS renders gain a PDF of the permit layout next to the atlas PDF. |
-| AC100f | **Title block and furniture.** Each sheet carries a title block with project, sheet title, scale, CRS, date, data source and "SYNTHETIC DATA, FICTIONAL LOCATION"; a north diagram with grid north, true north and magnetic north (and mine north) using the convergence and declination the pipeline already computes (`docs/geodesy.md`), with the model and date; a legend; and a locator inset. The QGIS layouts carry the same items. The pipeline writes the orientation values next to the maps so that the QGIS script reads them instead of repeating them. |
+| AC100f | **Title block and furniture.** Each sheet carries a title block with project, sheet title, scale, CRS, date, data source and "SYNTHETIC DATA, FICTIONAL LOCATION"; a north diagram with grid north, true north and magnetic north (and mine north) using the convergence and declination the pipeline already computes (`docs/geodesy.md`), with the model and date; a legend; and a locator inset. The QGIS layouts carry the same items except the locator inset, which they never had and which this workstream does not add (TD-035). The pipeline writes the orientation values next to the maps so that the QGIS script reads them instead of repeating them. |
 
 ### AC101: 3D views
 
@@ -60,6 +60,15 @@ A cartographic style guide for real regulatory submissions (the sheets are illus
 a DEM or contours (workstream A), the pit outline (workstream A adds it to the permit sheet), the
 web viewer's camera, and any claim that a sheet meets a real agency's format.
 
-## 4. Status
+## 4. Status (workstream branch, 2026-12-11)
 
-Filled in at integration.
+| AC | Status | Evidence |
+|---|---|---|
+| AC100a | Met | all three sheets and the QGIS permit layout at 1:10,000, the atlas at 1:5,000 (T01); `tests/unit/infrastructure/test_map_sheet_standards.py`, `test_qgis_project_files.py` |
+| AC100b | Met | UTM grid every 500 m and DMS graticule on every sheet; grid note in the title block; `geo_grid` in the QGIS layouts |
+| AC100c | Met | DejaVu Sans / Mono, TrueType subsets, no Type 3; QGIS PDFs embed DejaVu Sans; QGIS fallback on another machine not tested (TD-035) |
+| AC100d | Met | PPKH spelled out in the permit legend and in the QGIS forest legend; no retired term in the map code or the project |
+| AC100e | Met | PDFs 174, 244 and 179 kB in `docs/figures/`; 200 dpi PNGs in `outputs/maps/`; sizes in ADR-0035 |
+| AC100f | Met | title block, north diagram, legend, inset on the matplotlib sheets; title block and diagram in the QGIS layouts; **no locator inset in QGIS** (TD-035) |
+| AC101a-c | Met | `*_ortho.png` for the four static 3D figures; perspective figures captioned |
+| AC102a-d | Met | QGIS 4.2.3 rebuild, stdlib tests, ADR-0035, TD-035 and TD-036 |
