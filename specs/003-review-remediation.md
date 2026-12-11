@@ -4,7 +4,7 @@ Status: Accepted (2026-12-10) · Extends specs 001 and 002 (AC1–AC24 still app
 
 ## 1. Why
 
-An independent review by a principal resource geologist rated the repository 6/10 as evidence for
+An independent AI review, prompted to act as a principal resource geologist, rated the repository 6/10 as evidence for
 a GIS Senior Engineer role in Indonesian mineral exploration. Engineering scored high. The low
 marks came from:
 

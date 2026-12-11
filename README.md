@@ -184,6 +184,19 @@ for any investment, permitting or reporting decision. Third-party product names 
 describe file-format compatibility; no file has been tested in those products
 ([`docs/limitations.md`](docs/limitations.md)).
 
+## How this was built
+
+This repository was developed with AI coding assistants working under my direction. I set the
+scope, the requirements and the acceptance criteria (`specs/`), chose the tools and methods, reviewed
+the results and decided what to keep or change (`docs/adr/`). The assistants wrote most of the code,
+tests and documentation. The remediation phases (specs 003 and 004) were driven by blind reviews from
+a separate AI reviewer prompted to act as a senior resource geologist, not by a human reviewer.
+
+What I answer for is the judgement: the choice of open-source tools as stand-ins for commercial
+mining software, the geodesy and data-management decisions, and the honesty of the claims. Commit
+messages name only the author by convention (`.githooks/commit-msg`); this section, not the commit
+log, is where the assistance is disclosed.
+
 ## Author
 
 Romi Julianto, GIS and WebGIS engineer.

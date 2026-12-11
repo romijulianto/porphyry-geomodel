@@ -4,7 +4,7 @@ Status: Accepted (2026-12-11) · Extends specs 001 to 003 (AC1–AC56 still appl
 
 ## 1. Why
 
-AC56 asked for a blind re-review after phase 2. The second independent reviewer rated the
+AC56 asked for a blind re-review after phase 2. The second independent AI reviewer rated the
 repository **7/10** as evidence for a GIS Senior Engineer role, with a weighted rubric total of
 **7.5**. That is below the 8.5 target, so AC56 calls for one more iteration on the gaps the reviewer
 named.
@@ -138,4 +138,4 @@ configuration unless stated. Numbers: `docs/methodology.md`, `docs/data-quality.
 | AC80 | Met | Scale bar, north arrow, mine-grid axes and log grade classes on the 3D figures |
 | AC81 | Met | Soil gridded alone, rock chips posted; AUC 0.983, block-bootstrap 95 % interval 0.969 to 0.996, 18 positive cells |
 | AC82 | Met | Four `--no-ff` merges (af72b53, 31b40b6, 3a81b75, 7cb975a) and the integration fixes (ADR-0026); `data/raw` regenerated (byte-identical); every `pgm` step of the default and ci-small runs exits 0; standards check 0 violations (38 layers); figures, QGIS outputs and documents regenerated. ruff, format, mypy, import-linter pass; locally 872 tests pass (2 PostGIS skipped without a database), coverage of domain and application 98 % (gate 85 %). CI run 48678155720 on 52ee498 (`phase3/integration`) green: 870 passed with the coverage gate at 98 %, and 20 live PostGIS tests passed, none skipped. No new runtime dependency |
-| AC83 | Not done | The blind re-review by a new reviewer is outside the integration and has not been run |
+| AC83 | Met: 7/10, below target | The blind AI re-review on 5df2f32 scored 7/10 (weighted 7.9); its gaps drive the next iteration |

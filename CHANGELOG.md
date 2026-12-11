@@ -5,6 +5,12 @@ Keep a Changelog. All data are synthetic and the location is fictional.
 
 ## [Unreleased]
 
+### Disclosure
+
+- README: a "How this was built" section states that the repository was developed with AI coding
+  assistants under the author's direction, and that the blind reviews behind specs 003 and 004 came
+  from an AI reviewer, not a human geologist. Specs 003 and 004 now say so too.
+
 ### Phase 3: second-review remediation (spec 004, AC57-AC82)
 
 Four workstreams (WS-D database, WS-E geodesy and data path, WS-F resource geology, WS-G GIS
@@ -76,7 +82,7 @@ KCMI 2017 compliant, no Competent Person.
 - The Inferred stock blocks remain 33 % above the truth (TD-023); the stock as a whole is 20 %
   above it (TD-007).
 - The blind set misses 7 defect types for which no rule exists (TD-018).
-- The independent blind re-review of spec 004 (AC83) has not been done.
+- The blind AI re-review of spec 004 (AC83) on 5df2f32 scored 7/10 (weighted 7.9), below the 8.5 target.
 
 ### Phase 2: review remediation (spec 003, AC25-AC56)
 
