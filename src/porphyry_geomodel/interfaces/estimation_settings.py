@@ -81,6 +81,10 @@ class VariographySettings(_Model):
     allow_zonal: bool = True
     min_range_m: float = 5.0
     max_range_m: float = 600.0
+    # spec 005 AC94: the finite range of a zonal axis (no resolved range). 10 km keeps a
+    # spherical structure within 4.5 % of zonal at the 300 m search reach; Datamine's own
+    # zonal-anisotropy example uses the same value. Must exceed max_range_m.
+    zonal_range_m: float = 10000.0
     sill_band: tuple[float, float] = (0.8, 1.2)
     max_misfit: float = 0.10
     bound_margin: float = 0.02

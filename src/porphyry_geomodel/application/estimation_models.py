@@ -70,6 +70,8 @@ class VariographyParams:
     intersected thickness is below ``thin_domain_m`` is a sheet: flat orientation, and its
     across-sheet range is bounded by its 90th-percentile thickness. ``experimental_schedule``
     lists (angle tolerance, largest lag) pairs tried narrowest first until a fit passes.
+    ``zonal_range_m`` is the declared finite range of an axis along which the data resolve no
+    range (a zonal structure, spec 005 AC94): it must lie beyond ``max_range_m``.
     """
 
     azimuth_deg: float = 315.0
@@ -105,10 +107,19 @@ class VariographyParams:
     allow_zonal: bool = True
     min_range_m: float = 5.0
     max_range_m: float = 600.0
+    zonal_range_m: float = 10000.0
     sill_band: tuple[float, float] = (0.8, 1.2)
     max_misfit: float = 0.10
     bound_margin: float = 0.02
     seed: int = 20261210
+
+    def __post_init__(self) -> None:
+        """A zonal cap inside the fitted ranges could be mistaken for a fitted range."""
+        if self.zonal_range_m <= self.max_range_m:
+            raise ValueError(
+                f"zonal_range_m ({self.zonal_range_m:g}) must exceed max_range_m "
+                f"({self.max_range_m:g})"
+            )
 
 
 @dataclass(frozen=True)

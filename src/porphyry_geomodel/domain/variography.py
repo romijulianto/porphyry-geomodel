@@ -7,6 +7,15 @@ by ``rotation_deg`` about the major axis. With plunge and rotation zero this is 
 horizontal-major / horizontal-across / vertical frame. Each structure has one range per axis.
 ``exponential`` structures use the *practical* range (the distance at which the correlation falls
 to 5 %), ``spherical`` ones the true range. Coordinates are east, north, RL in metres.
+
+The three axes form the *fitting frame*: they are numbered in the order of the orientation that
+was fitted (fans or the geological prior), not in the order of their ranges, so the first axis is
+not necessarily the longest. :mod:`porphyry_geomodel.domain.variogram_axes` gives the ordered
+(major, semi-major, minor) form of each structure (spec 005 AC94).
+
+Every range is finite. A direction without a resolved range (zonal) carries a declared finite cap
+and is flagged in ``Structure.zonal``; :func:`zonal_departure` states how far the capped structure
+departs from a truly zonal one within a given reach.
 """
 
 from dataclasses import dataclass, field
@@ -22,22 +31,40 @@ KINDS = ("spherical", "exponential")
 
 @dataclass(frozen=True)
 class Structure:
-    """One nested structure: partial sill and ranges along the three model axes.
+    """One nested structure: partial sill and ranges along the three axes of the fitting frame.
 
-    An infinite range makes the structure *zonal* along that axis: it adds no variance along
-    it (for example the across-sheet axis of a thin blanket modelled in two dimensions).
+    ``zonal`` flags the axes along which the data resolve no range (for example across a thin
+    blanket modelled in two dimensions): their range is a declared finite cap, far beyond any
+    separation the estimate uses, so the structure adds almost no variance along that axis. A
+    zonal range is stated, not fitted, and the fit acceptance does not test it against a bound.
     """
 
     kind: str
     sill: float
     ranges: tuple[float, float, float]
+    zonal: tuple[bool, bool, bool] = (False, False, False)
 
     def __post_init__(self) -> None:
-        """Reject unknown shapes and non-positive ranges or negative sills."""
+        """Reject unknown shapes, non-finite or non-positive ranges and negative sills."""
         if self.kind not in KINDS:
             raise ValueError(f"unknown structure {self.kind!r}; use one of {KINDS}")
+        if not all(np.isfinite(r) for r in self.ranges):
+            raise ValueError(
+                "ranges must be finite: a zonal axis takes a declared cap (zonal_range_m), "
+                "which no package confuses with a fitted range"
+            )
         if self.sill < 0 or min(self.ranges) <= 0:
             raise ValueError("sill must be >= 0 and ranges > 0")
+
+
+def zonal_departure(kind: str, range_m: float, reach_m: float) -> float:
+    """Loss of correlation ``1 - corr(reach)`` of a structure of ``range_m`` at ``reach_m``.
+
+    A capped zonal axis keeps ``1 - zonal_departure`` of the structure's covariance at the
+    largest separation the estimate uses, so the capped model departs from the zonal one by at
+    most this fraction of that structure's sill.
+    """
+    return float(1.0 - _shape(kind, np.array([reach_m / range_m]))[0])
 
 
 def _shape(kind: str, h: Array) -> Array:
@@ -116,12 +143,13 @@ class VariogramModel:
                 {
                     "kind": s.kind,
                     "sill": s.sill,
-                    "ranges_m": [r if np.isfinite(r) else None for r in s.ranges],
+                    "ranges_m": list(s.ranges),
+                    "zonal_axes": list(s.zonal),
                 }
                 for s in self.structures
             ],
             "total_sill": self.total_sill,
-            "effective_ranges_m": [r if np.isfinite(r) else None for r in self.effective_ranges()],
+            "effective_ranges_m": list(self.effective_ranges()),
             "meta": self.meta,
         }
 
@@ -134,7 +162,8 @@ class VariogramModel:
                 Structure(
                     s["kind"],
                     float(s["sill"]),
-                    tuple(float("inf") if r is None else float(r) for r in s["ranges_m"]),  # type: ignore[arg-type]
+                    tuple(float(r) for r in s["ranges_m"]),  # type: ignore[arg-type]
+                    tuple(bool(z) for z in s.get("zonal_axes", (False, False, False))),  # type: ignore[arg-type]
                 )
                 for s in data["structures"]
             ),
@@ -312,8 +341,8 @@ def assess_fit(
     inside = all(
         criteria.min_range_m * (1 + margin) < r < ub * (1 - margin)
         for s in model.structures
-        for r, ub in zip(s.ranges, upper_bounds, strict=True)
-        if np.isfinite(r)  # a zonal axis is declared, not fitted
+        for r, ub, zonal in zip(s.ranges, upper_bounds, s.zonal, strict=True)
+        if not zonal  # a zonal axis carries a declared cap, not a fitted range
     )
     lo, hi = criteria.sill_band
     return FitAssessment(

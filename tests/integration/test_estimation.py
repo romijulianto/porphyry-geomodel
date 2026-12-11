@@ -135,11 +135,33 @@ def test_fitter_recovers_a_known_anisotropic_range() -> None:
     assert min(off, 180.0 - off) <= 15.0
     assert abs(fit.model.plunge_deg) <= 15
     assert fit.model.total_sill == pytest.approx(float(np.var(values)), rel=0.25)
-    assert [e.direction for e in fit.experimental] == ["major", "semi-major", "minor", "downhole"]
+    # the experimental directions are the axes of the fitting frame, not a ranking by range
+    assert [e.direction for e in fit.experimental] == ["axis 1", "axis 2", "axis 3", "downhole"]
     assert fit.nugget_source == "downhole intercept"
     assert fit.assessment is not None
     assert fit.assessment.passed
     assert fit.model.meta["n_structures"] == 1
+
+
+def test_a_thin_sheet_is_zonal_across_with_the_declared_finite_cap() -> None:
+    field = gs.SRF(gs.Spherical(dim=2, var=1.0, len_scale=[150.0, 90.0]), seed=4, mode_no=300)
+    rng = np.random.default_rng(6)
+    collars = rng.uniform(0, 800, (220, 2))
+    z = np.arange(0.0, 16.0, 4.0)  # a 16 m sheet
+    xyz = np.array([[x, y, 100.0 - d] for x, y in collars for d in z])
+    holes = np.repeat(np.arange(len(collars)), len(z))
+    values = np.asarray(field((xyz[:, 0], xyz[:, 1]))) + 3.0 + rng.normal(0, 0.2, len(xyz))
+    params = VariographyParams(min_composites=10, max_points=4000, zonal_range_m=9000.0)
+    request = VariogramRequest(
+        "S", "cu", xyz, values, params, holes, np.tile(z + 2.0, len(collars)),
+        np.full(len(values), 4.0), thin=True,
+    )  # fmt: skip
+    fit = CorrelogramVariogramFitter().fit(request)
+    for st in fit.model.structures:
+        assert all(np.isfinite(st.ranges))
+        assert st.zonal[2]  # across the sheet: declared, finite
+        assert st.ranges[2] == 9000.0
+    assert all("axis 3" in axes for axes in fit.model.meta["zonal_axes"])
 
 
 def test_block_store_round_trips_grade_columns_and_exports_them(tmp_path: Path) -> None:
@@ -320,6 +342,7 @@ def test_estimate_and_report_commands_on_a_fabricated_deposit(tmp_path: Path) ->
     ]
     assert cu["ok"]["rmse"] < cu["nn"]["rmse"]
     assert (tmp_path / "docs" / "est_variogram_POR_HYP_cu.png").exists()
+    check_variogram_exports(out / "variograms")
     blocks = read_block_csv(tmp_path / "outputs" / "model" / "block_model.csv")
     assert {"cu_ok", "au_ok", "cu_kvar", "cu_slope", "class_code", "est_domain"} <= set(
         blocks.extra
@@ -389,12 +412,12 @@ def test_search_ellipsoid_follows_the_plunge_of_the_variogram() -> None:
 
 def test_search_rule_carries_plunge_and_rotation() -> None:
     model = VariogramModel(
-        0.0, (Structure("spherical", 1.0, (200.0, 100.0, float("inf"))),), 120.0,
-        plunge_deg=30.0, rotation_deg=10.0,
+        0.0, (Structure("spherical", 1.0, (200.0, 100.0, 10000.0), (False, False, True)),),
+        120.0, plunge_deg=30.0, rotation_deg=10.0,
     )  # fmt: skip
     s = SearchRule(min_radius_m=50.0, max_radius_m=300.0).params(model)
     assert (s.azimuth_deg, s.plunge_deg, s.rotation_deg) == (120.0, 30.0, 10.0)
-    assert s.radii == (200.0, 100.0, 300.0)  # an infinite (zonal) range takes the largest radius
+    assert s.radii == (200.0, 100.0, 300.0)  # a capped zonal range takes the largest radius
 
 
 def test_max_flow_pit_matches_brute_force_on_small_instances() -> None:
@@ -438,3 +461,57 @@ def test_variogram_table_says_a_borrowed_model_was_accepted_on_the_donor(tmp_pat
     assert rows["OXIDE"]["acceptance"] == "pass"
     # the borrower's own data were never tested against the model: say whose test it passed
     assert rows["SUPERGENE"]["acceptance"] == "pass on OXIDE (borrowed)"
+
+
+def test_every_exported_variogram_structure_is_ordered_and_finite(tmp_path: Path) -> None:
+    # the stock Cu model of the phase-3 run, in its fitting frame (N315, flat): its longest
+    # ranges lie on the third axis and its long structure is zonal across the stock
+    stock = VariogramModel(
+        0.207 * 0.03,
+        (
+            Structure("spherical", 0.64 * 0.03, (67.0, 25.0, 84.0)),
+            Structure("spherical", 0.21 * 0.03, (103.0, 10000.0, 412.0), (False, True, False)),
+        ),
+        315.0, "cu", "POR_HYP",
+    )  # fmt: skip
+    passed = FitAssessment((0.05,), 1.0, True, True, FitCriteria())
+    fit = FittedVariogram(stock, (), 900, 0.03, assessment=passed)
+    FileVariogramStore(tmp_path).save({("POR_HYP", "cu"): fit})
+    check_variogram_exports(tmp_path)
+    with (tmp_path / "variogram_models.csv").open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    first, second = rows
+    assert (first["range_major_m"], first["range_semi_major_m"], first["range_minor_m"]) == (
+        "84", "67", "25",
+    )  # fmt: skip
+    assert first["major_trend_plunge"] == "000/90"
+    assert first["semi_major_trend_plunge"] == "315/00"
+    assert second["range_major_m"] == "10000"
+    assert second["zonal_axes"] == "major"
+    with (tmp_path / "variogram_export.csv").open(encoding="utf-8") as fh:
+        (dm,) = list(csv.DictReader(fh))
+    assert (dm["VAXIS1"], dm["VAXIS2"], dm["VAXIS3"]) == ("3", "1", "2")
+    assert dm["ST1"] == "1"  # spherical
+    # one rotation for the model: Y is the major axis of the dominant (first) structure
+    assert (dm["ST1PAR1"], dm["ST1PAR2"], dm["ST1PAR3"]) == ("67", "84", "25")
+    assert (dm["ST2PAR1"], dm["ST2PAR2"], dm["ST2PAR3"]) == ("103", "412", "10000")
+    text = (tmp_path / "variogram_export.md").read_text(encoding="utf-8")
+    assert "docs.dataminesoftware.com" in text
+    assert "unverified for leapfrog edge" in text.lower()
+    assert "unverified for isatis" in text.lower()
+
+
+def check_variogram_exports(directory: Path) -> None:
+    """Every structure written to the variogram tables is ordered and finite (spec 005 AC94)."""
+    with (directory / "variogram_models.csv").open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert rows
+    for r in rows:
+        ranges = [float(r[k]) for k in ("range_major_m", "range_semi_major_m", "range_minor_m")]
+        assert all(np.isfinite(ranges)), r
+        assert ranges[0] >= ranges[1] >= ranges[2] > 0, r
+    with (directory / "variogram_export.csv").open(encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            values = [v for k, v in r.items() if k.startswith("ST") and "PAR" in k and v]
+            assert values, r
+            assert all(np.isfinite(float(v)) for v in values), r

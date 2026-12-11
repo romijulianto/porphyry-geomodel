@@ -10,6 +10,11 @@ from numpy.typing import NDArray
 from porphyry_geomodel.application.estimation_models import DuplicatePairs, FittedVariogram
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.infrastructure.estimation.variogram_charts import plot_variograms
+from porphyry_geomodel.infrastructure.estimation.variogram_export import (
+    PRINCIPAL_HEADER,
+    principal_columns,
+    write_exports,
+)
 from porphyry_geomodel.infrastructure.interop.block_csv import read_block_csv, write_block_csv
 
 Array = NDArray[np.float64]
@@ -65,7 +70,13 @@ def _experimental(e: object) -> dict[str, object]:
 
 
 class FileVariogramStore:
-    """One JSON and one PNG per domain and element, plus ``variogram_models.csv``."""
+    """One JSON and one PNG per domain and element, ``variogram_models.csv`` and the exports.
+
+    ``variogram_models.csv`` lists every structure in its principal form: ranges ordered major
+    >= semi-major >= minor with the direction of each axis (spec 005 AC94); the orientation of
+    the fitting frame follows in the ``frame_*`` columns. ``variogram_export.csv`` and ``.md``
+    hold the one-rotation form for a package (``variogram_export``).
+    """
 
     def __init__(self, directory: Path) -> None:
         """Write below ``directory`` (``outputs/estimation/variograms``)."""
@@ -94,7 +105,7 @@ class FileVariogramStore:
             (self._dir / f"variogram_{domain}_{element}.json").write_text(
                 json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
-            if fit.borrowed_from is None:
+            if fit.borrowed_from is None and fit.experimental:
                 plot_variograms(fit, self._dir / f"variogram_{domain}_{element}.png")
             a = fit.assessment
             verdict = "" if a is None else ("pass" if a.passed else "FAIL")
@@ -102,14 +113,15 @@ class FileVariogramStore:
                 # the borrower's own data were never tested against the model
                 verdict = f"{verdict} on {fit.borrowed_from} (borrowed)"
             worst = "" if a is None else f"{max(v for v in a.misfit if v == v):.3f}"
-            for i, st in enumerate(m.structures, 1):
+            principal = principal_columns(fit)
+            for i, (st, cols) in enumerate(zip(m.structures, principal, strict=True), 1):
                 rows.append(
                     [domain, element, fit.borrowed_from or "", fit.n_samples,
                      f"{fit.sample_variance:.5f}", f"{m.nugget:.5f}",
                      f"{m.nugget / fit.sample_variance:.3f}" if fit.sample_variance else "",
-                     fit.nugget_source, i, st.kind, f"{st.sill:.5f}",
-                     *(f"{r:.0f}" if np.isfinite(r) else "inf" for r in st.ranges),
+                     fit.nugget_source, i, st.kind, f"{st.sill:.5f}", *cols,
                      f"{m.azimuth_deg:g}", f"{m.plunge_deg:g}", f"{m.rotation_deg:g}",
+                     "/".join(f"{r:.0f}" for r in st.ranges),
                      "yes" if fit.frame is not None else "no", verdict, worst]
                 )  # fmt: skip
         with (self._dir / "variogram_models.csv").open("w", newline="", encoding="utf-8") as fh:
@@ -117,10 +129,12 @@ class FileVariogramStore:
             w.writerow(
                 ["domain", "element", "borrowed_from", "n_samples", "sample_variance", "nugget",
                  "nugget_standardised", "nugget_source", "structure", "kind", "sill",
-                 "range_major_m", "range_semi_major_m", "range_minor_m", "azimuth_deg",
-                 "plunge_deg", "rotation_deg", "unfolded", "acceptance", "worst_misfit"]
+                 *PRINCIPAL_HEADER, "frame_azimuth_deg", "frame_plunge_deg",
+                 "frame_rotation_deg", "frame_ranges_m", "unfolded", "acceptance",
+                 "worst_misfit"]
             )  # fmt: skip
             w.writerows(rows)
+        write_exports(self._dir, fits)
 
 
 class CsvDuplicateSource:

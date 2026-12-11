@@ -351,7 +351,7 @@ class FileOrientationWriter:
         self._dir.mkdir(parents=True, exist_ok=True)
         header = [
             "domain", "element", "orientation", "azimuth_deg", "plunge_deg", "rotation_deg",
-            "range_major_m", "range_semi_m", "range_minor_m", "fit_passed", "n", "mean_error",
+            "range_axis1_m", "range_axis2_m", "range_axis3_m", "fit_passed", "n", "mean_error",
             "rmse", "slope", "chosen",
         ]  # fmt: skip
         with (self._dir / "orientation_test.csv").open("w", newline="", encoding="utf-8") as fh:
@@ -385,7 +385,12 @@ class FileOrientationWriter:
             f"{p.flat_span_deg:g} degrees or more has a flat bottom, and its angle (on the "
             "vertical fan, the plunge) is undetermined over that span.",
             "",
-            "| Domain | Orientation | Azimuth / plunge / rotation | Ranges (m) | Fit passed "
+            "Ranges are the longest of the structures along the axes 1, 2 and 3 of each "
+            "orientation, in that order (not ranked by length; `variogram_models.csv` gives each "
+            "structure ordered major >= semi-major >= minor).",
+            "",
+            "| Domain | Orientation | Azimuth / plunge / rotation | Ranges along axes 1 / 2 / 3 "
+            "(m) | Fit passed "
             "| Composites | Mean error | RMSE | Slope | Chosen |",
             "|---|---|---|---|---|---:|---:|---:|---:|---|",
         ]
