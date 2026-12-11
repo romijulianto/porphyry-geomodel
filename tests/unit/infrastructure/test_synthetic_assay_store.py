@@ -1,6 +1,7 @@
 """The generator writes the normalised assay store (spec 005 workstream D, AC97 and AC98)."""
 
 import itertools
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -13,6 +14,8 @@ from porphyry_geomodel.infrastructure.synthetic.assay_store import (
     umpire_results,
 )
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig, UmpireConfig
+from porphyry_geomodel.infrastructure.synthetic.generator import SyntheticDataset
+from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
 
 
 def _flat() -> pd.DataFrame:
@@ -131,3 +134,15 @@ def test_umpire_results_carry_the_second_laboratorys_bias_and_precision() -> Non
     assert set(built.dispatch["laboratory"]) == {"UMP"}
     assert built.dispatch["batch_id"].str.startswith("U").all()
     assert r["certificate_no"].str.startswith("UMP-").all()
+
+
+def test_writing_a_dataset_removes_a_stale_flat_assay_table(
+    defective_dir: tuple[Path, SyntheticDataset],
+) -> None:
+    """An old ``assay.csv`` beside the new store would make the repository read the old layout."""
+    out, dataset = defective_dir
+    stale = out / "assay.csv"
+    stale.write_text("sample_id\nS1\n", encoding="utf-8")
+    write_dataset(dataset, out, None)
+    assert not stale.exists()
+    assert (out / "result.csv").exists()

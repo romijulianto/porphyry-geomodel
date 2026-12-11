@@ -48,10 +48,15 @@ def _reassay_section(result: CurationResult) -> list[str]:
     if not changes:
         return [*lines, "No re-assay supplies a value of this extract.", ""]
     s = summarise_changes(changes)
+    reasons: dict[str, set[str]] = defaultdict(set)
+    for c in changes:
+        reasons[c.reason].add(c.sample_id)
     lines += [
-        f"{s['samples']} samples take a value from an accepted re-assay ({s['values']} values; "
-        f"{s['restored']} of them restore a value the quarantine had held out). Change against "
-        "the original as reported, where there was one (`reassay_effect.csv`):",
+        f"{s['samples']} samples take a value from an accepted re-assay ({s['values']} values): "
+        f"{len(reasons['failed_batch'])} of a failed batch (held out of the extract under the "
+        f"default quarantine policy if there were no re-assay) and "
+        f"{len(reasons['blank_adjacent'])} next to a contaminated blank. Change against the "
+        "original as reported, where there was one (`reassay_effect.csv`):",
         "",
         "| Element | Values | Mean change | Median change | Largest absolute change |",
         "|---|---:|---:|---:|---:|",
