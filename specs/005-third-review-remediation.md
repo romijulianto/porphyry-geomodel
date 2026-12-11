@@ -152,8 +152,38 @@ scheduling, and any claim of software proficiency. In particular:
 
 ## 5. Status at integration (2026-12-11)
 
-Figures from the integrated default run on `phase4/integration` ([[RUNCOMMIT]]).
+Figures from the integrated default run on `phase4/integration` (`pgm synth`, `pgm all`, `pgm blind`,
+`pgm site` and the QGIS build on aa8b3ac; the later commits change documents, the QGIS build script
+and the wording of the site only). `data/raw` was regenerated and is byte-identical.
 
 | AC | Status | Evidence or open point |
 |---|---|---|
-[[STATUS]]
+| AC84 | Met | The model ground is the DTM (ADR-0028): 0.60 m RMSE from the true ground (24.1 m on the collar spline of phase 3); the collars check it (mean +0.05 m, RMS 0.78 m); lithology 97.27 % against the logs, 98.33 % against the truth; stock F1 0.849 |
+| AC85 | Met | Statement inside the shell constrained by permit, protection forest, river buffer and neighbouring IUP: 31 Mt at 0.22 % Cu and 0.23 g/t Au; unconstrained 59 Mt at 0.25 % Cu; the river buffer is the only constraint that binds (28 Mt, 78 kt Cu); losses alone and cumulatively in `pit_constraint_losses.csv` (ADR-0027) |
+| AC86 | Met | `bm_pit_shell_pl` and `bm_pit_floor_pl3d` in the GeoPackage (43 layers, 0 violations); both outlines on the A3 permit sheet and in the QGIS permit theme (b77b8a8); `pit_shell_overlap` tested in the live PostGIS job |
+| AC87 | Met | Methodology Sections 5 and 9, limitations, TD-027 and TD-028, ADR-0027 and ADR-0028, README rows |
+| AC88 | Met | Six constraint layers in the mine grid as DXF, OMF, GOCAD PLine and Surpac strings, read back within 6.5e-7 m (0 m for DXF and OMF), draped on the exported DTM; the ring transform is the one the pit shell uses, tested within the 0.1 mm the GeoPackage stores (ADR-0033); GOCAD PLine and Surpac unverified (TD-029) |
+| AC89 | Met | ASCII grid of the model's `TopographyGrid` on the same lattice (533 x 381 nodes at 10 m) and a TIN of every fourth node (1.62 m largest difference, RMS 0.48 m) |
+| AC90 | Met | `gis/mine_grid/` (JSON, WKT2, PROJ pipeline), referenced by every interop sidecar; the pyproj test holds within 1 mm |
+| AC91 | Met | The site computes its defect claims from the run (53 of 53 by their rules; blind set 61 of 87, 70 %, 0 false positives); no hard-coded count; the blind note now says "some" types lack a rule (8 of 23) |
+| AC92 | Met | (a) `--no-ff` merges f0cae4e (D), 614ca61 (A), 6ccd9e6 (C), 846ceb7 (B), 42723c8 (E). (b) d99fe4e shares `ring_to_mine_grid` and `TopographyGrid` between the pit shell and the export, with alignment tests. (c) aa8b3ac renumbers ADR-0030 to ADR-0032; ADR-0033 records the current figures. (d) b77b8a8 commits the regenerated artefacts. (e) ef6eea3, a587833 and this commit bring every document to the run; earlier-run values name their run. (f) [[GATES]] |
+| AC93 | Pending | The blind AI re-review of the integrated snapshot has not been run; the score goes to the owner |
+| AC94 | Met | `variogram_models.csv` gives ordered ranges with trend / plunge per axis (stock Cu 84 / 67 / 25 m); `variogram_export.csv` in Datamine fields; zonal cap 10 km; Leapfrog Edge and Isatis unverified (TD-031) |
+| AC95 | Met | Indicated 28 Mt at 0.21 % Cu, Inferred 2.8 Mt at 0.36 % Cu in the statement; Inferred is all stock with kriging efficiency 0.13 (Indicated 0.60); bias against the truth stock Indicated +2 %, Inferred +7 % (ADR-0030, TD-032) |
+| AC96 | Met | Methodology Sections 7 and 9, ADR-0030, limitations, TD-031 and TD-032, README statement and classification rows; every statement keeps its labels |
+| AC97 | Met | `sample`, `dispatch`, `result` tables with the best-value rule in `domain/assay_store`; 52 re-assays returned and used by curation; PostGIS views `v_best_value` and `v_assay` tested live (ADR-0031) |
+| AC98 | Met | Umpire Cu +1.6 % [+1.4, +1.8], Au -2.1 % [-2.4, -1.8], RMA slopes 1.015 and 0.975, HARD p90 3.1 % and 4.3 %: inside the assumed limits (TD-034) |
+| AC99 | Met | Data dictionary, data standards, data quality, methodology, limitations, TD-033 and TD-034, ADR-0031 |
+| AC100a | Met | Permit sheet at 1:10,000, drill plan and targets at standard scales with a round scale bar |
+| AC100b | Met | UTM grid lines beside a DMS graticule with a grid note on every sheet |
+| AC100c | Met | DejaVu Sans set explicitly and embedded as TrueType |
+| AC100d | Met | PPKH spelled out; "borrow-use" removed |
+| AC100e | Met | Vector PDF per sheet in `docs/figures/`, deterministic, beside the preview |
+| AC100f | Met | Title block, north diagram and data source on every sheet |
+| AC101a | Met | `*_ortho.png` for every static 3D figure |
+| AC101b | Met | Image-plane scale bar with the foreshortening of each axis stated (TD-036) |
+| AC101c | Met | Perspective figures captioned "perspective, scale indicative" |
+| AC102a | Met | QGIS project rebuilt headless with QGIS 4.2.3 on the integrated run, with the pit-shell layer (b77b8a8) |
+| AC102b | Met | QGIS layouts at standard scales with UTM grid, DMS graticule and title block |
+| AC102c | Met | `tests/unit/infrastructure/test_qgis_project_files.py`: 23 passed, including the pit-shell categories in the permit theme |
+| AC102d | Met | ADR-0032, TD-035 (with the unused `matplotlib-scalebar`) and TD-036 |
