@@ -49,6 +49,12 @@ qaqc:
   moving_window: 5
   adjacent_samples: 2          # neighbours checked after a contaminated blank
   failed_batch_policy: quarantine   # ADR-0016
+  # Umpire check alert levels (spec 005, AC98): assumed, not a standard; see docs/data-quality.md
+  umpire_bias_pct_max: 5.0          # |mean relative difference| between the two laboratories, percent
+  umpire_hard_p90_max: 0.10         # HARD at the 90th percentile of the pairs
+  umpire_slope_tolerance: 0.05      # |RMA slope - 1|
+  umpire_min_pairs: 20              # fewer pairs give no verdict
+  umpire_min_dl_multiplier: 5.0     # pairs below this many detection limits are left out
 validation:
   # Alert levels of the plausibility rules (spec 004, AC61). None is a regulatory limit: each asks
   # a person to look. The source of every number is stated; a project with real data replaces them.
