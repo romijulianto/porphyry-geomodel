@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import pytest
 from numpy.typing import NDArray
 
 from porphyry_geomodel.application.assemble_bundle import AssembleBundle
@@ -309,3 +310,86 @@ def test_method_none_models_no_fault() -> None:
         fault=FaultPlan(method="none"),
     ).execute()  # fmt: skip
     assert modeller.built[0].fault is None
+
+
+# --- spec 005 AC84: the DTM is the model topography ---------------------------------------------
+
+
+def sloping_dtm(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
+    """A DTM 3 m below the clean collars (which sit at 1400 + 0.03 x) and rising to the north."""
+    return 1397.0 + 0.03 * x + 0.5 * y
+
+
+def test_modeller_receives_the_dtm_surface_not_a_collar_interpolation() -> None:
+    modeller = FakeModeller(0)
+    BuildGeologicalModel(
+        FakeRepository(clean_database(8)),
+        modeller,
+        CompositeSettings(),
+        holdout_every=0,
+        terrain=sloping_dtm,
+        dtm_spacing_m=10.0,
+    ).execute()
+    inputs = modeller.built[0]
+    grid = inputs.topography
+    assert grid is not None
+    xmin, xmax, ymin, ymax = inputs.extent[:4]
+    assert grid.x0 <= xmin
+    assert grid.x0 + (grid.nx - 1) * grid.dx >= xmax
+    assert grid.y0 <= ymin
+    assert grid.y0 + (grid.ny - 1) * grid.dy >= ymax
+    assert grid.dx == grid.dy == 10.0
+    xy = np.array([[10.0, 20.0], [235.0, 160.0]])
+    np.testing.assert_allclose(grid(xy), sloping_dtm(xy[:, 0], xy[:, 1]), atol=1e-6)
+
+
+def test_every_model_the_use_case_builds_gets_the_dtm() -> None:
+    modeller = FakeModeller(0)
+    BuildGeologicalModel(
+        FakeRepository(clean_database(10)),
+        modeller,
+        CompositeSettings(),
+        holdout_every=5,
+        terrain=sloping_dtm,
+    ).execute()
+    assert len(modeller.built) == 2  # the model and the held-out cross-check
+    assert all(b.topography is not None for b in modeller.built)
+
+
+def test_without_a_terrain_the_modeller_gets_no_dtm() -> None:
+    modeller = FakeModeller(0)
+    BuildGeologicalModel(
+        FakeRepository(clean_database(4)), modeller, CompositeSettings(), holdout_every=0
+    ).execute()
+    assert modeller.built[0].topography is None
+
+
+def test_collar_elevations_are_reported_against_the_dtm() -> None:
+    result = BuildGeologicalModel(
+        FakeRepository(clean_database(8)),
+        FakeModeller(0),
+        CompositeSettings(),
+        holdout_every=0,
+        terrain=sloping_dtm,
+    ).execute()
+    check = result.validation.collar_vs_dtm
+    # collar RL minus DTM: 1400 + 0.03 x - (1397 + 0.03 x + 0.5 y), with y = 0 or 80
+    assert check["n"] == 8
+    assert check["mean_m"] == pytest.approx(3.0 - 0.5 * 40.0)
+    assert check["max_abs_m"] == pytest.approx(37.0)
+    assert check["rms_m"] == pytest.approx(float(np.sqrt((3.0**2 + 37.0**2) / 2)))
+
+
+def test_block_model_reaches_the_highest_point_of_the_dtm() -> None:
+    builder = BuildGeologicalModel(
+        FakeRepository(clean_database(6)),
+        FakeModeller(2),
+        CompositeSettings(),
+        terrain=sloping_dtm,
+    )
+    inputs = builder.execute(validate=False).inputs
+    assert inputs.topography is not None
+    peak = inputs.topography.max_rl
+    assert peak > inputs.collars[:, 2].max() + 20.0  # the ridge is above every collar
+    d = block_definition(inputs, (40.0, 40.0, 20.0))
+    assert d.z0 + d.nz * d.dz >= peak

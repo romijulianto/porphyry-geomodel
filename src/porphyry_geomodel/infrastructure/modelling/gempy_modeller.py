@@ -330,7 +330,11 @@ class GempyModeller:
     def build(self, inputs: StructuralInputs) -> GempyGeologicalModel:
         """Fit the structural model."""
         profile = WeatheringProfile(
-            inputs.collars, inputs.weathering_bases, self._topo_smooth, self._depth_smooth
+            inputs.collars,
+            inputs.weathering_bases,
+            self._topo_smooth,
+            self._depth_smooth,
+            dtm=inputs.topography,
         )
         return GempyGeologicalModel(
             inputs, profile, self._support, self._spacing, self._stock_top_margin

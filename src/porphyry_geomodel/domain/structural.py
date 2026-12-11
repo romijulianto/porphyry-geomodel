@@ -28,6 +28,7 @@ from numpy.typing import NDArray
 
 from porphyry_geomodel.domain.desurvey import DesurveyedTrace
 from porphyry_geomodel.domain.drillhole import Drillhole
+from porphyry_geomodel.domain.topography import TopographyGrid
 
 LITHOLOGY_CODES = ("AND", "VCL", "POR", "DYK")
 #: Logged units that the structural model does not separate: the model keeps one stock (POR), so
@@ -239,6 +240,9 @@ class StructuralInputs:
     support_points: Array = field(default_factory=lambda: np.zeros((0, 3)))
     n_contacts: dict[str, int] = field(default_factory=dict)
     fault: FaultSurface | None = None
+    #: the ground surface sampled from the project DTM (spec 005 AC84); ``None``: the modeller
+    #: interpolates the collar elevations instead
+    topography: TopographyGrid | None = None
 
 
 def fit_plane(points: Array) -> tuple[Array, Array]:

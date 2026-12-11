@@ -5,11 +5,15 @@ hypogene), but its thickness changes over the mineralised core, so a single GemP
 (whose surfaces would all share one shape) is the wrong tool. Instead each weathering base is
 modelled as a smooth *vertical depth below topography*, ``d(x, y)``, interpolated from the logged
 contacts with a thin-plate-spline radial basis function. The three bases are forced to be
-non-decreasing in depth, so the zones can never cross. The topography itself is the same kind of
-interpolation of the collar elevations.
+non-decreasing in depth, so the zones can never cross.
+
+The topography is the project DTM when the inputs carry one (spec 005 AC84, ADR-0028): the depths
+of the logged bases are then measured below the real ground. Only without a DTM is the topography
+the same kind of interpolation of the collar elevations, which on ridge-and-valley ground is
+loose (24.1 m RMSE on the default data).
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import numpy as np
 from numpy.typing import NDArray
@@ -50,9 +54,15 @@ class WeatheringProfile:
         bases: Mapping[str, Array],
         topography_smoothing: float = 0.5,
         depth_smoothing: float = 5.0,
+        dtm: Callable[[Array], Array] | None = None,
     ) -> None:
-        """Fit the topography to collar (x, y, z) and each base to its logged contact points."""
-        self.topography = RbfSurface(collars[:, :2], collars[:, 2], topography_smoothing)
+        """The ground is ``dtm`` (RL at plan positions) when given, else a surface fitted to the
+        collar (x, y, z); each base is fitted to its logged contact points below that ground."""
+        self.topography: Callable[[Array], Array] = (
+            dtm
+            if dtm is not None
+            else RbfSurface(collars[:, :2], collars[:, 2], topography_smoothing)
+        )
         self._depth: dict[str, RbfSurface] = {}
         for zone in WEATHERING_CODES[:-1]:
             pts = bases.get(zone)

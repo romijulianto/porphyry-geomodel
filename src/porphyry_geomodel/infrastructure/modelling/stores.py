@@ -102,6 +102,21 @@ class FileModelReportStore:
         return [line + "."]
 
     @staticmethod
+    def _topography_lines(v: ModelValidation) -> list[str]:
+        """Where the ground surface came from and how the collars sit on it (spec 005 AC84)."""
+        if not v.topography:
+            return []
+        line = f"- Topography: {v.topography}"
+        c = v.collar_vs_dtm
+        if c:
+            line += (
+                f". Collar RL minus DTM over {int(c['n'])} collars: mean {c['mean_m']:+.2f} m, "
+                f"RMS {c['rms_m']:.2f} m, largest {c['max_abs_m']:.2f} m (the collars check the "
+                "DTM; they do not draw the ground)"
+            )
+        return [line + "."]
+
+    @staticmethod
     def _truth_section(v: ModelValidation) -> list[str]:
         """Agreement restated against the true geology (synthetic data only)."""
         if v.lithology_vs_truth is None:
@@ -135,6 +150,7 @@ class FileModelReportStore:
             f"{'PASS' if passed else 'FAIL'} ({_pct(v.lithology.fraction)})",
             *self._stock_gate(v),
             *self._fault_lines(v),
+            *self._topography_lines(v),
             "",
             "| Test | Composites | Agreement | By logged unit |",
             "|---|---:|---:|---|",
