@@ -1,0 +1,5 @@
+code,description
+original,Routine analysis of the batch the sample was first sent in
+reassay,Repeat analysis asked for by QA/QC after a failed batch or a contaminated blank
+umpire,Check analysis of the same pulp at a second laboratory (never used as an estimation value)
+duplicate,Repeat of the same pulp by the routine laboratory in the same batch (a precision check)

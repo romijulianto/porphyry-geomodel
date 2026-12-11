@@ -28,6 +28,7 @@ from porphyry_geomodel.infrastructure.postgis_layers import (
     CODE_TABLES,
     EXTENSION_FILES,
     LOAD_ORDER,
+    SKIPPED_LAYERS,
     SQL_DIR,
 )
 from porphyry_geomodel.infrastructure.standards_repo import CodeListRepository
@@ -58,6 +59,9 @@ class Table:
     geometry_type: str | None = None
     no_overlap: bool = False
     checks: list[str] = field(default_factory=list)
+    composite_references: list[tuple[tuple[str, ...], str, tuple[str, ...]]] = field(
+        default_factory=list
+    )
 
 
 _COLUMN = re.compile(
@@ -108,6 +112,14 @@ def parse_schema(text: str) -> dict[str, Table]:
         table = Table()
         body = re.sub(r"--[^\n]*", "", match.group(2))
         table.no_overlap = "EXCLUDE USING gist (hole_id WITH =, numrange(from_m, to_m" in body
+        for fk in re.finditer(r"FOREIGN KEY \(([^)]*)\)\s+REFERENCES (\w+) \(([^)]*)\)", body):
+            table.composite_references.append(
+                (
+                    tuple(c.strip() for c in fk.group(1).split(",")),
+                    fk.group(2),
+                    tuple(c.strip() for c in fk.group(3).split(",")),
+                )
+            )
         for line in (raw.strip() for raw in body.splitlines()):
             check = _CHECK.search(line)
             if check:
@@ -166,6 +178,9 @@ def violations(layers: Sequence[LayerData]) -> list[str]:
         found += _values(layer.name, table, rows)
         found += _keys(layer.name, table, rows)
         found += _references(layer.name, table, rows, by_name, codes)
+        found += _composite_references(layer.name, table, rows, by_name)
+        if layer.name == "dh_result_tbl":
+            found += _one_original(layer.name, rows)
         found += _checks(layer.name, table, rows)
         if table.no_overlap:
             found += _overlaps(layer.name, rows)
@@ -245,6 +260,35 @@ def _references(
     return found
 
 
+def _composite_references(
+    name: str, table: Table, rows: list[Row], layers: dict[str, LayerData]
+) -> list[str]:
+    found: list[str] = []
+    for columns, parent, parent_columns in table.composite_references:
+        if parent not in layers:
+            found.append(f"{name}.{columns}: parent table {parent} is not loaded")
+            continue
+        present = set(zip(*(layers[parent].columns[c] for c in parent_columns), strict=True))
+        for key in sorted({tuple(r.get(c) for c in columns) for r in rows} - present, key=str):
+            if None not in key:  # a NULL part makes the key unchecked in SQL (MATCH SIMPLE)
+                found.append(f"{name}.{columns}: {key} has no parent in {parent}")
+    return found
+
+
+def _one_original(name: str, rows: list[Row]) -> list[str]:
+    """``uq_result_one_original``: a sample has at most one original result per element."""
+    seen: set[tuple[object, object]] = set()
+    found: list[str] = []
+    for row in rows:
+        if row.get("result_type") != "original":
+            continue
+        key = (row.get("sample_id"), row.get("element"))
+        if key in seen:
+            found.append(f"{name}: a second original result for {key}")
+        seen.add(key)
+    return found
+
+
 def _checks(name: str, table: Table, rows: list[Row]) -> list[str]:
     found: list[str] = []
     for expression in table.checks:
@@ -276,17 +320,26 @@ def _overlaps(name: str, rows: list[Row]) -> list[str]:
 
 def test_the_ddl_parser_finds_every_table_and_rule() -> None:
     tables = parse_schema(SCHEMA.read_text(encoding="utf-8"))
-    assert {"dh_collar_pt3d", "dh_assay_tbl", "dh_lithology_tbl", "dh_survey_tbl"} <= set(tables)
-    assert tables["dh_assay_tbl"].primary_key == ("sample_id",)
-    assert tables["dh_assay_tbl"].no_overlap
+    assert {"dh_collar_pt3d", "dh_sample_tbl", "dh_lithology_tbl", "dh_survey_tbl"} <= set(tables)
+    assert tables["dh_sample_tbl"].primary_key == ("sample_id",)
+    assert tables["dh_sample_tbl"].no_overlap
     assert tables["dh_lithology_tbl"].no_overlap
     assert tables["dh_lithology_tbl"].primary_key == ("hole_id", "from_m")
     assert tables["dh_collar_pt3d"].srid == 9490
     assert tables["dh_collar_pt3d"].geometry_type == "PointZ"  # AC60
-    assert tables["dh_assay_tbl"].columns["hole_id"].references == ("dh_collar_pt3d", "hole_id")
+    assert tables["dh_sample_tbl"].columns["hole_id"].references == ("dh_collar_pt3d", "hole_id")
     assert tables["dh_collar_pt3d"].columns["max_depth_m"].numeric == (8, 2)
-    assert tables["dh_assay_tbl"].columns["cu_pct"].not_null is False
-    assert tables["dh_seqcu_tbl"].columns["sample_id"].references == ("dh_assay_tbl", "sample_id")
+    assert tables["dh_result_tbl"].columns["value"].not_null is False
+    assert tables["dh_seqcu_tbl"].columns["sample_id"].references == ("dh_sample_tbl", "sample_id")
+    assert tables["dh_dispatch_tbl"].primary_key == ("sample_id", "batch_id")
+    assert tables["dh_result_tbl"].primary_key == ("result_id",)
+    assert tables["dh_result_tbl"].columns["result_type"].references == (
+        "std_result_type",
+        "code",
+    )
+    assert tables["dh_result_tbl"].composite_references == [
+        (("sample_id", "batch_id"), "dh_dispatch_tbl", ("sample_id", "batch_id"))
+    ]
     assert tables["dh_extract_table_tbl"].primary_key == ("extract_name", "table_file")
 
 
@@ -319,7 +372,7 @@ def test_the_five_exclusion_constraints() -> None:
     tables = parse_schema(text)
     assert {n for n, t in tables.items() if t.no_overlap} == {
         "dh_lithology_tbl",
-        "dh_assay_tbl",
+        "dh_sample_tbl",
         "dh_alteration_tbl",
         "dh_recovery_tbl",
         "dh_density_tbl",
@@ -355,8 +408,14 @@ def test_standards_keys_are_the_ddl_primary_keys() -> None:
     """``layer_keys.csv`` (the STD-PK rule) lists the primary keys of the core layer tables."""
     tables = parse_schema(SCHEMA.read_text(encoding="utf-8"))
     ddl = {n: t.primary_key for n, t in tables.items() if not n.startswith("std_")}
-    listed = dict(CodeListRepository().load().keys)
+    # dh_assay_tbl is a GeoPackage export that PostGIS replaces by the store tables and v_assay
+    listed = {
+        layer: key
+        for layer, key in CodeListRepository().load().keys.items()
+        if layer not in SKIPPED_LAYERS
+    }
     assert listed.items() <= ddl.items()
+    assert {"dh_sample_tbl", "dh_dispatch_tbl", "dh_result_tbl"} <= set(listed)
 
 
 def test_the_sql_files_are_sent_without_parameters_so_they_hold_no_percent_sign() -> None:
@@ -434,25 +493,44 @@ def _collar(*hole_ids: str) -> LayerData:
 def _assay(
     sample_ids: Sequence[str], hole_ids: Sequence[str], spans: Sequence[tuple[float, float]]
 ) -> LayerData:
+    """The sample table (the tests below keep the name of the table they used to build)."""
     n = len(sample_ids)
     return _table(
-        "dh_assay_tbl",
+        "dh_sample_tbl",
         sample_id=list(sample_ids),
         hole_id=list(hole_ids),
         from_m=[a for a, _ in spans],
         to_m=[b for _, b in spans],
-        cu_pct=[0.1] * n,
-        au_ppm=[0.1] * n,
-        cu_flag=["ok"] * n,
-        au_flag=["ok"] * n,
-        batch_id=["B1"] * n,
         sample_status=["ASSAYED"] * n,
-        qc_status=["accepted"] * n,
-        cu_dl_pct=[0.001] * n,
-        au_dl_ppm=[0.005] * n,
-        cu_unit=["pct"] * n,
-        au_unit=["ppm"] * n,
     )
+
+
+def _store(
+    sample_ids: Sequence[str],
+    results: Sequence[tuple[str, str, str, str, float | None]],
+) -> list[LayerData]:
+    """Dispatch and result tables: ``results`` are (result_id, sample, element, type, value)."""
+    dispatch = _table(
+        "dh_dispatch_tbl",
+        sample_id=list(sample_ids),
+        batch_id=["B1"] * len(sample_ids),
+        laboratory=["LFN"] * len(sample_ids),
+    )
+    n = len(results)
+    result = _table(
+        "dh_result_tbl",
+        result_id=[r[0] for r in results],
+        sample_id=[r[1] for r in results],
+        element=[r[2] for r in results],
+        value=[r[4] for r in results],
+        value_flag=["ok"] * n,
+        unit=["pct" if r[2] == "cu" else "ppm" for r in results],
+        detection_limit=[0.001] * n,
+        batch_id=["B1"] * n,
+        result_type=[r[3] for r in results],
+        qc_status=["accepted"] * n,
+    )
+    return [dispatch, result]
 
 
 def test_a_consistent_layer_set_passes() -> None:
@@ -536,15 +614,17 @@ def test_collars_must_be_point_z_and_their_z_must_equal_the_elevation() -> None:
 
 def test_status_and_flag_columns_only_take_the_listed_values() -> None:
     """AC60: CHECK lists on the assay flags and statuses, the survey source, density method."""
-    bad = _assay(["S1"], ["H1"], [(0.0, 2.0)])
-    columns = dict(bad.columns) | {
-        "cu_flag": ["maybe"],
+    sample = _assay(["S1"], ["H1"], [(0.0, 2.0)])
+    dispatch, result = _store(["S1"], [("R1", "S1", "cu", "original", 0.1)])
+    columns = dict(result.columns) | {
+        "value_flag": ["maybe"],
         "qc_status": ["pending"],
-        "cu_unit": ["wt"],
+        "unit": ["wt"],
+        "element": ["zn"],
     }
-    layer = LayerData(name="dh_assay_tbl", geometry_type="", epsg=None, columns=columns)
-    found = violations([_collar("H1"), layer])
-    for column in ("cu_flag", "qc_status", "cu_unit"):
+    layer = LayerData(name="dh_result_tbl", geometry_type="", epsg=None, columns=columns)
+    found = violations([_collar("H1"), sample, dispatch, layer])
+    for column in ("value_flag", "qc_status", "unit", "element"):
         assert any(column in v and "fails" in v for v in found), (column, found)
     survey = _table(
         "dh_survey_tbl",
@@ -565,10 +645,66 @@ def test_status_and_flag_columns_only_take_the_listed_values() -> None:
     assert any("'MEDIUM' has no parent in std_confidence" in v for v in violations([unknown]))
 
 
-def test_assay_detection_limits_must_be_positive() -> None:
-    columns = dict(_assay(["S1"], ["H1"], [(0.0, 2.0)]).columns) | {"cu_dl_pct": [0.0]}
-    layer = LayerData(name="dh_assay_tbl", geometry_type="", epsg=None, columns=columns)
-    assert any("cu_dl_pct > 0" in v for v in violations([_collar("H1"), layer]))
+def test_result_detection_limits_must_be_positive() -> None:
+    sample = _assay(["S1"], ["H1"], [(0.0, 2.0)])
+    dispatch, result = _store(["S1"], [("R1", "S1", "cu", "original", 0.1)])
+    columns = dict(result.columns) | {"detection_limit": [0.0]}
+    layer = LayerData(name="dh_result_tbl", geometry_type="", epsg=None, columns=columns)
+    assert any(
+        "detection_limit > 0" in v for v in violations([_collar("H1"), sample, dispatch, layer])
+    )
+
+
+def test_the_store_tables_are_checked_against_each_other() -> None:
+    """ADR-0033: results need a dispatch, the unit follows the element, one original per element."""
+    sample = _assay(["S1", "S2"], ["H1", "H1"], [(0.0, 2.0), (2.0, 4.0)])
+    base = [_collar("H1"), sample]
+    dispatch, result = _store(
+        ["S1", "S2"],
+        [
+            ("R1", "S1", "cu", "original", 0.5),
+            ("R2", "S1", "au", "original", 0.2),
+            ("R3", "S2", "cu", "original", 0.4),
+            ("R4", "S2", "cu", "reassay", 0.41),
+            ("R5", "S2", "cu", "umpire", 0.42),
+        ],
+    )
+    assert violations([*base, dispatch, result]) == []
+    # a result of a batch the sample was never sent to
+    stray = LayerData(
+        name="dh_result_tbl",
+        geometry_type="",
+        epsg=None,
+        columns=dict(result.columns) | {"batch_id": ["B1", "B1", "B1", "B9", "B1"]},
+    )
+    found = violations([*base, dispatch, stray])
+    assert any("('S2', 'B9') has no parent in dh_dispatch_tbl" in v for v in found), found
+    # a second original of the same element
+    twice = _store(
+        ["S1"],
+        [("R1", "S1", "cu", "original", 0.5), ("R9", "S1", "cu", "original", 0.6)],
+    )
+    found = violations([_collar("H1"), sample, *twice])
+    assert any("a second original result" in v for v in found), found
+    # a unit that does not belong to the element, an unknown result type, a negative value
+    odd = LayerData(
+        name="dh_result_tbl",
+        geometry_type="",
+        epsg=None,
+        columns=dict(result.columns)
+        | {
+            "unit": ["ppm", "ppm", "pct", "pct", "pct"],
+            "result_type": ["original", "original", "original", "guess", "umpire"],
+            "value": [0.5, 0.2, -1.0, 0.41, 0.42],
+        },
+    )
+    found = violations([*base, dispatch, odd])
+    assert any("ck_result_unit" in v or "element = 'cu' AND unit" in v for v in found), found
+    assert any("'guess' has no parent in std_result_type" in v for v in found), found
+    assert any("value >= 0" in v for v in found), found
+    # a dispatch of a sample that does not exist
+    orphan = _table("dh_dispatch_tbl", sample_id=["S7"], batch_id=["B1"], laboratory=["LFN"])
+    assert any("'S7' has no parent in dh_sample_tbl" in v for v in violations([*base, orphan]))
 
 
 def test_the_rules_cover_the_core_and_chemistry_tables() -> None:
@@ -613,7 +749,7 @@ def test_the_rules_cover_the_core_and_chemistry_tables() -> None:
     seqcu = _table(
         "dh_seqcu_tbl", sample_id=["S9"], cu_t_pct=[0.5], cu_as_pct=[0.1], cu_cn_pct=[0.1]
     )
-    assert any("'S9' has no parent in dh_assay_tbl" in v for v in violations([*base, seqcu]))
+    assert any("'S9' has no parent in dh_sample_tbl" in v for v in violations([*base, seqcu]))
 
 
 def test_extract_hashes_must_be_sha256_length() -> None:

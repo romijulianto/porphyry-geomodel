@@ -36,5 +36,8 @@ def test_the_layers_pgm_gis_loads_are_all_known_and_satisfy_the_schema(
         "land_forest_pl",
     } <= loaded
     assert {"dh_crm_tbl", "dh_qc_tbl", "dh_query_tbl", "permit_overlap_tbl"} <= loaded
-    assert skipped == {}  # without the model step there are no block or surface products
+    # without the model step there are no block or surface products; only the flat assay export
+    # is left out on purpose (the store tables and v_assay replace it in PostGIS)
+    assert set(skipped) == {"dh_assay_tbl"}
+    assert {"dh_sample_tbl", "dh_dispatch_tbl", "dh_result_tbl"} <= loaded
     assert violations(to_load) == []

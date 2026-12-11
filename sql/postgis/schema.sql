@@ -6,7 +6,7 @@
 --   * CHECK (from_m < to_m)
 --   * foreign keys to the collar and to the code lists; CHECK lists for status and flag columns
 --   * an EXCLUDE constraint that forbids overlapping intervals of one hole
---     (lithology, assay, alteration, core-run and density tables)
+--     (lithology, sample, alteration, core-run and density tables)
 --   * geometry type and SRID per column (collars, composites and the stock TIN carry Z)
 -- Rules for the DDL (tests/integration/gis/test_constraint_parity.py reads this file): one CHECK per
 -- line, a REFERENCES clause before the first comma of its line, and only the column types text,
@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS std_parcel_holder (code text PRIMARY KEY, description
 CREATE TABLE IF NOT EXISTS std_survey_method (code text PRIMARY KEY, description text NOT NULL);
 CREATE TABLE IF NOT EXISTS std_north_ref   (code text PRIMARY KEY, description text NOT NULL);
 CREATE TABLE IF NOT EXISTS std_survey_instrument (code text PRIMARY KEY, description text NOT NULL);
+CREATE TABLE IF NOT EXISTS std_result_type (code text PRIMARY KEY, description text NOT NULL);
 
 -- Drillholes -----------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS dh_collar_pt3d (
@@ -122,31 +123,54 @@ CREATE TABLE IF NOT EXISTS dh_lithology_tbl (
         EXCLUDE USING gist (hole_id WITH =, numrange(from_m, to_m, '[)') WITH &&)
 );
 
-CREATE TABLE IF NOT EXISTS dh_assay_tbl (
+-- The normalised assay store (ADR-0033): sample -> dispatch -> result. One sample is one physical
+-- interval; a dispatch sends it to a laboratory batch (more than once for a re-assay or an umpire
+-- check); a result is one analysis of one element. v_best_value (views.sql) picks the value an
+-- estimate uses, v_assay shows it per sample. Cu is in percent, Au in g/t (ppm).
+CREATE TABLE IF NOT EXISTS dh_sample_tbl (
     sample_id     text PRIMARY KEY,
     hole_id       text NOT NULL REFERENCES dh_collar_pt3d (hole_id),
     from_m        numeric(8, 2) NOT NULL,
     to_m          numeric(8, 2) NOT NULL,
-    cu_pct        numeric(10, 5),
-    au_ppm        numeric(10, 5),
-    cu_flag       text NOT NULL CHECK (cu_flag IN ('ok', 'below_detection', 'sentinel', 'missing', 'quarantined')),
-    au_flag       text NOT NULL CHECK (au_flag IN ('ok', 'below_detection', 'sentinel', 'missing', 'quarantined')),
-    batch_id      text,
-    lab_method    text,
-    certificate_no text,
-    received_on   date,
-    reported_on   date,
     sample_status text NOT NULL CHECK (sample_status IN ('ASSAYED', 'NS')),
-    qc_status     text NOT NULL CHECK (qc_status IN ('accepted', 'failed_batch', 'blank_adjacent')),
-    cu_dl_pct     numeric(10, 5) NOT NULL CHECK (cu_dl_pct > 0),
-    au_dl_ppm     numeric(10, 5) NOT NULL CHECK (au_dl_ppm > 0),
-    cu_unit       text NOT NULL CHECK (cu_unit IN ('pct', 'ppm', 'ppb')),
-    au_unit       text NOT NULL CHECK (au_unit IN ('pct', 'ppm', 'ppb')),
-    laboratory    text,
-    CONSTRAINT ck_assay_interval CHECK (from_m < to_m),
-    CONSTRAINT ex_assay_no_overlap
+    CONSTRAINT ck_sample_interval CHECK (from_m < to_m),
+    CONSTRAINT ex_sample_no_overlap
         EXCLUDE USING gist (hole_id WITH =, numrange(from_m, to_m, '[)') WITH &&)
 );
+
+CREATE TABLE IF NOT EXISTS dh_dispatch_tbl (
+    sample_id     text NOT NULL REFERENCES dh_sample_tbl (sample_id),
+    batch_id      text NOT NULL,
+    laboratory    text NOT NULL,
+    lab_method    text,
+    dispatched_on date,
+    PRIMARY KEY (sample_id, batch_id)
+);
+
+CREATE TABLE IF NOT EXISTS dh_result_tbl (
+    result_id     text PRIMARY KEY,
+    sample_id     text NOT NULL REFERENCES dh_sample_tbl (sample_id),
+    element       text NOT NULL CHECK (element IN ('cu', 'au')),
+    value         numeric(10, 5),
+    value_flag    text NOT NULL CHECK (value_flag IN ('ok', 'below_detection', 'sentinel', 'missing', 'quarantined')),
+    unit          text NOT NULL CHECK (unit IN ('pct', 'ppm', 'ppb')),
+    detection_limit numeric(10, 5) NOT NULL CHECK (detection_limit > 0),
+    method        text,
+    batch_id      text NOT NULL,
+    certificate_no text,
+    result_type   text NOT NULL REFERENCES std_result_type (code),
+    received_on   date,
+    reported_on   date,
+    qc_status     text NOT NULL CHECK (qc_status IN ('accepted', 'failed_batch', 'blank_adjacent')),
+    CONSTRAINT ck_result_unit CHECK ((element = 'cu' AND unit = 'pct') OR (element = 'au' AND unit = 'ppm')),
+    CONSTRAINT ck_result_value CHECK (value IS NULL OR value >= 0),
+    CONSTRAINT fk_result_dispatch
+        FOREIGN KEY (sample_id, batch_id) REFERENCES dh_dispatch_tbl (sample_id, batch_id)
+);
+-- A sample has one original result per element: a second one would make the best value ambiguous.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_result_one_original
+    ON dh_result_tbl (sample_id, element) WHERE result_type = 'original';
+CREATE INDEX IF NOT EXISTS ix_result_sample ON dh_result_tbl (sample_id, element);
 
 CREATE TABLE IF NOT EXISTS dh_alteration_tbl (
     hole_id       text NOT NULL REFERENCES dh_collar_pt3d (hole_id),
@@ -184,14 +208,14 @@ CREATE TABLE IF NOT EXISTS dh_density_tbl (
 );
 
 CREATE TABLE IF NOT EXISTS dh_seqcu_tbl (
-    sample_id     text PRIMARY KEY REFERENCES dh_assay_tbl (sample_id),
+    sample_id     text PRIMARY KEY REFERENCES dh_sample_tbl (sample_id),
     cu_t_pct      numeric(10, 5) NOT NULL,
     cu_as_pct     numeric(10, 5) NOT NULL,
     cu_cn_pct     numeric(10, 5) NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS dh_multielement_tbl (
-    sample_id     text PRIMARY KEY REFERENCES dh_assay_tbl (sample_id),
+    sample_id     text PRIMARY KEY REFERENCES dh_sample_tbl (sample_id),
     mo_ppm        numeric(10, 3) NOT NULL,
     s_pct         numeric(10, 4) NOT NULL
 );

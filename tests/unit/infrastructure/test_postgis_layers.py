@@ -20,7 +20,7 @@ def _layer(name: str) -> LayerData:
 
 def test_an_unknown_layer_raises_and_names_the_layer() -> None:
     with pytest.raises(UnknownLayerError, match="mystery_layer_pt"):
-        plan_load([_layer("dh_assay_tbl"), _layer("mystery_layer_pt")])
+        plan_load([_layer("dh_sample_tbl"), _layer("mystery_layer_pt")])
 
 
 def test_skipped_layers_are_reported_not_loaded_and_not_an_error() -> None:
@@ -31,11 +31,20 @@ def test_skipped_layers_are_reported_not_loaded_and_not_an_error() -> None:
 
 
 def test_layers_load_parents_first_whatever_the_input_order() -> None:
-    names = ["dh_assay_tbl", "dh_collar_pt3d", "dh_crm_tbl", "dh_qc_tbl"]
+    names = [
+        "dh_result_tbl",
+        "dh_dispatch_tbl",
+        "dh_sample_tbl",
+        "dh_collar_pt3d",
+        "dh_crm_tbl",
+        "dh_qc_tbl",
+    ]
     load, _ = plan_load([_layer(n) for n in names])
     ordered = [layer.name for layer in load]
     assert ordered == sorted(ordered, key=LOAD_ORDER.index)
-    assert ordered.index("dh_collar_pt3d") < ordered.index("dh_assay_tbl")
+    assert ordered.index("dh_collar_pt3d") < ordered.index("dh_sample_tbl")
+    assert ordered.index("dh_sample_tbl") < ordered.index("dh_dispatch_tbl")
+    assert ordered.index("dh_dispatch_tbl") < ordered.index("dh_result_tbl")
     assert ordered.index("dh_crm_tbl") < ordered.index("dh_qc_tbl")
 
 
@@ -48,3 +57,10 @@ def test_every_loaded_layer_has_a_table_in_the_schema() -> None:
     sql = SCHEMA_FILE.read_text(encoding="utf-8")
     tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql))
     assert set(LOAD_ORDER) <= tables
+
+
+def test_the_flat_assay_export_is_skipped_in_postgis_with_its_reason() -> None:
+    """ADR-0033: PostGIS holds sample, dispatch and result; v_assay replaces the flat table."""
+    assert "dh_assay_tbl" in SKIPPED_LAYERS
+    assert "dh_assay_tbl" not in LOAD_ORDER
+    assert "v_assay" in SKIPPED_LAYERS["dh_assay_tbl"]

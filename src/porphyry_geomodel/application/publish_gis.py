@@ -10,6 +10,7 @@ from porphyry_geomodel.application.gis_layers import (
     legacy_collar_layer,
     qc_table_layers,
     register_layers,
+    store_table_layers,
     surface_layers,
 )
 from porphyry_geomodel.application.gis_model import LayerData
@@ -75,6 +76,7 @@ class BuildProjectLayers:
             self._limits,
         )
         layers.extend(core_table_layers(database, [h.collar.hole_id for h in holes]))
+        layers.extend(store_table_layers(database, [h.collar.hole_id for h in holes]))
         layers.extend(qc_table_layers(database))
         if self._register is not None:
             layers.extend(register_layers(self._register.queries(), self._register.extracts()))

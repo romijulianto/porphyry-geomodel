@@ -36,6 +36,12 @@ Treatments, in order of application:
    its collar carries ``survey_confidence = LOW``, which caps its classification.
 10. Exclusion: a hole that still violates integrity (or has neither survey nor plan) is removed from
    the modelling dataset and listed in ``excluded``.
+11. The assay store (ADR-0033): when the database carries sample, dispatch and result tables, the
+   re-assay results are treated like the originals (below detection, sentinel, failed batch),
+   ``failed_batch_reassayed`` and ``blank_adjacent_reassayed`` record the samples a re-assay
+   replaces, and ``domain.store_curation.build_store`` applies the priority rule of
+   ``domain.assay_store`` to give the best value of each sample and element. The flat assay
+   records are then the best-value view of the store, and the change a re-assay makes is listed.
 """
 
 import itertools
