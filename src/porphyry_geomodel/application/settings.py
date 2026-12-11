@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from porphyry_geomodel.domain.compositing import CompositingParams
 from porphyry_geomodel.domain.grades import DetectionLimits
 from porphyry_geomodel.domain.qaqc_actions import FailedBatchPolicy, QaqcLimits
+from porphyry_geomodel.domain.umpire import UmpireLimits
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class QaqcThresholds:
     adjacent_samples: int = 2
     failed_batch_policy: FailedBatchPolicy = FailedBatchPolicy.QUARANTINE
     detection_limits: DetectionLimits = field(default_factory=DetectionLimits)
+    umpire: UmpireLimits = field(default_factory=UmpireLimits)
 
     def duplicate_limit(self, duplicate_type: str | None) -> float:
         """HARD limit of a duplicate type."""
