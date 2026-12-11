@@ -1,5 +1,6 @@
 """AC80: 3D figures carry a scale bar, a north arrow, mine-grid axis titles and a grade ramp."""
 
+import math
 from itertools import pairwise
 
 import numpy as np
@@ -61,4 +62,65 @@ def test_a_vertical_exaggeration_keeps_the_rl_ticks_true() -> None:
     scaled = (9000.0, 10000.0, 19000.0, 20000.0, 2100.0, 3300.0)  # RL 700-1100 drawn 3x
     result = annotate_3d(plotter, scaled, z_scale=3.0)
     assert result.rl_range == (700.0, 1100.0)
+    plotter.close()
+
+
+def _parallel_plotter(
+    position: tuple[float, float, float], up: tuple[float, float, float], scale: float
+) -> pv.Plotter:
+    plotter = pv.Plotter(off_screen=True, window_size=[1000, 800])
+    plotter.camera.position = position
+    plotter.camera.focal_point = (0.0, 0.0, 0.0)
+    plotter.camera.up = up
+    plotter.camera.parallel_projection = True
+    plotter.camera.parallel_scale = scale
+    return plotter
+
+
+def test_a_plan_view_has_no_foreshortening_in_x_and_y_and_all_in_z() -> None:
+    """AC101b: known values. Looking straight down the image plane is the E-N plane."""
+    plotter = _parallel_plotter((0.0, 0.0, 5000.0), (0.0, 1.0, 0.0), 500.0)
+    result = annotate_3d(plotter, (-400.0, 400.0, -400.0, 400.0, -100.0, 100.0), parallel=True)
+    assert result.foreshortening == pytest.approx((1.0, 1.0, 0.0), abs=1e-9)
+    plotter.close()
+
+
+def test_an_isometric_view_foreshortens_each_axis_by_the_same_factor() -> None:
+    plotter = _parallel_plotter((3000.0, 3000.0, 3000.0), (0.0, 0.0, 1.0), 500.0)
+    result = annotate_3d(plotter, (-400.0, 400.0, -400.0, 400.0, -100.0, 100.0), parallel=True)
+    assert result.foreshortening == pytest.approx((math.sqrt(2 / 3),) * 3, abs=1e-9)
+    plotter.close()
+
+
+def test_vertical_exaggeration_scales_the_rl_foreshortening() -> None:
+    plotter = _parallel_plotter((0.0, -5000.0, 0.0), (0.0, 0.0, 1.0), 500.0)  # section view
+    result = annotate_3d(
+        plotter, (-400.0, 400.0, -400.0, 400.0, -300.0, 300.0), z_scale=3.0, parallel=True
+    )
+    assert result.foreshortening == pytest.approx((1.0, 0.0, 3.0), abs=1e-9)
+    plotter.close()
+
+
+def test_the_parallel_scale_bar_lies_in_the_image_plane_and_has_its_true_length() -> None:
+    """AC101a: one metre on the bar is ``1 / metres_per_pixel`` pixels, whatever the view."""
+    plotter = _parallel_plotter((3000.0, 3000.0, 3000.0), (0.0, 0.0, 1.0), 500.0)
+    result = annotate_3d(plotter, (-400.0, 400.0, -400.0, 400.0, -100.0, 100.0), parallel=True)
+    # window 1000 x 800: the image is 2 * 500 m high, so 1.25 m per pixel; 1333 m wide
+    assert result.metres_per_pixel == pytest.approx(1.25)
+    assert result.scale_bar_m == nice_length(2 * 500.0 * 1000 / 800, 0.2)  # 1250 m wide, a fifth
+    points = np.asarray(
+        plotter.renderer.actors["scale_bar"].GetMapper().GetInput().GetPoints().GetData()
+    )
+    bar = points[1] - points[0]
+    assert np.linalg.norm(bar) == pytest.approx(result.scale_bar_m)
+    direction = np.asarray(plotter.camera.focal_point) - np.asarray(plotter.camera.position)
+    direction /= np.linalg.norm(direction)
+    assert abs(float(bar @ direction)) < 1e-6 * result.scale_bar_m  # perpendicular to the view
+    plotter.close()
+
+
+def test_a_perspective_camera_cannot_get_an_image_plane_bar() -> None:
+    plotter = pv.Plotter(off_screen=True)
+    with pytest.raises(ValueError, match="parallel"):
+        annotate_3d(plotter, (0.0, 1.0, 0.0, 1.0, 0.0, 1.0), parallel=True)
     plotter.close()
