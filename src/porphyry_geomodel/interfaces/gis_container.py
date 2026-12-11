@@ -495,6 +495,7 @@ def render_maps(settings: Settings) -> tuple[Permit, list[Path], list[str]]:
         model=a.model if a.verified else f"{a.model}, illustrative",
         topography=TOPOGRAPHY_NOTE,
     )
+    orientation.write_json(maps_dir(settings) / "orientation.json")  # read by gis/qgis scripts
     renderer = MapRenderer(
         conv,
         maps_dir(settings),

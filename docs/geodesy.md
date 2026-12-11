@@ -283,7 +283,16 @@ is in `docs/indonesian-data-sources.md`.
 Each A3 sheet carries a north diagram: true, UTM grid, magnetic and mine north, with the
 declination, the convergence, the model and its date, and a note on the topography source (a
 synthetic terrain model; a real sheet cites its DEM, for example DEMNAS, whose vertical datum is
-EGM2008, or SRTM). The A3 legend labels the protection forest "open-pit mining prohibited". The two small angles are drawn 12 times too large and the sheet says so.
+EGM2008, or SRTM). The A3 legend labels the protection forest "open-pit mining prohibited" and
+spells PPKH out once (Persetujuan Penggunaan Kawasan Hutan). The two small angles are drawn 12
+times too large and the sheet says so. The angles come from this report's own numbers:
+`pgm maps` writes them to `outputs/maps/orientation.json`, which the QGIS build script reads.
+
+Every sheet is drawn at a standard scale (1:1,000 to 1:100,000 in the 1-2-5 series plus 1:2,500
+and 1:25,000), with grey SRGI2013 / UTM zone 50S grid lines at 4 to 5 cm spacing on paper and a blue
+dashed SRGI2013 graticule labelled in degrees, minutes and seconds; the title block names the CRS
+(EPSG:9490), the datum (SRGI2013, ITRF2008 epoch 2012.0), the projection (Transverse Mercator, zone
+50S, central meridian 117 deg E) and the graticule CRS (EPSG:9470). ADR-0035 has the decisions.
 
 ## 11. What is not done
 

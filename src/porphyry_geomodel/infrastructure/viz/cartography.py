@@ -6,6 +6,11 @@ exaggerated), a scale bar laid along the mine-grid X axis in the scene, and an a
 north (+Y). The mine grid is rotated from UTM (see ``docs/geodesy.md``), so the arrow says "mine
 grid". Drillhole grade is drawn in doubling log classes with the class limits on the colour bar
 instead of a continuous ramp clipped at one value (AC80).
+
+In a perspective view the scale changes with depth, so that scale bar is indicative. An
+orthographic (parallel-projection) view has one scale over the whole image: ``annotate_3d(...,
+parallel=True)`` lays the bar in the image plane, where its length is exact, and reports how much
+each mine-grid axis is foreshortened by the viewing direction (AC101).
 """
 
 import math
@@ -29,6 +34,11 @@ class Cartography:
     scale_bar_m: float
     axis_titles: tuple[str, str, str]
     rl_range: tuple[float, float]
+    #: Image length of one true metre along X, Y and RL (RL includes the vertical exaggeration);
+    #: ``None`` in perspective, where there is no single factor.
+    foreshortening: tuple[float, float, float] | None = None
+    #: Metres on the ground per image pixel at the focal plane (orthographic only).
+    metres_per_pixel: float | None = None
 
 
 def nice_length(extent_m: float, fraction: float = 0.2) -> float:
@@ -44,6 +54,7 @@ def annotate_3d(
     *,
     z_scale: float = 1.0,
     camera_position: tuple[float, float, float] | None = None,
+    parallel: bool = False,
 ) -> Cartography:
     """Add titled axes, a scale bar and a north arrow to a scene drawn inside ``bounds``.
 
@@ -51,6 +62,10 @@ def annotate_3d(
     applied to it, so the RL tick labels show true values. The scale bar and the arrow are put at
     the base corner nearest to ``camera_position`` (default: the south-west corner), outside the
     box, so that they sit in front of the model instead of behind it.
+
+    With ``parallel=True`` the camera must already use parallel projection. The scale bar is then
+    laid in the image plane (perpendicular to the viewing direction), so its length on the image is
+    true, and the result carries the foreshortening of each axis and the metres per pixel.
     """
     x0, x1, y0, y1, z0, z1 = bounds
     rl = (z0 / z_scale, z1 / z_scale)
@@ -71,6 +86,8 @@ def annotate_3d(
         fmt="%.0f",
     )
     dx, dy = x1 - x0, y1 - y0
+    if parallel:
+        return _annotate_parallel(plotter, bounds, rl, z_scale, camera_position)
     length = nice_length(dx)
     cam = camera_position or (x0, y0, z1)
     near_x = x0 if abs(cam[0] - x0) <= abs(cam[0] - x1) else x1
@@ -122,6 +139,105 @@ def annotate_3d(
         name="north_arrow_label",
     )
     return Cartography(length, AXIS_TITLES, rl)
+
+
+def _unit(v: NDArray[np.float64]) -> NDArray[np.float64]:
+    return v / float(np.linalg.norm(v))
+
+
+def image_basis(plotter: pv.Plotter) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Unit vectors of the image plane in world space: ``(right, up)`` for the current camera."""
+    cam = plotter.camera
+    direction = _unit(np.asarray(cam.focal_point, float) - np.asarray(cam.position, float))
+    up_raw = np.asarray(cam.up, float)
+    up = _unit(up_raw - float(up_raw @ direction) * direction)
+    return _unit(np.cross(direction, up)), up
+
+
+def axis_foreshortening(plotter: pv.Plotter, z_scale: float = 1.0) -> tuple[float, float, float]:
+    """Image length of one metre along X, Y and RL in a parallel view (RL times ``z_scale``).
+
+    The image plane is spanned by ``right`` and ``up``, so the length of a vector on the image is
+    the norm of its projection onto them.
+    """
+    right, up = image_basis(plotter)
+    out = []
+    for i, k in enumerate((1.0, 1.0, z_scale)):
+        e = np.zeros(3)
+        e[i] = 1.0
+        out.append(k * math.hypot(float(e @ right), float(e @ up)))
+    return (out[0], out[1], out[2])
+
+
+def _annotate_parallel(
+    plotter: pv.Plotter,
+    bounds: tuple[float, float, float, float, float, float],
+    rl: tuple[float, float],
+    z_scale: float,
+    camera_position: tuple[float, float, float] | None,
+) -> Cartography:
+    """Scale bar in the image plane and the north arrow of a parallel-projection view."""
+    cam = plotter.camera
+    if not cam.parallel_projection:
+        raise ValueError("an image-plane scale bar needs a parallel-projection camera")
+    x0, x1, y0, y1, z0, _z1 = bounds
+    width_px, height_px = plotter.window_size
+    half_h = float(cam.parallel_scale)
+    half_w = half_h * width_px / height_px
+    right, up = image_basis(plotter)
+    focal = np.asarray(cam.focal_point, float)
+    toward_camera = _unit(np.asarray(cam.position, float) - focal)
+    length = nice_length(2.0 * half_w)
+    start = (
+        focal
+        - right * (0.90 * half_w)
+        - up * (0.84 * half_h)
+        + toward_camera * (0.5 * float(np.linalg.norm(np.asarray(cam.position) - focal)))
+    )
+    end = start + right * length
+    tick = 0.012 * half_h
+    bar = pv.PolyData()
+    bar.points = np.array(
+        [start, end, start + up * tick, start - up * tick, end + up * tick, end - up * tick]
+    )
+    bar.lines = np.array([2, 0, 1, 2, 2, 3, 2, 4, 5])
+    plotter.add_mesh(bar, color="black", line_width=7, name="scale_bar", lighting=False)
+    plotter.add_point_labels(
+        np.array([(start + end) / 2 - up * 4.5 * tick]),
+        [f"{length:g} m (true in the image plane)"],
+        font_size=15,
+        text_color="black",
+        shape=None,
+        show_points=False,
+        always_visible=True,
+        name="scale_bar_label",
+    )
+    # north arrow: mine-grid +Y, beside the base edge nearest to the camera (as in perspective)
+    arrow_len = 0.25 * (y1 - y0)
+    cam = camera_position or tuple(float(v) for v in cam.position)
+    near_x = x0 if abs(cam[0] - x0) <= abs(cam[0] - x1) else x1
+    out_x = -1.0 if near_x == x0 else 1.0
+    base = np.array([near_x + out_x * 0.12 * (x1 - x0), y0, z0 - 0.04 * (_z1 - z0)])
+    arrow = pv.Arrow(start=base, direction=(0.0, 1.0, 0.0), scale=arrow_len)
+    plotter.add_mesh(arrow, color="black", name="north_arrow", lighting=False)
+    plotter.add_point_labels(
+        np.array([base + np.array([0.0, arrow_len * 1.12, 0.0])]),
+        ["N (mine grid)"],
+        font_size=15,
+        text_color="black",
+        shape=None,
+        show_points=False,
+        always_visible=True,
+        name="north_arrow_label",
+    )
+    plotter.reset_camera_clipping_range()
+    return Cartography(
+        length,
+        AXIS_TITLES,
+        rl,
+        foreshortening=axis_foreshortening(plotter, z_scale),
+        metres_per_pixel=2.0 * half_h / height_px,
+    )
 
 
 def cu_log_class_edges(cu: NDArray[np.float64]) -> tuple[float, ...]:

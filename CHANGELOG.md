@@ -5,6 +5,20 @@ Keep a Changelog. All data are synthetic and the location is fictional.
 
 ## [Unreleased]
 
+### Phase 4, workstream E: cartographic standards (spec 005, AC100-AC102, ADR-0035)
+
+- A3 sheets at a standard print scale (the permit sheet moves from 1:20,000 to 1:10,000), a round
+  scale bar with its paper length, UTM grid lines beside a DMS graticule, a grid note naming the
+  CRS, datum and projection, a title block with data source, DejaVu Sans set explicitly and
+  embedded as TrueType, PPKH spelled out in the legend, and a deterministic vector PDF per sheet in
+  `docs/figures/` beside the preview. The full-size PNG default is 200 dpi.
+- Orthographic (parallel-projection) versions of the 3D figures (`*_ortho.png`) with an
+  image-plane scale bar and the foreshortening of each axis stated; the perspective figures are
+  captioned "perspective, scale indicative".
+- QGIS project rebuilt: standard scales (atlas pages step through them), UTM grid and DMS graticule,
+  explicit DejaVu Sans, "borrow-use" removed from the forest legend, title block, north diagram,
+  permit layout PDF.
+
 ### Disclosure
 
 - README: a "How this was built" section states that the repository was developed with AI coding

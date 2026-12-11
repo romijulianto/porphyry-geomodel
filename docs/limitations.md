@@ -202,6 +202,13 @@ work is tracked in `tech-debt.md` (the TD numbers below).
 - **Built and checked with QGIS 4.2.3 only (TD-025).** A project saved by QGIS 4 may not open in
   QGIS 3.x. The `.qgz`, the Processing model and the renders are rebuilt by hand with a local QGIS
   after a pipeline run (`gis/qgis/README.md`).
+- **Cartographic conventions are the project's own (TD-035, ADR-0035).** The sheets use standard
+  print scales, a UTM grid with a DMS graticule, a title block and DejaVu Sans; they follow no
+  agency template, and the QGIS layouts were not opened on another machine (font substitution
+  untested).
+- **3D figures: oblique orthographic views (TD-036).** The orthographic figures have a true scale
+  bar in the image plane and state the foreshortening of each axis; the perspective figures and the
+  web viewer are indicative in scale.
 
 ## CRS and geodesy
 
