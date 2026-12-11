@@ -40,6 +40,11 @@ class DefectType(StrEnum):
     RECOVERY_OUT_OF_BOUNDS = "recovery_out_of_bounds"
     DENSITY_OUT_OF_BOUNDS = "density_out_of_bounds"
     COLLAR_OUTSIDE_PERMIT = "collar_outside_permit"
+    # Integrity of the normalised assay store (spec 005, AC97).
+    RESULT_WITHOUT_DISPATCH = "result_without_dispatch"
+    DISPATCH_WITHOUT_SAMPLE = "dispatch_without_sample"
+    RESULT_UNIT_MISMATCH = "result_unit_mismatch"
+    CHECK_WITHOUT_ORIGINAL = "check_without_original"
     # QA/QC findings (reported by the QA/QC review, not by the database validator).
     BIASED_CRM_BATCH = "biased_crm_batch"
     BLANK_CONTAMINATION = "blank_contamination"

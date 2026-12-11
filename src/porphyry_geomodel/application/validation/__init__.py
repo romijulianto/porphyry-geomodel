@@ -32,6 +32,12 @@ from porphyry_geomodel.application.validation.interval_rules import (
     OverlappingIntervalsRule,
     SampleLengthOutlierRule,
 )
+from porphyry_geomodel.application.validation.store_rules import (
+    CheckWithoutOriginalRule,
+    DispatchWithoutSampleRule,
+    ResultUnitMismatchRule,
+    ResultWithoutDispatchRule,
+)
 from porphyry_geomodel.application.validation.survey_rules import (
     AzimuthJumpRule,
     DipEnvelopeRule,
@@ -80,4 +86,8 @@ def default_rules(
         RecoveryBoundsRule(),
         DensityBoundsRule(t),
         CollarOutsidePermitRule(permit),
+        ResultWithoutDispatchRule(),
+        DispatchWithoutSampleRule(),
+        ResultUnitMismatchRule(),
+        CheckWithoutOriginalRule(),
     ]
