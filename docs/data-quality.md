@@ -29,6 +29,15 @@ it, and in `application/validation/thresholds.py`. A project with real data repl
 On the clean synthetic dataset and on the original defect set (spec 002) the new rules raise no
 issue that is not an injected defect (`test_ac3_validator_counts_match_the_manifest` in `tests/integration/test_synthetic_dataset.py`, and a zero baseline in `pgm blind`).
 
+**What the site claims (AC91, ADR-0029).** The home page does not state that injected defects are
+"all detected" as a fixed sentence. It matches each defect of the generator's manifest to the issue
+or QA/QC flag of the same run and prints "all N injected defects of K types found by rules written
+for those types" (or "D of N" when some are missed), and next to it the blind-set result of the
+same configuration ("blind set: D of N found (P %), F false positives"). The first number only
+shows that each rule finds the case it was written for; the second is the one that measures
+defects of kinds nobody wrote a rule for. On the default run they are 53 of 53 (13 types) and 61 of
+87 (70 %) with 0 false positives.
+
 ## 2. The blind defect set (AC62)
 
 **Why.** The original defect injector and the validation rules were written together, so a high

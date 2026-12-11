@@ -1,6 +1,6 @@
 # Spec 005, workstream B: constraint layers and the DTM in the mine grid, a machine-readable mine grid, honest site claims
 
-Status: Draft (2026-12-11) · Branch `phase4/interop-site` · Extends specs 001 to 004 · Integration
+Status: Implemented (2026-12-11) · Branch `phase4/interop-site` · Extends specs 001 to 004 · Integration
 merges this file into `specs/005-third-review-remediation.md` (workstream A owns that file and
 AC84 to AC87; this one owns **AC88 to AC91**) · Owner: Romi Julianto
 
@@ -35,4 +35,7 @@ Everything stays synthetic and fictional. No file is claimed to import in a comm
 
 ## 4. Status
 
-Recorded at integration.
+Implemented on `phase4/interop-site` (2026-12-11); integration records the final status in
+`specs/005-third-review-remediation.md`. Default-run values: 53 of 53 injected defects of 13 types
+found; blind set 61 of 87 (70 %), 0 false positives. Decisions: ADR-0029; open items: TD-029,
+TD-030.

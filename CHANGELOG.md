@@ -11,6 +11,25 @@ Keep a Changelog. All data are synthetic and the location is fictional.
   assistants under the author's direction, and that the blind reviews behind specs 003 and 004 came
   from an AI reviewer, not a human geologist. Specs 003 and 004 now say so too.
 
+### Phase 4, workstream B: mine-grid deliverables and honest site claims (spec 005 B, AC88-AC91)
+
+- **Constraint layers in the mine grid (AC88).** `pgm minegrid` exports the permit, forest-area and
+  spatial-plan overlays, the river-margin buffer, the neighbouring permit and the drill targets,
+  transformed from SRGI2013 / UTM 50S through the fitted Helmert grid and draped on the DTM, as DXF
+  (named layers), OMF, GOCAD PLine and Surpac-style strings. Read back within 1e-6 m; GOCAD PLine and
+  the Surpac layout are unverified (ADR-0029, TD-029).
+- **DTM in the mine grid (AC89).** Decimated TIN (TSurf, DXF 3DFACE, OMF) and an ASCII grid with a
+  JSON sidecar; the decimation is stated and tested against the source.
+- **Machine-readable mine grid (AC90).** `gis/mine_grid/` holds `mine_grid.json` (parameters,
+  standard errors, control points, residuals), a WKT2 engineering CRS and a PROJ pipeline; every
+  interop sidecar references it. A pyproj test reproduces the transformation within 1 mm at the
+  control points and the collars. Setup notes for Micromine, Datamine Studio EM and Leapfrog Geo
+  are taken from official pages read on 2026-12-11; Surpac is unverified.
+- **Honest site claims (AC91).** The home page computes "all N injected defects of K types found by
+  rules written for those types" and "blind set: D of N found (P %), F false positives" from the
+  run's outputs instead of a fixed sentence; a test rejects a hard-coded defect count or "all
+  detected". `blind_recall.json` records its configuration; the Pages workflow runs `pgm blind`.
+
 ### Phase 3: second-review remediation (spec 004, AC57-AC82)
 
 Four workstreams (WS-D database, WS-E geodesy and data path, WS-F resource geology, WS-G GIS

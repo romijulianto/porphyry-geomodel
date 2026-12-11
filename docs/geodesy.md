@@ -115,6 +115,13 @@ not show in these numbers. The table of residuals is in `geodesy_report.md`. The
 is anchored at the deposit centre (mine 10000 / 20000 = UTM 270000.003 / 9780000.006). The
 control table is synthetic: the residuals are the noise put in, not a field result.
 
+**Published form (spec 005 B, AC90).** The fitted grid is written to `gis/mine_grid/` as a JSON
+definition (parameters, standard errors, control points and residuals), a WKT2 engineering CRS and
+a PROJ pipeline from EPSG:9490; `docs/interoperability.md` says how to set it up in a mining
+package. The standard error of the translation parameters at the mine-grid origin is large (0.09 m
+at the default control) because the origin lies far from the control; the position of the reference
+point at the deposit centre has a standard error of 4.4 mm per component.
+
 ### Consistency checks and the independent check
 
 - **Round trips are consistency checks, not accuracy checks.** Mine -> UTM -> WGS 84 -> UTM ->

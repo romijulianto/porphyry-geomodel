@@ -6,8 +6,11 @@ intended for import into Leapfrog Geo, Micromine, Datamine Studio, Surpac, GOCAD
 coordinate within 1e-6 m; a self round trip of the repository's own writers and readers). A
 self round trip cannot catch a file that only this package understands, so the DXF and OMF files
 are also checked by independent open readers (see "Independent checks" below). All coordinates are in the
-local **mine grid** (RL = elevation + 1000 m). The CRS chain to UTM zone 50S and the GeoPackage
-publication are separate steps; nothing here transforms coordinates.
+local **mine grid** (RL = elevation + 1000 m). The drillholes, model surfaces and blocks are
+generated in the mine grid, so `pgm interop` transforms nothing. The GIS constraint layers and the
+DTM are the other direction: they start on SRGI2013 / UTM 50S and `pgm minegrid` moves them into the
+mine grid (next sections). The grid itself is published in `gis/mine_grid/` so that a package can
+be set up without running this repository.
 
 **How many formats.** Six distinct formats: drillhole CSV, OMF, DXF, GOCAD TSurf, Surpac-style
 string and triangle files, and block CSV with a JSON sidecar. The drillhole CSV comes in four
@@ -141,6 +144,128 @@ None of these is a commercial package. Passing them says the files are well form
 readers; it does not say Leapfrog, Micromine, Datamine or Surpac will import them (that remains
 unverified). The results are in `outputs/interop/interop_report.md`. OGR reads the DXF
 polylines and 3DFACEs; it does not read XDATA, so the hole id of a trace is not checked there.
+
+## Constraint layers in the mine grid (`pgm minegrid`, AC88)
+
+The permit boundary, the forest-area overlay, the spatial-plan overlay, the river-margin buffer, the
+neighbouring exploration permit and the drill targets are read from the project GeoPackage
+(EPSG:9490), transformed through the fitted Helmert mine grid and **draped on the DTM**: X and Y by
+`MineGridTransform.from_utm`, Z the DTM level (RL) at each vertex. Each polygon becomes a closed 3D
+polyline (the exterior ring; the synthetic layers have no holes and a polygon with a hole is
+refused). The river buffer is the spatial-plan zones whose code is in `gis.mine_grid.river_buffer_codes`
+(`PROT`, "River margin protection zone"); the other spatial-plan zones stay in `SPATIAL_PLAN`.
+
+| Format | Layout | Read back by |
+|---|---|---|
+| DXF (`constraints/dxf/`) | one named layer per class (`CON_PERMIT`, `CON_FOREST`, `CON_SPATIAL_PLAN`, `CON_RIVER_BUFFER`, `CON_NEIGHBOUR_IUP`, `CON_TARGETS`), one closed POLYLINE3D per feature, id and label in XDATA application `PGM` | ezdxf (audit and read) and GDAL/OGR through pyogrio (every feature, X, Y and Z compared in the tests) |
+| OMF (`constraints/omf/`) | one line-set element per class, one closing segment per ring, feature id as segment data | the `omf` package (re-read and validate) |
+| GOCAD PLine (`constraints/gocad-pline/`) | one `<CLASS>.pl` per class, one `GOCAD PLine 1` object per feature (`ILINE`, `VRTX`, `SEG`, the last segment closes the ring) | this repository's reader only |
+| Surpac-style strings (`constraints/surpac/`) | one `<CLASS>.str` per class, one string per feature, first point repeated to close it, feature id as descriptor | this repository's reader only |
+
+**Status.** The GOCAD PLine layout and the Surpac-style layout are **unverified**: the PLine record
+set follows the public descriptions of GOCAD ASCII objects behind the TSurf writer (no vendor
+specification was read), the string layout is the one of `surpac.py` (ADR-0015), and neither was
+opened in GOCAD/SKUA or Surpac. How a package expects a closed string to be marked was not
+confirmed either; import one layer first and look at it.
+
+**Tolerance.** The read-back X, Y, taken back to UTM through the inverse transformation, equal the
+source ring within 1e-6 m (`gis.mine_grid.tolerance_m`), and the read-back Z equals the written Z
+within the same tolerance. On the ci-small run the text formats (six decimals in the mine grid) show
+0.65 micrometre horizontally and 0.50 micrometre vertically; DXF and OMF, which store doubles, show
+0. A separate test applies the published PROJ pipeline (below) to the source coordinates with pyproj
+and compares it with the DXF vertices read by GDAL: they agree to 1 mm (the test bound), which checks the repository's own transformation code against PROJ.
+
+`constraints/constraints.json` is the sidecar: layers, features, the source GeoPackage layer of each,
+the read-back errors, and a `mine_grid_definition` member that points at the mine-grid files.
+
+## The DTM in the mine grid (AC89)
+
+The DTM is the synthetic terrain model of the generator (true ground surface plus a smooth survey
+error of 1.2 m amplitude), RL in the mine grid. It is sampled on a regular grid
+(`gis.mine_grid.dtm_spacing_m`, 10 m) over the extent of the constraint layers plus
+`dtm_margin_m` (100 m), and written as:
+
+- **ASCII grid** (`dtm/ascii-grid/dtm.asc`, ESRI ASCII layout): RL to the millimetre, rows north to
+  south, values at the cell centres (which are the grid nodes), axes the mine-grid X and Y, so the
+  grid is **not** georeferenced in a national CRS. `dtm.asc.json` states the grid, the registration
+  and the mine-grid definition; no `.prj` is written because the mine grid has no EPSG code and no
+  ESRI form. Read back by GDAL through rasterio, which reads it as float32 (about 0.06 mm at
+  RL 1000 m), so the read-back error is at most 1 mm.
+- **TIN** as GOCAD TSurf (`dtm/gocad-tsurf/dtm.ts`), DXF 3DFACE (`dtm/dxf/`, layer `SURF_dtm`) and OMF
+  surface (`dtm/omf/`). Same triangles in the three files; corner coordinates read back within
+  1e-6 m.
+
+**Decimation, stated.** The TIN keeps every `tin_spacing_m / dtm_spacing_m`-th node (40 m, so every
+fourth node of the 10 m grid) and splits each coarse cell into two triangles; the diagonal is the
+one that fits the source nodes of that cell better. On the ci-small run this keeps 12,864 of 203,073
+nodes in 25,270 triangles, and against the source grid nodes the TIN differs by at most 1.62 m
+(RMS 0.48 m). The figures of the current run are in `outputs/interop/dtm/dtm.json` and
+`mine_grid_report.md`; a test interpolates the TIN read back from each file and reproduces the stated
+maximum and RMS at the source nodes. The grid is the 10 m sampling of the terrain function: between
+its nodes the terrain itself can differ by a few decimetres.
+
+## The mine grid as a machine-readable definition (AC90)
+
+`gis/mine_grid/` is committed and is a pure function of the configuration
+(`gis.crs.control_points`):
+
+| File | Content |
+|---|---|
+| `mine_grid.json` | the four Helmert parameters (`a`, `b`, `tx`, `ty` with scale and rotation), their standard errors, sigma0 and degrees of freedom, the control points with residuals, the EPSG:9624-style affine parameters, the PROJ pipeline and the WKT2 text |
+| `mine_grid.wkt` | WKT2 engineering CRS, three axes (X east, Y north, RL up), metres |
+| `mine_grid.proj` | PROJ pipeline from EPSG:9490 (E, N, orthometric height) to the mine grid (X, Y, RL); reverse it with `+inv` |
+
+The pipeline is a translation by the UTM reference point, an affine step with the rotation and
+`1 / scale`, and the offsets of the mine-grid reference point and of the RL (`+zoff`). The numbers
+of the default configuration are rotation 27.00156 deg, scale 1.0001765 (the grid is
+ground-scaled), RL = height + 1000 m. **Check:** `tests/integration/test_mine_grid_definition.py`
+applies the pipeline with pyproj (PROJ 9.8.1) and compares it with the repository's transformation
+at the control points and at every collar of the small dataset: every difference is under 1 mm (the
+bound of the test). Measured on the default control table, the pipeline and `MineGridTransform` differ
+by 0 m at the five control points and by at most 4e-12 m over 2,000 random points within 3 km, which
+is floating-point arithmetic: the pipeline is the same transformation written for PROJ, not an
+independent fit. The WKT2 loads in pyproj as an
+engineering CRS with the three axes. A WKT2 BoundCRS that ties the engineering CRS to EPSG:9490 with an
+affine parametric transformation parsed in PROJ 9.8.1 but pyproj could not build a transformer from
+it, so the pipeline is the transformation and the WKT2 only names the system.
+
+Every JSON sidecar of the interop step references the definition with a name, a relative path and
+the SHA-256 of `mine_grid.json`: the block CSV sidecar, `constraints.json`, `dtm.json` and
+`dtm.asc.json` (a copy of the three files sits in `outputs/interop/mine_grid/`, so the relative
+path works inside the output folder). The drillhole CSV sets and the TSurf, DXF and OMF files of
+`pgm interop` have no sidecar of their own; they are in the same grid.
+
+### Setting up the local grid in a package
+
+What a user needs is in `mine_grid.json`: the five control points (mine X, Y and UTM E, N), the
+fitted rotation and scale, and the RL offset. Generic recipe, true for any package:
+
+1. Decide which direction the data travel. Everything this repository exports is **already in the
+   mine grid**; set the package's project to a local, unprojected system with metre units and no
+   datum shift. To bring national-grid data (UTM, EPSG:9490) into the project, or to publish results
+   back, transform with the pipeline or with a four-parameter transformation built from the control
+   points.
+2. Enter a similarity transformation (rotation, scale, translation) rather than a rotation only:
+   the mine grid is ground-scaled by 1.0001765 (17.7 cm per km), and a package that is given only
+   a rotation will leave a metre-level error at the edge of a 5 km project. The scale is applied
+   to UTM metres, not to mine-grid metres.
+3. Heights: RL = orthometric height (above EGM2008) + 1000 m. Ellipsoidal GNSS heights must lose
+   the geoid undulation first (about 48 m at the site).
+4. Check on one known point: the control point `CP05` (mine 10039.997 / 20029.991) must come out at
+   UTM 270049.248 / 9780008.572 within the residual of the fit (about 1 cm).
+
+What each vendor documents (read on **2026-12-11**; menu names change between versions, and nothing
+here was run in the packages):
+
+| Package | What its documentation says | Source |
+|---|---|---|
+| Micromine | A local grid is defined from tie points: on the Survey tab, Coordinate Systems group, New, then the Local option; enter the local X and Y of two points and, for the same two points, their coordinates in a projected system identified by EPSG code; check the Validation results (a scale far from 1 or an unexpected rotation signals an error). A Plane Grid Conversion tool solves an isotropic scale, rotation and translation from at least three common points | <https://webhelp.micromine.com/mm/25.0/English/Content/mmcoords/IDH_COORD_SETUP.htm> and <https://webhelp.micromine.com/mm/25.5/English/Content/mmcoords/IDH_PLANE_GRID_CONVERSION.htm> (the first read in full; the second only as a search result summary) |
+| Datamine Studio EM | Custom coordinate transformation from control-point pairs in 3D: Data ribbon, Transform, Geographic (or the `transform-coordinates` command), Custom tab; the table then gives translation, scale per axis and rotation as an axis and an angle, and can be saved to XML. One pair gives a 2D translation only | <https://docs.dataminesoftware.com/StudioEM/Latest/COMMON/Transform-Coordinates-Custom.htm> |
+| Leapfrog Geo | The project coordinate system is "for information only": Leapfrog does not convert imported data and changing the setting does not convert data already in the project. A local system is set with the Well-Known Text option, name and units, "Set Local Coordinate System", or by pasting WKT. So the transformation has to be applied **before** import, with the pipeline | <https://help.seequent.com/Geo/2024.1/en-GB/Content/basics/projects.htm> |
+| Surpac | **Unverified.** No official GEOVIA help page was reached. Community posts (not official documentation) describe a two-point local-to-national transformation applied to string files with a 2D transformation tool; use the pipeline or the parameters above and verify on one known point | none official |
+
+This repository's own mine grid is synthetic: a real project replaces the control table with
+surveyed control, a weighted fit and an outlier test (ADR-0012).
 
 ## Import back: footprint and contours
 
