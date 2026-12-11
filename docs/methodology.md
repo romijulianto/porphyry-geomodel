@@ -44,13 +44,15 @@ grid, `data/raw/truth/`), then drills it. The design decisions are in ADR-0014.
 | Table | Rows | Notes |
 |---|---:|---|
 | collar, survey | 122, 1,974 | 120 holes plus 2 duplicate-collar defects; planned orientation on every collar. Collars are delivered as SRGI2013 / UTM 50S GNSS fixes with ellipsoidal height, epoch, method and accuracy; the mine grid comes from the fitted Helmert transformation and the RL from the geoid on load. Survey stations carry the reading in the instrument's own north (magnetic, true or grid) with the instrument, date, declination applied and, for magnetic tools, the measured total field and dip; they are converted to the mine grid on load (ADR-0021) |
-| assay | 28,952 | Cu (%), Au (ppm); laboratory method, certificate number, received and reported dates; 47 intervals are `NS` (not sampled: core loss in the leached cap) |
+| sample | 28,952 | One row per physical sample interval; 47 are `NS` (not sampled: core loss in the leached cap) |
+| dispatch | 30,399 | A sample sent to a laboratory batch (laboratory, method, date): the routine batch, 52 re-assay samples sent again, about 5 % of the pulps (1,442) sent to a second laboratory |
+| result | 61,954 | One row per analysis of one element: 57,810 original, 104 re-assay, 2,884 umpire and 1,156 laboratory-repeat results, each with unit, detection limit, method, batch, certificate and dates (ADR-0033) |
 | lithology, alteration | 1,778, 1,215 | logged with errors near contacts (see below); alteration zoned potassic -> phyllic -> argillic with a propylitic halo |
 | recovery | 18,854 | core recovery and RQD per 3 m run (mean recovery 94.8 %, mean RQD 79.8 %; low in the leached cap) |
 | density | 5,686 | Archimedes; 289 wax-coated: core from the porous leached and oxide zones is waxed before weighing, whatever its density |
 | seqcu | 139 | CuT, CuAS, CuCN; oxide and supergene samples with measurable copper (five of them lie in rock logged hypogene at the base of the blanket) |
 | multielement | 28,905 | Mo (ppm) and S (%) |
-| qc, crm | 5,061, 3 | CRMs, blanks and three duplicate types (field, coarse, pulp), numbered inside the routine ticket sequence |
+| qc, crm | 5,065, 3 | CRMs, blanks and three duplicate types (field, coarse, pulp), numbered inside the routine ticket sequence |
 
 **Logging is imperfect.** The logs are generated from the truth with a configurable
 misclassification rate in the 3 m next to a contact (defaults: 20 % lithology, 35 % weathering,
@@ -70,7 +72,7 @@ an input to modelling or estimation.
 ## 2. Validation, QA/QC and curation
 
 **Validation** (`pgm validate`) runs one rule per defect type and reports 46 issues (27 errors,
-19 warnings) in 122 collars, 28,952 assays: for example 6 overlapping intervals, 4 reversed
+19 warnings) in 122 collars, 28,952 samples and 57,810 original results: for example 6 overlapping intervals, 4 reversed
 intervals, 3 intervals beyond the hole depth, 2 duplicate collars, 4 duplicate sample IDs, 6 sentinel
 values (-999 style), 12 below-detection strings, 2 holes with no survey. The collar elevation is
 checked against the **DTM** (threshold 10 m), not against neighbouring collars: with hundreds of
@@ -94,6 +96,20 @@ metres of relief, neighbours are no reference.
 - A CRM insert whose value matches another CRM's certificate rather than its own label is reported
   as a **mislabel** (two found: S012327 and S029774) and is excluded from its CRM's control chart.
 - Control samples never enter the estimation data.
+- **The re-assays come back** (ADR-0033). The generator returns a re-assay for each of the 52
+  requested samples, in two new batches with their own CRM inserts, and nothing else is re-assayed.
+  The value of a sample is chosen by a priority rule: an accepted re-assay beats the original, an
+  umpire or duplicate result is never chosen, a quarantined, sentinel or missing result is never
+  chosen. On the default run the 40 samples of B0662 (80 m of BH108) carry a value again, 10 % lower
+  than the biased original, instead of being quarantined; the 12 samples next to a blank change by
+  -0.5 % on average. Every change is listed in `reassay_effect.csv` (`docs/data-quality.md`,
+  Section 3). A sample without a re-assay keeps its original, and compositing sees the same values.
+- **Umpire check** (spec 005 AC98): about 5 % of the pulps, stratified by Cu grade, are sent to a
+  second laboratory. The review pairs them with the originals and reports the mean relative
+  difference with its 95 % interval, a reduced major axis regression and HARD percentiles, against
+  assumed limits. On the default run the second laboratory reads +1.6 % higher in Cu and 2.1 % lower
+  in Au than the routine one, slopes 1.015 and 0.975, HARD p90 3.1 % and 4.3 %: inside the limits.
+  The umpire never replaces an original (`docs/data-quality.md`, Section 4).
 
 **Failed-batch policy** (ADR-0016): the default is `quarantine`: the Cu and Au of a failed batch are
 held out of the modelling extract until the re-assay returns (the sample and interval remain,
@@ -104,12 +120,12 @@ documented risk decision, not a default.
 the length of a sampled interval and never interpolates an assay. The one interpolation is the
 azimuth of a magnetically disturbed survey station, taken in depth between the nearest undisturbed
 stations with its dip kept, and each one is a query (ADR-0021). Each issue becomes a query with an
-owner and a status in `outputs/curation/queries.csv` (103 queries, of which 91 open and 12 closed,
+owner and a status in `outputs/curation/queries.csv` (103 queries, of which 86 open and 17 closed,
 by rule: 44 `interpolate_disturbed_magnetic_azimuth`, 12 `bdl_to_half_dl`, 12 `gap_retained`,
 6 `sentinel_to_missing`, 6
 `quarantine_overlapping_interval`, 4 `swap_reversed_interval`, 4 `rename_duplicate_sample_id`,
-4 `flag_blank_adjacent`, 3 `quarantine_interval_beyond_depth`, 2 `drop_duplicate_collar`,
-2 `crm_mislabel`, 2 `planned_orientation_low_confidence`, 1 `quarantine_failed_batch`,
+4 `blank_adjacent_reassayed`, 3 `quarantine_interval_beyond_depth`, 2 `drop_duplicate_collar`,
+2 `crm_mislabel`, 2 `planned_orientation_low_confidence`, 1 `failed_batch_reassayed`,
 1 `provisional_collar_elevation_from_dtm`). Overlapping and out-of-range intervals are held out of
 the extract and asked of the logging geologist, not trimmed; the elevation outlier takes a
 provisional DTM elevation until the surveyor answers. Gaps are kept as gaps (12, not invented).

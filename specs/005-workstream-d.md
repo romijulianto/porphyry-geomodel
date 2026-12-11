@@ -1,6 +1,6 @@
 # Spec 005, workstream D: normalised assay store, umpire checks, documents and PostGIS
 
-Status: Draft (2026-12-11) · Branch `phase4/assay-store` · Fragment of spec 005
+Status: Implemented (2026-12-11; CI result below) · Branch `phase4/assay-store` · Fragment of spec 005
 (`specs/005-third-review-remediation.md`, written by workstream A); integration merges the three
 criteria below into it · Extends specs 001 to 004 · Owner: Romi Julianto
 
@@ -51,3 +51,17 @@ Detail and trade-offs are in ADR-0033. Keys:
 
 Real data; changing compositing or estimation; replacing the `qc` table; an arbitration rule for
 umpire disagreement; laboratory information system formats.
+
+## 6. Status at implementation
+
+| AC | Status | Evidence |
+|---|---|---|
+| AC97 | Done | `domain/assay_store.py` (rule and view), `infrastructure/synthetic/assay_store.py` (generator), `domain/store_curation.py`, `application/validation/store_rules.py`; `tests/unit/domain/test_assay_store.py`, `tests/integration/test_assay_store.py` (same best values and composites for samples without a re-assay; the re-assay set equals the QA/QC request list). Default run: 52 samples take a re-assay value (104 values), mean change -8.0 % Cu and -6.5 % Au, 30 composites in 5 holes change |
+| AC98 | Done | `domain/umpire.py`, `application/review_qaqc.py`, `infrastructure/qaqc_charts.py`; `tests/unit/domain/test_umpire.py`, `tests/unit/application/test_review_umpire.py` (seeded known bias). Default run: Cu +1.62 % (+1.44 to +1.81), Au -2.13 % (-2.44 to -1.81), pass |
+| AC99 | Done | Documents, ADR-0033, TD-033, TD-034, README line; `tests/integration/gis/test_postgis.py` (live, CI only): loads the tables, compares `v_best_value` with `best_values()`, exercises the constraints |
+
+Deviations from the design in Section 4: the `result` key columns are as written, plus `value_flag`
+and `qc_status` in the curated extract and the PostGIS table (a treated value has no place for its
+flag otherwise); the `v_best_value` values are compared after the `numeric(10, 5)` rounding of the
+table, within 1e-9 of the Python rule applied to the stored values, and within 6e-6 of the values
+the pipeline published.

@@ -11,6 +11,37 @@ Keep a Changelog. All data are synthetic and the location is fictional.
   assistants under the author's direction, and that the blind reviews behind specs 003 and 004 came
   from an AI reviewer, not a human geologist. Specs 003 and 004 now say so too.
 
+### Phase 4 workstream D: normalised assay store and umpire checks (spec 005, AC97-AC99)
+
+#### Added
+
+- **Assay store (AC97, ADR-0033).** The raw `assay` table is replaced by `sample`, `dispatch` and
+  `result` (one row per analysis, with unit, detection limit, method, batch, certificate, result
+  type `original`, `reassay`, `umpire` or `duplicate`, received and reported dates). One pure
+  function, `domain/assay_store.best_values`, applies the priority rule (an accepted re-assay beats
+  the original; an umpire or duplicate result is never chosen; a quarantined, sentinel or missing
+  result is never chosen). The generator returns a re-assay for each of the 52 requests QA/QC raises
+  on the default run and for no other sample; curation uses them (the failed batch is no longer
+  quarantined where it was re-assayed) and writes `reassay_effect.csv`; validator rules check the
+  store; the GeoPackage publishes `dh_sample_tbl`, `dh_dispatch_tbl` and `dh_result_tbl` and keeps
+  `dh_assay_tbl` as the flat best-value export (with `cu_source` and `au_source`); PostGIS holds the
+  three tables with keys, foreign keys, CHECK lists and an exclusion constraint on sample intervals,
+  and the views `v_best_value` and `v_assay`.
+- **Umpire check (AC98).** About 5 % of the pulps, stratified by grade, go to a second laboratory;
+  `pgm qaqc` reports the mean relative difference with a Student-t interval, a reduced major axis
+  regression and HARD percentiles against assumed limits, with a chart per element and a section in
+  `qaqc_actions.md`. Config keys `synth.qaqc.umpire.*` and `qaqc.umpire_*`.
+- **Documents (AC99).** Data dictionary, data standards (code list `result_type`), data quality,
+  methodology, limitations, TD-033 and TD-034, ADR-0033 and the README.
+
+#### Changed
+
+- `data/raw/assay.csv` is gone: `sample.csv`, `dispatch.csv` and `result.csv` replace it, and `qc.csv`
+  holds the two CRM inserts of each re-assay batch (5,065 QC inserts). The `pgm synth` writer removes
+  a stale `assay.csv`. `data/raw` was regenerated.
+- Curation rules `quarantine_failed_batch` and `flag_blank_adjacent` become `failed_batch_reassayed`
+  and `blank_adjacent_reassayed` (closed queries) where the samples were re-assayed in full.
+
 ### Phase 3: second-review remediation (spec 004, AC57-AC82)
 
 Four workstreams (WS-D database, WS-E geodesy and data path, WS-F resource geology, WS-G GIS
