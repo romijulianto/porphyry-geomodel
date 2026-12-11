@@ -11,6 +11,38 @@ Keep a Changelog. All data are synthetic and the location is fictional.
   assistants under the author's direction, and that the blind reviews behind specs 003 and 004 came
   from an AI reviewer, not a human geologist. Specs 003 and 004 now say so too.
 
+### Phase 4, workstream A: DTM topography and a constrained pit shell (spec 005, AC84-AC87)
+
+Numbers from the default run of 2026-12-11 on branch `phase4/topo-pit`. All data remain synthetic,
+the location is fictional, and the resource statement remains illustrative: not JORC 2012 or
+KCMI 2017 compliant, no Competent Person.
+
+#### Changed
+
+- **The ground surface of the geological model is the project DTM (AC84, ADR-0028).** `pgm model`
+  samples the DTM on a 10 m grid over the model extent (`modelling.model.topography: dtm`,
+  `modelling.model.dtm_spacing_m`); the collars check it (collar RL minus DTM: mean +0.05 m, RMS
+  0.78 m) instead of drawing it. Topography RMSE against the true ground 0.60 m, from 24.1 m.
+  Lithology agreement 97.27 % against the logs and 98.33 % against the truth (was 97.35 and
+  98.41 %); stock F1 0.849, unchanged. The block model reaches the highest DTM node.
+- **The statement is reported inside a pit shell constrained by the permit, protection forest,
+  river buffer and neighbouring IUP (AC85, ADR-0027)**, with the unconstrained shell and the loss
+  to each constraint, alone and cumulatively, beside it (`estimation.resource.pit.constraints`;
+  section 1.3 of `resource_report.md`, `pit_shells.csv`, `pit_constraint_losses.csv`,
+  `pit_shells.npz`). Statement: 31 Mt at 0.22 % Cu and 0.23 g/t Au (67 kt Cu, 224 koz Au), from
+  57 Mt (collar ground, unconstrained) and 60 Mt (DTM ground, unconstrained). The river buffer, an
+  illustrative 90 m band, is the only constraint that binds: it removes 29 Mt reported, 79 kt Cu
+  and 250 koz Au.
+
+#### Added
+
+- **Pit shells in the GIS (AC86).** `bm_pit_shell_pl` (plan footprints with their geodesic overlap
+  with every constraint layer) and `bm_pit_floor_pl3d` (stepped 3D floor, not loaded into
+  PostGIS); both outlines on the A3 permit sheet; PostGIS function `pit_shell_overlap` and view
+  `v_pit_shell_overlap`, tested live against the pipeline on stand-in shells; standards and data
+  dictionary entries.
+- ADR-0027, ADR-0028; TD-027 and TD-028; TD-001 updated.
+
 ### Phase 3: second-review remediation (spec 004, AC57-AC82)
 
 Four workstreams (WS-D database, WS-E geodesy and data path, WS-F resource geology, WS-G GIS

@@ -181,8 +181,22 @@ composite file still carries them, for display only (TD-016).
 ## 5. Geological model
 
 `pgm curate`, `pgm model`, `pgm blockmodel` build the model from the curated logs with GemPy
-(implicit modelling: topography, stock contact, dyke, weathering surfaces) and then a 10 x 10 x 10 m
-block model carrying lithology, weathering and domain codes (ADR-0014).
+(implicit modelling: stock contact, dyke and weathering surfaces, under the ground surface of the
+project DTM) and then a 10 x 10 x 10 m block model carrying lithology, weathering and domain codes
+(ADR-0014).
+
+**Ground surface from the DTM (spec 005 AC84, ADR-0028).** The ground surface of the model is the
+project DTM, the terrain model curation already checks the collar elevations against (synthetic:
+the true ground plus a smooth error of up to 1.2 m, standing in for DEMNAS or lidar). `pgm model`
+samples it on a 10 m grid over the model extent (`modelling.model.dtm_spacing_m`) and reads the
+grid back by bilinear interpolation; air and rock are split on it and the weathering bases hang
+from it. Until spec 005 the ground was a thin-plate spline through the 120 collar elevations,
+24.1 m RMSE from the true ground on this ridge-and-valley terrain; from the DTM it is **0.60 m**
+(ci-small 0.60 m). The collars now check the ground instead of drawing it: collar RL minus DTM
+has a mean of +0.05 m, an RMS of 0.78 m and a largest value of 1.84 m over 120 collars
+(`model_report.md`). The price is that the top metre or two of a few holes can now sit above the
+modelled ground (12 volcaniclastic composites are predicted as air). `modelling.model.topography:
+collars` restores the collar spline for a project without a DTM.
 
 **What is modelled and what is not.** The model has one stock, one host contact and one dyke. The
 late phase `PO2` and the breccia `BRX` are logged, exported and carried to the drillhole tables and
@@ -209,15 +223,15 @@ agreement (`outputs/model/fault_sensitivity.md`):
 
 | Variant | Lithology vs logs | vs truth | Accuracy within 50 m of the fault | Host F1 near the fault |
 |---|---:|---:|---:|---:|
-| Interpreted | 97.35 % | 98.41 % | 99.62 % | 0.997 |
-| Dip -10 / +10 deg | 97.21 / 97.13 % | 98.26 / 98.14 % | 98.48 / 98.37 % | 0.986 / 0.986 |
-| Position -25 / +25 m | 97.07 / 97.11 % | 98.08 / 98.16 % | 97.73 / 97.87 % | 0.978 / 0.978 |
-| Throw -15 / +15 m | 96.84 / 96.95 % | 97.30 / 97.82 % | 97.98 / 97.83 % | 0.980 / 0.979 |
-| No fault | 96.25 % | 96.73 % | 96.00 % | 0.957 |
+| Interpreted | 97.27 % | 98.33 % | 99.70 % | 0.998 |
+| Dip -10 / +10 deg | 97.13 / 97.05 % | 98.17 / 98.06 % | 98.57 / 98.45 % | 0.987 / 0.987 |
+| Position -25 / +25 m | 96.98 / 97.02 % | 97.99 / 98.07 % | 97.82 / 97.95 % | 0.979 / 0.979 |
+| Throw -15 / +15 m | 96.75 / 96.87 % | 97.22 / 97.73 % | 98.07 / 97.92 % | 0.981 / 0.980 |
+| No fault | 96.17 % | 96.65 % | 96.08 % | 0.958 |
 
 The headline agreement hardly moves (at most 1.1 points), so it cannot tell a good fault from a
 plausible wrong one; the accuracy near the fault can (1-2 points for a wrong position or throw,
-almost 4 without a fault). The stock is not displaced by the fault, so its F1 does not move.
+3.6 without a fault). The stock is not displaced by the fault, so its F1 does not move.
 
 **Contact picks ignore log slivers.** Logging errors flip pieces of core next to a contact, and
 each flip would be picked as two contacts. Logged runs thinner than 4 m
@@ -232,18 +246,18 @@ repeats every check against the true geology, which only a synthetic deposit can
 
 | Check (default configuration) | Against the logs | Against the true geology |
 |---|---:|---:|
-| Lithology, all 120 holes (15,451 composites) | 97.35 % | 98.41 % |
-| Lithology, 24 held-out holes (every fifth hole removed and refitted) | 96.54 % | 97.56 % |
-| Weathering zone, all holes | 97.23 % | 98.08 % |
+| Lithology, all 120 holes (15,451 composites) | 97.27 % | 98.33 % |
+| Lithology, 24 held-out holes (every fifth hole removed and refitted) | 96.51 % | 97.53 % |
+| Weathering zone, all holes | 97.24 % | 98.13 % |
 
 The composites whose logged code differs from the true one are 1.28 % for lithology and 2.78 % for
-weathering. The weaker weathering zones are the thin, patchy ones (against the truth: oxide 80.4 %,
-supergene 72.5 %, leached 97.8 %, hypogene 99.4 %). On points sampled within 100 m of the picks the
-lithology accuracy against the true geometry is 97.9 %; the stock (porphyry, with its phases and
+weathering. The weaker weathering zones are the thin, patchy ones (against the truth: oxide 83.4 %,
+supergene 72.5 %, leached 95.2 %, hypogene 99.4 %). On points sampled within 100 m of the picks the
+lithology accuracy against the true geometry is 98.0 %; the stock (porphyry, with its phases and
 breccia) has precision 0.75, recall 0.98, **F1 0.85 and IoU 0.74**, so the modelled stock is
-still generous, as in Section 8. The topography RMSE is 24.1 m (it was 5.3 m on the old, gentle
-ground): 120 collars constrain a ridge-and-valley surface with about 200 m of relief only
-loosely. The ci-small configuration (16 holes) passes the agreement gate too (97.4 % against the
+still generous, as in Section 8. With the DTM as the ground (above) the topography RMSE is
+0.60 m; against the collar spline these checks read 97.35 / 98.41 % (lithology), 96.54 / 97.56 %
+(held out) and 97.23 / 98.08 % (weathering), so the ground surface hardly moves them. The ci-small configuration (16 holes) passes the agreement gate too (97.4 % against the
 logs, 99.0 % against the truth), although its stock is poorly resolved (F1 0.52).
 
 **Stock gate (spec 004 AC74).** The all-unit agreement is dominated by the host rocks, which fill
@@ -760,36 +774,91 @@ oxide copper and the leached cap carry no NSR and are not reported (a heap-leach
 its own test work). CuEq is reported per metallurgical class with the recoveries of that class.
 Unclassified material is waste to the shell.
 
-Statement (`outputs/estimation/resource_report.md`, `resource_statement.csv`), inside the shell and
-above the NSR cut-off, rounded to two significant figures (tonnes, NSR, metal) and two decimals
+Statement (`outputs/estimation/resource_report.md`, `resource_statement.csv`), inside the shell
+constrained by the permit, protection forest, river buffer and neighbouring IUP (below) and above
+the NSR cut-off, rounded to two significant figures (tonnes, NSR, metal) and two decimals
 (grades) with the shared `significant` helper:
 
 | Metallurgical class | Class | Tonnes (Mt) | Cu (%) | Au (g/t) | CuEq (%) | NSR (US$/t) | Cu (kt) | Au (koz) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| primary sulphide | Indicated | 55 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
-| primary sulphide | Inferred | 1.2 | 0.19 | 0.18 | 0.31 | 22 | 2.3 | 6.8 |
-| primary sulphide | Total | 56 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
-| secondary sulphide | Indicated | 0.55 | 0.18 | 0.09 | 0.24 | 15 | 0.97 | 1.6 |
-| secondary sulphide | Inferred | 0.24 | 0.13 | 0.11 | 0.21 | 11 | 0.31 | 0.85 |
-| secondary sulphide | Total | 0.79 | 0.16 | 0.10 | 0.23 | 14 | 1.3 | 2.5 |
-| All | Indicated | 56 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
-| All | Inferred | 1.4 | 0.18 | 0.17 | 0.29 | 20 | 2.6 | 7.7 |
-| All | Total | 57 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
+| primary sulphide | Indicated | 30 | 0.22 | 0.23 | 0.37 | 27 | 66 | 220 |
+| primary sulphide | Inferred | 0.22 | 0.15 | 0.16 | 0.25 | 18 | 0.31 | 1.1 |
+| primary sulphide | Total | 30 | 0.22 | 0.23 | 0.37 | 27 | 66 | 220 |
+| secondary sulphide | Indicated | 0.62 | 0.17 | 0.09 | 0.23 | 14 | 1.1 | 1.9 |
+| secondary sulphide | Inferred | 0.16 | 0.13 | 0.11 | 0.21 | 11 | 0.21 | 0.58 |
+| secondary sulphide | Total | 0.78 | 0.16 | 0.10 | 0.23 | 13 | 1.3 | 2.4 |
+| All | Indicated | 30 | 0.22 | 0.23 | 0.37 | 26 | 67 | 220 |
+| All | Inferred | 0.38 | 0.14 | 0.14 | 0.23 | 15 | 0.52 | 1.7 |
+| All | Total | 31 | 0.22 | 0.23 | 0.37 | 26 | 67 | 220 |
 
-The shell holds about 330 Mt in the ground (21,433 cells), of which 57 Mt is reported (strip ratio
-4.7); its undiscounted value is about US$500 M under the illustrative economics. Before the
+The constrained shell holds about 140 Mt in the ground (14,881 cells), of which 31 Mt is reported
+(strip ratio 3.7); its undiscounted value is about US$240 M under the illustrative economics. The
+unconstrained shell of ADR-0010, on the DTM ground, would report 60 Mt at 0.25 % Cu and 0.25 g/t
+Au (146 kt Cu, 471 koz Au) from 340 Mt in the ground (strip ratio 4.6, US$510 M); on the collar
+spline it reported 57 Mt (140 kt Cu, 450 koz Au) from 330 Mt. Before the
 intercept-support rule the resource workstream's run reported about 80 Mt, 9.2 Mt of it Inferred,
 mostly stock carried beyond the drilled intercepts: the shell and the statement shrink because
 unclassified material is waste to the shell. The NSR cut-off of
 US$9/t reaches lower-grade hypogene material than a 0.2 % Cu cut-off would, so the reported grade
 is lower than in the unconstrained table below. The secondary-sulphide blanket, thin and patchy,
-contributes 0.79 Mt of the 57 Mt.
+contributes 0.78 Mt of the 31 Mt.
+
+**Constrained by the permit and the land status (spec 005 AC85-AC86, ADR-0027).** A shell that
+crosses another holder's permit or a protection forest has no reasonable prospects, whatever its
+value. The shell therefore may not take a pit cell of rock under four surface constraints, applied
+in this order: outside the permit; protection forest, where open-pit mining is prohibited (status
+`OPEN_PIT_PROHIBITED`, UU 41/1999 Pasal 38(4), ADR-0020); the river buffer (the spatial plan's
+river margin, in the style of a sempadan sungai; its 90 m width is illustrative, not taken from a
+regulation); the neighbouring IUP. Every layer is synthetic and fictional. Each polygon is brought
+into the mine grid and rasterised on the 30 x 30 m plan columns of the pit grid: a column that
+overlaps a no-go zone, or leaves the permit, by more than 0.01 m2 is forbidden whole, every cell of
+rock in it takes a value of minus twice the sum of all positive cell values (minus one), and the
+maximum closure leaves it out together with every cell whose 45 degree precedence needs it. Land
+parcels and the limited production forest whose PPKH is not yet held are not constraints: a
+parcel can be acquired and a PPKH applied for (an assumption, not a legal opinion).
+
+| Shell | Plan columns | In-ground (Mt) | Reported (Mt) | Strip ratio | Cu (kt) | Au (koz) | Value (US$ M) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Unconstrained (ADR-0010) | 814 | 340 | 60 | 4.6 | 150 | 470 | 510 |
+| River buffer only | 489 | 140 | 31 | 3.7 | 67 | 220 | 240 |
+| Permit, protection forest or neighbouring IUP only | 814 | 340 | 60 | 4.6 | 150 | 470 | 510 |
+| Constrained (all four) | 489 | 140 | 31 | 3.7 | 67 | 220 | 240 |
+
+Tonnes and metal lost to each constraint, alone (against the unconstrained shell) and
+cumulatively in the stated order (against the shell with the constraints before it, so the rows
+add up to the total); forbidden columns are plan columns of rock under the constraint
+(`pit_constraint_losses.csv`):
+
+| Order | Constraint | Forbidden columns | Lost alone: in-ground / reported (Mt) | Cu (kt) | Au (koz) | Value (US$ M) | Lost cumulatively: reported (Mt) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | Outside the permit | 1 | 0 / 0 | 0 | 0 | 0 | 0 |
+| 2 | Protection forest | 0 | 0 / 0 | 0 | 0 | 0 | 0 |
+| 3 | River buffer | 187 | 190 / 29 | 79 | 250 | 270 | 29 |
+| 4 | Neighbouring IUP | 0 | 0 / 0 | 0 | 0 | 0 | 0 |
+| | All four | | 190 / 29 | 79 | 250 | 270 | 29 |
+
+Only the river buffer binds. Its band crosses the unconstrained shell (6.6 ha of the shell's 73 ha
+footprint lie in it, `bm_pit_shell_pl`), and the shell cannot be widened across it to reach the
+deeper stock: the floor rises from elevation -20 m (RL 980 m) to 70 m (RL 1070 m), and 49 % of
+the reported tonnes and 54 % of the contained copper are lost. The protection forest and
+the neighbouring IUP lie outside the block model, so they cannot bite on a shell bounded by it;
+the permit boundary forbids one column of rock the shell never reached. The cumulative order
+changes nothing here; it would matter if two constraints overlapped. The column test is
+conservative: on 30 m columns the 90 m band forbids 187 columns of rock (about 17 ha). This is a
+screening of where the land status bites, not mine planning: no setback, ramp, haul road, waste
+dump or river diversion is designed, and whether the river could be diverted or a constraint
+lifted is not assessed (TD-027). ci-small loses 7.5 Mt of its 43 Mt to the same band.
+
+The shells reach the GIS: `bm_pit_shell_pl` holds both footprints with their geodesic overlap with
+each constraint layer, `bm_pit_floor_pl3d` the stepped floor, the A3 permit sheet outlines both, and
+the PostGIS function `pit_shell_overlap` recomputes the overlaps (the constrained shell measures
+0 ha against every layer).
 
 **Grade-tonnage on the statement basis.** `grade_tonnage_nsr.png` (and `grade_tonnage_nsr.csv`)
 plots tonnes and mean Cu, Au and CuEq above an NSR cut-off from US$0 to US$40/t, over the
 classified blocks inside the shell with the recovery of each block, the basis of the statement; the
-dashed line is the statement cut-off. At US$9/t it gives the statement (57 Mt at 0.25 % Cu, 0.41 %
-CuEq); at US$20/t, 34 Mt at 0.34 % Cu and 0.56 % CuEq. The Cu cut-off curve
+dashed line is the statement cut-off. At US$9/t it gives the statement (31 Mt at 0.22 % Cu, 0.37 %
+CuEq); at US$20/t, 17 Mt at 0.31 % Cu and 0.51 % CuEq. The Cu cut-off curve
 (`grade_tonnage_curve.png`) is the unconstrained sensitivity below.
 
 **By elevation band (spec 004 AC69).** The statement split into 100 m elevation bands
@@ -797,21 +866,22 @@ CuEq); at US$20/t, 34 Mt at 0.34 % Cu and 0.56 % CuEq. The Cu cut-off curve
 
 | Elevation band | Class | Tonnes (Mt) | Cu (%) | Au (g/t) | NSR (US$/t) | Mean distance below data (m) |
 |---|---|---:|---:|---:|---:|---:|
-| RL 1400-1500 | Indicated | 0.66 | 0.16 | 0.11 | 15 | 0.0 |
-| RL 1400-1500 | Inferred | 0.20 | 0.13 | 0.11 | 11 | 0.0 |
+| RL 1400-1500 | Indicated | 0.68 | 0.16 | 0.11 | 15 | 0.0 |
+| RL 1400-1500 | Inferred | 0.17 | 0.13 | 0.11 | 11 | 0.0 |
 | RL 1300-1400 | Indicated | 11 | 0.17 | 0.19 | 21 | 0.0 |
-| RL 1300-1400 | Inferred | 0.054 | 0.13 | 0.11 | 11 | 3.7 |
-| RL 1200-1300 | Indicated | 18 | 0.23 | 0.23 | 27 | 0.0 |
-| RL 1200-1300 | Inferred | 0.076 | 0.10 | 0.09 | 12 | 0.0 |
-| RL 1100-1200 | Indicated | 19 | 0.28 | 0.27 | 32 | 0.0 |
-| RL 1100-1200 | Inferred | 0.99 | 0.20 | 0.18 | 22 | 0.0 |
-| RL 1000-1100 | Indicated | 7.0 | 0.35 | 0.34 | 40 | 0.0 |
-| RL 1000-1100 | Inferred | 0.11 | 0.21 | 0.23 | 26 | 0.0 |
-| RL 900-1000 | Indicated | 0.10 | 0.27 | 0.23 | 30 | 0.0 |
+| RL 1200-1300 | Indicated | 13 | 0.24 | 0.25 | 29 | 0.0 |
+| RL 1200-1300 | Inferred | 0.016 | 0.11 | 0.12 | 14 | 0.0 |
+| RL 1100-1200 | Indicated | 5.7 | 0.28 | 0.26 | 32 | 0.0 |
+| RL 1100-1200 | Inferred | 0.20 | 0.15 | 0.16 | 18 | 0.0 |
+| RL 1000-1100 | Indicated | 0.15 | 0.31 | 0.26 | 34 | 0.0 |
 
-**Inferred and Indicated.** Inferred is 1.4 Mt at 0.18 % Cu against 56 Mt at 0.25 % for Indicated:
-33 % of its tonnes lie in the stock (51 % for Indicated), at a mean RL of 1192 m (1213 m), 78 m
-from the holes (42 m). Before the intercept-support rule Inferred was 9.2 Mt at 0.30 % Cu on the
+The constrained shell is shallower than the unconstrained one, so the deep, richer stock below RL
+1100 m, which held 7 Mt at 0.35 % Cu in the unconstrained statement before spec 005, is almost
+all outside it.
+
+**Inferred and Indicated.** Inferred is 0.38 Mt at 0.14 % Cu against 30 Mt at 0.22 % for
+Indicated: 9 % of its tonnes lie in the stock (40 % for Indicated), at a mean RL of 1278 m
+(1272 m), 93 m from the holes (45 m). Before the intercept-support rule Inferred was 9.2 Mt at 0.30 % Cu on the
 resource workstream's run, graded above Indicated, and lay mostly in deep stock beyond the drilled
 intercepts; on the integrated run, before the rule, its stock blocks were overestimated by 57 %
 against the truth. With the rule the remaining Inferred stock is
@@ -823,12 +893,12 @@ sensitivity, not the statement):
 
 | Cu cut-off | Tonnes (Mt) | Cu (%) | Au (g/t) | Contained Cu (kt) | Contained Au (koz) |
 |---:|---:|---:|---:|---:|---:|
-| 0.2 % | 43.1 | 0.35 | 0.33 | 149 | 452 |
-| 0.3 % | 23.0 | 0.43 | 0.40 | 99.3 | 296 |
-| 0.4 % | 12.0 | 0.51 | 0.46 | 60.9 | 175 |
+| 0.2 % | 42.5 | 0.35 | 0.33 | 147 | 448 |
+| 0.3 % | 22.4 | 0.43 | 0.40 | 96.4 | 288 |
+| 0.4 % | 11.8 | 0.50 | 0.45 | 59.5 | 171 |
 
 At 0.2 % Cu the Indicated part is 40.4 Mt at 0.35 % Cu and 0.33 g/t Au; the stock holds
-40.1 Mt (Indicated + Inferred) at 0.35 % Cu. The comparison with the 422 USGS porphyry deposits of
+39.7 Mt (Indicated + Inferred) at 0.35 % Cu. The comparison with the 422 USGS porphyry deposits of
 OFR 2008-1155 (tonnage against Cu grade, public data from `data/external/`) is in
 `grade_tonnage_vs_ofr.png`: the synthetic deposit falls inside the cloud of real porphyry deposits,
 which only shows that its size and grade are plausible.
@@ -879,7 +949,9 @@ not JORC 2012 / KCMI 2017 compliant, no Competent Person.
   size, carries that.
 - **The pit shell is a test of reasonable prospects, not mine planning.** One shell, illustrative
   economics, an overall 45 degree slope, no discounting, no nested shells, no schedule, and no
-  dilution or ore loss.
+  dilution or ore loss. The land-status constraints (ADR-0027) are screened on whole 30 m columns,
+  without setbacks, ramps, haul roads, waste dumps or a river diversion, and the shell cannot
+  leave the block-model extent, so constraints outside it are never tested.
 - **Classification is illustrative.** It uses spacing and slope of regression, smoothed into
   contiguous volumes and capped at Inferred near the two holes without a survey; no geological
   continuity assessment, no QA/QC confidence and no metallurgical test work, so it is not a
