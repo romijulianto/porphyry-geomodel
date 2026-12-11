@@ -2,6 +2,7 @@
 
 import copy
 import functools
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -192,7 +193,7 @@ def test_run_blind_generates_validates_scores_and_writes_the_files(tmp_path) -> 
     assert result.false_positives == ()
     manifest = json.loads((tmp_path / "blind" / "raw" / "manifest.json").read_text("utf-8"))
     assert len(manifest["blind"]["defects"]) == len(found)
-    path = _write(s, result, n_baseline)
+    path = _write(s, result, n_baseline, Path("configs/ci-small.yaml"))
     assert path.read_text("utf-8").startswith("| Defect type")
     summary = json.loads((path.parent / "blind_recall.json").read_text("utf-8"))
     assert summary["n_injected"] == result.n_injected

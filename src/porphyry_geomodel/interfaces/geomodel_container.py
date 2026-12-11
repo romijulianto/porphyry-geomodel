@@ -24,6 +24,11 @@ from porphyry_geomodel.infrastructure.interop.footprint import (
     GeoJsonFootprintStore,
     ShapelyFootprintBuilder,
 )
+from porphyry_geomodel.infrastructure.interop.mine_grid_files import (
+    JSON_NAME,
+    definition_reference,
+    write_definition,
+)
 from porphyry_geomodel.infrastructure.interop.omf_format import OmfExporter
 from porphyry_geomodel.infrastructure.interop.report import MarkdownInteropReport
 from porphyry_geomodel.infrastructure.interop.surpac import SurpacExporter
@@ -40,7 +45,11 @@ from porphyry_geomodel.infrastructure.modelling.truth_audit import SyntheticTrut
 from porphyry_geomodel.infrastructure.modelling.truth_log import CsvTrueGeologyLog
 from porphyry_geomodel.infrastructure.synthetic.dtm import SyntheticDtm
 from porphyry_geomodel.infrastructure.viz.pyvista_renderer import PyVistaRenderer
-from porphyry_geomodel.interfaces.georeference import geomagnetic_reference, raw_repository
+from porphyry_geomodel.interfaces.georeference import (
+    build_mine_grid_definition,
+    geomagnetic_reference,
+    raw_repository,
+)
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -162,6 +171,7 @@ def build_renderer(settings: Settings) -> RenderViews:
 
 def exporters(
     estimation_parent_m: tuple[float, float, float] | None = None,
+    mine_grid_ref: dict[str, object] | None = None,
 ) -> list[InteropExporter]:
     """One adapter per exchange format."""
     return [
@@ -170,7 +180,7 @@ def exporters(
         DxfExporter(),
         TSurfExporter(),
         SurpacExporter(),
-        BlockCsvExporter(estimation_parent_m),
+        BlockCsvExporter(estimation_parent_m, mine_grid_ref),
     ]
 
 
@@ -188,7 +198,29 @@ def estimation_parent(settings: Settings) -> tuple[float, float, float] | None:
 def build_exporter(settings: Settings) -> ExportInterop:
     """Export use case with read-back verification."""
     out = interop_dir(settings)
-    return ExportInterop(exporters(estimation_parent(settings)), out, MarkdownInteropReport(out))
+    return ExportInterop(
+        exporters(estimation_parent(settings), mine_grid_reference(settings)),
+        out,
+        MarkdownInteropReport(out),
+    )
+
+
+MINE_GRID_FOLDER = "mine_grid"
+
+
+def mine_grid_reference(settings: Settings) -> dict[str, object]:
+    """What the interop sidecars say about the grid: the definition copied beside them (AC90)."""
+    return definition_reference(
+        build_mine_grid_definition(settings), f"../{MINE_GRID_FOLDER}/{JSON_NAME}"
+    )
+
+
+def write_mine_grid(settings: Settings) -> list[Path]:
+    """Write the definition to the committed folder and beside the interop outputs."""
+    definition = build_mine_grid_definition(settings)
+    published = write_definition(definition, settings.gis.mine_grid.definition_dir)
+    write_definition(definition, interop_dir(settings) / MINE_GRID_FOLDER)
+    return published
 
 
 def build_surface_import(settings: Settings) -> ImportSurface:

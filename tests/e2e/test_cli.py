@@ -85,6 +85,19 @@ def test_pipeline_runs_end_to_end(tmp_path: Path) -> None:
     assert (tmp_path / "outputs" / "crs" / "geodesy_report.md").exists()
     assert (tmp_path / "outputs" / "targets" / "success_rate.csv").exists()
     assert (tmp_path / "outputs" / "gis" / "geophys_mag_as.tif").exists()
+    # spec 005 B: constraint layers and the DTM in the mine grid, and the grid definition (AC88-AC90)
+    interop = tmp_path / "outputs" / "interop"
+    assert "minegrid:" in result.output
+    constraints = json.loads((interop / "constraints" / "constraints.json").read_text("utf-8"))
+    names = [layer["name"] for layer in constraints["layers"]]
+    assert {"PERMIT", "FOREST", "SPATIAL_PLAN", "RIVER_BUFFER", "NEIGHBOUR_IUP", "TARGETS"} == set(
+        names
+    )
+    assert (interop / "dtm" / "ascii-grid" / "dtm.asc").exists()
+    assert (interop / "mine_grid" / "mine_grid.json").exists()
+    blocks = json.loads((interop / "block-csv" / "bukit-hijau_blocks.json").read_text("utf-8"))
+    assert blocks["mine_grid_definition"]["file"] == "../mine_grid/mine_grid.json"
+    assert "FAIL" not in (interop / "mine_grid_report.md").read_text(encoding="utf-8")
 
 
 def test_site_is_built_from_the_pipeline_outputs(tmp_path: Path) -> None:

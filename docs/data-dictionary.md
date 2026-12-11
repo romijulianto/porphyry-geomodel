@@ -132,7 +132,7 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 | `estimation/resource_table.csv` | `domain, class, cutoff_cu_pct, tonnes, cu_pct, au_gpt, cueq_pct, cu_kt, au_koz`: the unconstrained sensitivity by Cu cut-off (illustrative, not the statement) |
 | `estimation/grade_tonnage.csv` | `cutoff_cu_pct, tonnes, cu_pct, au_gpt` |
 | `targets/targets.csv` | `rank, target_id, easting, northing` (UTM), `area_ha, mean_score, max_score, rationale` |
-| `interop/` | One folder per exchange format and `interop_report.md` with the round-trip errors |
+| `interop/` | One folder per exchange format and `interop_report.md` with the round-trip errors; `constraints/` (permit, forest, spatial plan, river buffer, neighbouring IUP and targets in the mine grid as DXF, OMF, GOCAD PLine and Surpac-style strings, with `constraints.json`), `dtm/` (TIN as TSurf, DXF and OMF; ASCII grid with `dtm.asc.json`; `dtm.json`), `mine_grid/` (a copy of the definition in `gis/mine_grid/`) and `mine_grid_report.md` (`pgm minegrid`, ADR-0029) |
 
 ## 4. Block model (`outputs/model/block_model.csv`)
 

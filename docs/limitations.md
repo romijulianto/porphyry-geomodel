@@ -188,6 +188,14 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   page, so check one hole on import (`interoperability.md`).
 - **No Surpac DTM is written.** Its file layout could not be confirmed from an official source
   (ADR-0015); the surfaces go out as `.str` strings plus the `.tri` table, and as DXF and TSurf.
+- **Mine-grid constraint layers and DTM (TD-029, ADR-0029).** They are read back by ezdxf, GDAL/OGR,
+  the `omf` package and GDAL through rasterio where such a reader exists; the GOCAD PLine and
+  Surpac-style layouts (and how a package marks a closed string) are unverified and covered by this
+  repository's reader only. The DTM TIN is a uniform decimation (its largest difference from the
+  10 m grid is stated in `dtm.json`), the ASCII grid has no `.prj`, and the terrain is synthetic.
+  The published PROJ pipeline is this repository's own fitted transformation, not an independent
+  determination of the grid. Vendor setup notes cover Micromine, Datamine Studio EM and Leapfrog
+  Geo from pages read on 2026-12-11; Surpac is unverified, and nothing was run in any package.
 
 ## QGIS deliverables
 

@@ -22,6 +22,81 @@ class StatementLine:
     au_koz: float
 
 
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+@dataclass(frozen=True)
+class TypeDetection:
+    """One injected defect type: how many were injected and how many the run's rules found."""
+
+    defect_type: str
+    injected: int
+    detected: int
+
+
+@dataclass(frozen=True)
+class InjectedDetection:
+    """Detection of the defects the generator injected, by rules written for those types.
+
+    This is a check of the rules against the cases they were written for: it says nothing about
+    defects of other kinds (the blind set measures that).
+    """
+
+    by_type: tuple[TypeDetection, ...]
+
+    @property
+    def n_injected(self) -> int:
+        """Defects injected."""
+        return sum(t.injected for t in self.by_type)
+
+    @property
+    def n_detected(self) -> int:
+        """Defects found."""
+        return sum(t.detected for t in self.by_type)
+
+    @property
+    def n_types(self) -> int:
+        """Defect types injected."""
+        return sum(1 for t in self.by_type if t.injected)
+
+    @property
+    def all_found(self) -> bool:
+        """True when every injected defect was found."""
+        return self.n_injected > 0 and self.n_detected == self.n_injected
+
+    def statement(self) -> str:
+        """The claim, as the run supports it."""
+        kind = _plural(self.n_types, "type")
+        n = self.n_injected
+        lead = "all" if self.all_found else f"{self.n_detected} of"
+        noun = "defect" if n == 1 else "defects"
+        return f"{lead} {n} injected {noun} of {kind} found by rules written for those types"
+
+
+@dataclass(frozen=True)
+class BlindResult:
+    """The blind defect set of the same run: defects of types the rules were not written for."""
+
+    n_detected: int
+    n_injected: int
+    false_positives: int
+    n_types: int
+    run: str | None = None
+
+    @property
+    def recall_pct(self) -> int:
+        """Share found, rounded to a whole percent."""
+        return round(100 * self.n_detected / self.n_injected) if self.n_injected else 0
+
+    def statement(self) -> str:
+        """The claim, as the run supports it."""
+        return (
+            f"blind set: {self.n_detected} of {self.n_injected} found ({self.recall_pct} %), "
+            f"{_plural(self.false_positives, 'false positive')}"
+        )
+
+
 @dataclass(frozen=True)
 class SiteFacts:
     """Numbers shown on the landing page; ``None`` where a step has not produced its output."""
@@ -29,8 +104,8 @@ class SiteFacts:
     n_holes: int | None = None
     n_samples: int | None = None
     n_qc_samples: int | None = None
-    n_defect_types: int | None = None
-    n_defects: int | None = None
+    detection: InjectedDetection | None = None
+    blind: BlindResult | None = None
     n_composites: int | None = None
     lithology_agreement_pct: float | None = None
     holdout_agreement_pct: float | None = None
@@ -53,11 +128,86 @@ def _json(path: Path) -> dict[str, object]:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def collect_facts(raw_dir: Path, processed_dir: Path, outputs_dir: Path) -> SiteFacts:
-    """Read the manifest, model, validation, resource and QA/QC outputs that exist."""
+#: Defect types that the QA/QC review reports instead of the validator: type to the key of
+#: ``qaqc_summary.json`` that lists what was flagged, and the manifest key that names the case.
+QAQC_CHANNELS: dict[str, tuple[str, str]] = {
+    "biased_crm_batch": ("flagged_batches", "batch_id"),
+    "blank_contamination": ("contaminated_blanks", "sample_id"),
+    "crm_mislabel": ("mislabels", "sample_id"),
+}
+
+
+def _normalise(run: str) -> str:
+    return run.replace("\\", "/")
+
+
+def _same_run(a: str, b: str) -> bool:
+    a, b = _normalise(a), _normalise(b)
+    return a == b or a.endswith("/" + b) or b.endswith("/" + a)
+
+
+def _detection(manifest: dict[str, object], outputs_dir: Path) -> InjectedDetection | None:
+    """Match every injected defect of the manifest to what this run's checks reported.
+
+    A validator type is found when the validator raised an issue **of the same type** on the
+    hole (hole-level defects) or on the sample (sample-level defects) the manifest names. A QA/QC
+    type is found when the QA/QC summary lists its batch or sample.
+    """
+    details = manifest.get("details")
+    if not isinstance(details, dict) or not details:
+        return None
+    issues: set[tuple[str, str]] = set()
+    path = outputs_dir / "validation" / "issues.csv"
+    if path.exists():
+        with path.open(newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                issues.add((row["defect_type"], row["hole_id"]))
+                issues.add((row["defect_type"], row["key"]))
+    qaqc = _json(outputs_dir / "qaqc" / "qaqc_summary.json")
+    by_type = []
+    for defect_type, cases in sorted(details.items()):
+        found = 0
+        for case in cases:
+            if defect_type in QAQC_CHANNELS:
+                channel, field = QAQC_CHANNELS[defect_type]
+                flagged = qaqc.get(channel, [])
+                ids = {x["sample_id"] if isinstance(x, dict) else x for x in flagged}  # type: ignore[attr-defined,union-attr]
+                found += case.get(field) in ids
+            else:
+                found += any(
+                    (defect_type, case[k]) in issues for k in ("sample_id", "hole_id") if k in case
+                )
+        by_type.append(TypeDetection(defect_type, len(cases), found))
+    return InjectedDetection(tuple(by_type))
+
+
+def _blind(outputs_dir: Path, run: str | None) -> BlindResult | None:
+    """The blind-set result of ``pgm blind``, only when it was run for the same configuration."""
+    data = _json(outputs_dir / "blind" / "blind_recall.json")
+    if not data:
+        return None
+    blind_run = data.get("run")
+    if run is not None and (not isinstance(blind_run, str) or not _same_run(blind_run, run)):
+        return None
+    by_type = data.get("by_type", {})
+    return BlindResult(
+        int(data["n_detected"]),  # type: ignore[call-overload]
+        int(data["n_injected"]),  # type: ignore[call-overload]
+        int(data["false_positives"]),  # type: ignore[call-overload]
+        len(by_type) if isinstance(by_type, dict) else 0,
+        blind_run if isinstance(blind_run, str) else None,
+    )
+
+
+def collect_facts(
+    raw_dir: Path, processed_dir: Path, outputs_dir: Path, run: str | None = None
+) -> SiteFacts:
+    """Read the manifest, model, validation, resource and QA/QC outputs that exist.
+
+    ``run`` names the configuration that builds the site; a blind-set result written for another
+    configuration is left out (both numbers on the page must come from one run).
+    """
     manifest = _json(raw_dir / "manifest.json")
-    counts = manifest.get("counts", {})
-    assert isinstance(counts, dict)
     model = _json(outputs_dir / "model" / "model_validation.json")
     lith = model.get("lithology", {}) if model else {}
     hold = model.get("holdout") or {}
@@ -77,8 +227,8 @@ def collect_facts(raw_dir: Path, processed_dir: Path, outputs_dir: Path) -> Site
         n_holes=manifest.get("n_holes"),  # type: ignore[arg-type]
         n_samples=manifest.get("n_samples"),  # type: ignore[arg-type]
         n_qc_samples=manifest.get("n_qc_samples"),  # type: ignore[arg-type]
-        n_defect_types=len(counts) or None,
-        n_defects=sum(counts.values()) or None,
+        detection=_detection(manifest, outputs_dir),
+        blind=_blind(outputs_dir, run),
         n_composites=_count_rows(processed_dir / "composites.csv"),
         lithology_agreement_pct=_pct(lith.get("fraction")),  # type: ignore[attr-defined]
         holdout_agreement_pct=_pct(hold.get("fraction")),

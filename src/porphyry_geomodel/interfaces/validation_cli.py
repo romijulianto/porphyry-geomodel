@@ -63,13 +63,14 @@ def run_blind(settings: Settings) -> tuple[BlindScore, int, list[InjectedDefect]
     return score(found, report.issues), n_baseline, found
 
 
-def _write(settings: Settings, result: BlindScore, n_baseline: int) -> Path:
+def _write(settings: Settings, result: BlindScore, n_baseline: int, run: Path) -> Path:
     out = settings.paths.outputs_dir / "blind"
     out.mkdir(parents=True, exist_ok=True)
     descriptions = {c.name: c.description for c in CATALOGUE}
     text = result.to_markdown(descriptions)
     (out / "blind_recall.md").write_text(text, encoding="utf-8", newline="\n")
     summary: dict[str, Any] = {
+        "run": run.as_posix(),  # the configuration it was run with: the site checks it
         "seed": settings.validation.blind.seed,
         "baseline_issues_on_clean_data": n_baseline,
         "recall": result.recall,
@@ -115,7 +116,7 @@ def register(app: typer.Typer) -> None:
                 }
             )
         result, n_baseline, _ = run_blind(s)
-        path = _write(s, result, n_baseline)
+        path = _write(s, result, n_baseline, config)
         typer.echo(
             f"blind: {result.n_injected} defects of {len(result.by_type)} types, "
             f"recall {result.recall * 100:.0f} %, {len(result.false_positives)} false positives "

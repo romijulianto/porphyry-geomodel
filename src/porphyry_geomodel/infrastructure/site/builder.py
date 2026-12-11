@@ -199,7 +199,9 @@ class SiteBuilder:
         (out_dir / ".nojekyll").write_text("", encoding="utf-8")
         figures = self._copy_figures(assets / "figures")
         written += list(figures.values())
-        facts = collect_facts(self._src.raw_dir, self._src.processed_dir, self._src.outputs_dir)
+        facts = collect_facts(
+            self._src.raw_dir, self._src.processed_dir, self._src.outputs_dir, self._src.run
+        )
         scene = self._copy_scene(assets / "viewer3d")
         lite = self._copy_lite(assets / "viewer-lite")
         written += self._write_map_data(assets / "layers.js")
