@@ -123,6 +123,16 @@ work is tracked in `tech-debt.md` (the TD numbers below).
 - **Assumed duplicate thresholds (TD-014).** The precision limits per duplicate type (field 20 %,
   coarse reject 10 %, pulp 5 % at the 90th percentile) are common-practice values set in the
   configuration, not derived from a laboratory's own precision study.
+- **The assay store is a model of the laboratory, not a laboratory export (TD-033, TD-034).**
+  Re-assay, umpire and lab-repeat results are the clean value times a lognormal error with a stated
+  scatter, the same for every grade; the original results carry only the batch bias and no random
+  laboratory noise (precision is seen in the QC duplicates); umpire batches have no CRMs; QC inserts
+  stay in their own table. A re-assay is an accepted one when its own batch passes the CRM control
+  and its value is usable, nothing more.
+- **Umpire limits are assumed alert levels.** The check judges the routine laboratory against a
+  second one with a bias of 5 %, a HARD p90 of 10 % and an RMA slope within 0.05 of 1. They are not a
+  standard and no laboratory study stands behind them. An umpire result never replaces an original
+  in the best value; if the two laboratories disagree, the report says so and a person decides.
 - **Queries are raised, not answered.** Curation keeps every hole and writes each treatment as a
   query with an owner (`outputs/curation/queries.csv`); the re-assay requests and open queries have
   no laboratory or geologist behind them, so they stay open in every run.

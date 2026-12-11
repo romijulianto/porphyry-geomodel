@@ -36,14 +36,36 @@ On load, `CsvDrillholeRepository` derives the mine-grid collar (`x_mine`, `y_min
 fitted Helmert transformation; `z_rl = (h - N) + 1000` with N from EGM2008) and converts every
 azimuth to the mine grid through the azimuth chain (`docs/geodesy.md`, section 6; ADR-0021). The
 processed and curated tables carry those mine-grid values next to the delivered ones.
-| `assay` | `sample_id` | text | | Unique sample number |
+| `sample` | `sample_id` | text | | Unique sample number; one row per physical sample interval (spec 005, AC97; ADR-0033) |
 | | `hole_id`, `from_m`, `to_m` | | m | Interval (2 m) |
-| | `cu_pct`, `au_ppm` | number | %, g/t | Assay; may hold the injected defects (strings such as `<0.005`, sentinels such as `-99`); empty for an unsampled interval |
-| | `batch_id` | text | | Laboratory batch |
+| | `sample_status` | code | | `ASSAYED`, or `NS` for an interval not sampled because of core loss (`sample_id` `NS-<hole>-<from>`; no result) |
+| `dispatch` | `sample_id`, `batch_id` | text | | A sample sent to a laboratory batch; the key is the pair, because a sample is sent again for a re-assay or an umpire check |
+| | `laboratory` | text | | `LFN` (the routine laboratory), `UMP` (the umpire laboratory) |
 | | `lab_method` | text | | Preparation and analytical method (e.g. fire assay AAS for Au, four-acid ICP for Cu) |
-| | `certificate_no` | text | | Laboratory certificate (one per batch) |
+| | `dispatched_on` | date | | Date the sample left the site (original batches: the sampling date; re-assay and umpire: after the original was reported) |
+| `result` | `result_id` | text | | One row per analysis of one element; the key |
+| | `sample_id`, `batch_id` | text | | The dispatch the analysis belongs to (a result of a batch the sample was never sent to is a defect) |
+| | `element` | code | | `cu` or `au` |
+| | `value` | text | %, g/t | The value **as delivered**: may hold the injected defects (strings such as `<0.005`, sentinels such as `-99`); empty for no result |
+| | `unit` | code | | `pct` for Cu, `ppm` for Au |
+| | `detection_limit` | number | %, g/t | Lower detection limit of the method (0.001 % Cu, 0.005 g/t Au; the generator writes the same for every result, a real laboratory reports its own) |
+| | `method` | text | | Analytical method of the result |
+| | `certificate_no` | text | | Laboratory certificate (one per batch; `LFN-<year>-<n>`, `LFN-<year>-R<n>` for re-assay batches, `UMP-<year>-<n>` for the umpire laboratory) |
+| | `result_type` | code | | `original`, `reassay`, `umpire` or `duplicate` (code list `result_type`, section 6) |
 | | `received_on`, `reported_on` | date | | Date the batch reached the laboratory and date it was reported |
-| | `sample_status` | code | | `ASSAYED`, or `NS` for an interval not sampled because of core loss (`sample_id` `NS-<hole>-<from>`; no grade) |
+
+The routine delivery has one `original` result per sample and element. `reassay` results exist for
+every sample on the QA/QC re-assay request list and for no other; `umpire` results for about 5 % of
+the pulps (stratified by Cu grade); `duplicate` results are the laboratory's own repeats of 2 % of
+the samples. Which result an estimate uses is the **priority rule** of `domain/assay_store.py`
+(ADR-0033), applied in curation and, as the view `v_best_value`, in PostGIS:
+
+1. an accepted re-assay (a usable value) beats the original; of several, the latest reported one;
+2. otherwise the original, when its value is usable (flag `ok` or `below_detection`);
+3. otherwise there is no value and the sample keeps the flag of its original;
+4. an umpire or duplicate result is a check and is never chosen; no rule lets an umpire result
+   replace an original.
+
 | `lithology` | `hole_id`, `from_m`, `to_m` | | m | Logged interval |
 | | `lith_code` | code | | `AND` `VCL` `POR` `DYK` and, from spec 003, `PO2` (late low-grade phase) and `BRX` (breccia) |
 | | `weathering` | code | | `LCH` `OXD` `SUP` `HYP` |
@@ -58,7 +80,7 @@ processed and curated tables carry those mine-grid values next to the delivered 
 | | `cu_t_pct`, `cu_as_pct`, `cu_cn_pct` | number | % | Total, acid-soluble and cyanide-soluble copper; `cu_as + cu_cn <= cu_t` |
 | `multielement` | `sample_id` | text | | Routine sample |
 | | `mo_ppm`, `s_pct` | number | ppm, % | Molybdenum and sulphur |
-| `qc` | `sample_id`, `batch_id` | text | | QC insert and its batch; the id comes from the same ticket book as the routine samples (blind) |
+| `qc` | `sample_id`, `batch_id` | text | | QC insert and its batch; the id comes from the same ticket book as the routine samples (blind). The inserts stay in this table and not in `result` (TD-033) |
 | | `qc_type` | code | | `crm`, `blank`, `duplicate` |
 | | `duplicate_type` | code | | `field`, `coarse` (crusher reject) or `pulp` (duplicates only; each type has its own HARD limit) |
 | | `crm_id` | text | | Reference material (CRM rows) |
@@ -77,7 +99,7 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 
 | File | Fields |
 |---|---|
-| `curated/*.csv` | The **frozen modelling extract**: the tables above after curation, plus `extract_manifest.json` (extract name `BH-extract-<date>-v<n>-<hash>`, cut-off date, SHA-256 of every table, query counts). `assay.csv` gains `cu_flag, au_flag` (`ok`, `below_detection`, `missing`, `sentinel`, `quarantined`) because a curated below-detection value (half the limit) is no longer distinguishable from a measured one, and `qc_status` (`accepted`, `failed_batch`, `blank_adjacent`); `collar.csv` holds the derived `x_mine, y_mine, z_rl` next to the delivered position, the geoid undulation `geoid_n_m` and `survey_confidence` (`HIGH`, `LOW`); `survey.csv` holds the mine-grid `azimuth`, the reading as delivered (`azimuth_raw`, `north_ref_raw`) and `source` (`measured`, `planned`). Sampled intervals are never trimmed or merged and no value is interpolated. This is the database that `pgm gis` publishes |
+| `curated/*.csv` | The **frozen modelling extract**: the tables above after curation, plus `extract_manifest.json` (extract name `BH-extract-<date>-v<n>-<hash>`, cut-off date, SHA-256 of every table, query counts). `assay.csv` is the flat view of the best values: it gains `cu_result_id, au_result_id, cu_source, au_source` (`original` or `reassay`: the result each value comes from) and `cu_flag, au_flag` (`ok`, `below_detection`, `missing`, `sentinel`, `quarantined`) because a curated below-detection value (half the limit) is no longer distinguishable from a measured one, and `qc_status` (`accepted`, `failed_batch`, `blank_adjacent`); `collar.csv` holds the derived `x_mine, y_mine, z_rl` next to the delivered position, the geoid undulation `geoid_n_m` and `survey_confidence` (`HIGH`, `LOW`); `sample.csv`, `dispatch.csv` and `result.csv` are the store tables (`result.csv` adds `value_flag`, `qc_status` and holds the treated numeric `value`; the re-assay results of a failed batch are treated like the original ones), `best_value.csv` (`sample_id, element, value, value_flag, result_id, result_type, rule`; `rule` is `accepted_reassay`, `original` or `no_usable_result`) is the priority rule applied. `survey.csv` holds the mine-grid `azimuth`, the reading as delivered (`azimuth_raw`, `north_ref_raw`) and `source` (`measured`, `planned`). Sampled intervals are never trimmed or merged and no value is interpolated. This is the database that `pgm gis` publishes |
 | `composites.csv` | `hole_id, from_m, to_m` (4 m), `domain` (`<LITH>-<WEATH>`), `x, y, z` (mine grid, interval midpoint), `cu_pct, au_ppm` (length-weighted; below-detection at half the limit), `cu_capped_pct, au_capped_ppm` (99.5th-percentile display caps, not used by the estimate), `cu_length_m, au_length_m` (assayed length) |
 | `cap_thresholds.csv` | Display cap per composite domain and element (99.5th percentile) behind `cu_capped_pct` and `au_capped_ppm`. The estimate does **not** use it: `pgm estimate` applies its own evidence-based top-cut per estimation domain (`estimation/top_cut.csv`; TD-016) |
 | `composite_rejected_holes.csv` | Holes that could not be composited and why |
@@ -93,6 +115,8 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 | `curation/excluded_holes.csv` | `hole_id, reason` |
 | `qaqc/qaqc_summary.json` | Flagged batches, contaminated blanks, CRM mislabels, HARD percentile and pass fraction per duplicate type, moving-average bias per CRM |
 | `qaqc/reassay_requests.csv` | The re-assay request list: `sample_id, hole_id, from_m, to_m, batch_id, reason, detail` (`failed_batch` or `blank_adjacent`) |
+| `qaqc/umpire_cu_pct.png`, `umpire_au_ppm.png` | Umpire check charts: umpire against original (log scale, 1:1 and RMA line) and the HARD plot; the paired statistics and the verdict are in `qaqc_summary.json` (`umpire`) and in the section "Umpire check" of `qaqc_actions.md` |
+| `curation/reassay_effect.csv` | One row per sample and element whose value comes from an accepted re-assay: `sample_id, hole_id, from_m, to_m, element, original_batch, reason, original_value, reassay_value, change, change_pct, reassay_batch` (the change is against the original as reported, after value repair and before any quarantine) |
 | `qaqc/batch_impact.csv` | Impact analysis per failed batch: samples, metres, holes, mean grades, CRM bias, metal overstated, share of all metres |
 | `model/block_model.csv` | In-ground blocks, see section 4 |
 | `model/model_validation.json` | Agreement with the logs, hold-out and accuracy against the true geometry |
@@ -144,7 +168,10 @@ with an instruction to run `pgm curate` when that folder is missing.
 | `dh_trace_ln3d` | LineString Z | 9490 | `hole_id, max_depth_m, n_assays` |
 | `dh_composite_pt3d` | Point Z | 9490 | `hole_id, from_m, to_m, domain, cu_pct, au_ppm, cu_capped_pct, au_capped_ppm` |
 | `dh_legacycollar_pt` | Point | 9490 | `hole_id, easting_legacy, northing_legacy, datum_shift_m, operation, operation_accuracy_m` |
-| `dh_assay_tbl` | table | | `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id, lab_method, certificate_no, received_on, reported_on, sample_status, qc_status, cu_dl_pct, au_dl_ppm, cu_unit, au_unit, laboratory` (`flag`: `ok`, `below_detection`, `sentinel`, `missing`, `quarantined`). **Assumed values (the generator writes none of them):** `cu_dl_pct` and `au_dl_ppm` are the detection limits the curation step applies (`qaqc.detection_limits`, 0.001 % Cu and 0.005 g/t Au by default), the same for every row; `cu_unit` is `pct` and `au_unit` is `ppm` (the domain convention: Cu in percent, Au in g/t, which is ppm); `laboratory` is the text before the first dash of `certificate_no` (the generator writes `LFN-<year>-<n>`, so `LFN`), empty when the certificate number is empty. A real database stores the laboratory's own limit and unit per result |
+| `dh_sample_tbl` | table | | `sample_id, hole_id, from_m, to_m, sample_status`: one row per physical sample interval |
+| `dh_dispatch_tbl` | table | | `sample_id, batch_id, laboratory, lab_method, dispatched_on`: a sample sent to a laboratory batch |
+| `dh_result_tbl` | table | | `result_id, sample_id, element, value, value_flag, unit, detection_limit, method, batch_id, certificate_no, result_type, received_on, reported_on, qc_status`: one row per analysis (original, re-assay, umpire, duplicate); `value` is empty unless `value_flag` is `ok` or `below_detection` |
+| `dh_assay_tbl` | table | | The flat **best-value export** of the store, one row per sample: `sample_id, hole_id, from_m, to_m, cu_pct, au_ppm, cu_flag, au_flag, batch_id, lab_method, certificate_no, received_on, reported_on, sample_status, qc_status, cu_dl_pct, au_dl_ppm, cu_unit, au_unit, laboratory, cu_source, au_source` (`cu_source` and `au_source`: `original` or `reassay`, the result the value comes from; `flag`: `ok`, `below_detection`, `sentinel`, `missing`, `quarantined`). **Assumed values (the generator writes none of them):** `cu_dl_pct` and `au_dl_ppm` are the detection limits the curation step applies (`qaqc.detection_limits`, 0.001 % Cu and 0.005 g/t Au by default), the same for every row; `cu_unit` is `pct` and `au_unit` is `ppm` (the domain convention: Cu in percent, Au in g/t, which is ppm); `laboratory` is the text before the first dash of `certificate_no` (the generator writes `LFN-<year>-<n>`, so `LFN`), empty when the certificate number is empty. A real database stores the laboratory's own limit and unit per result |
 | `dh_lithology_tbl` | table | | `hole_id, from_m, to_m, lith_code, weathering` |
 | `dh_survey_tbl` | table | | `hole_id, depth_m, azimuth_deg` (mine grid), `dip_deg, source, instrument, north_ref, azimuth_raw_deg` (as read), `survey_date, declination_deg, mag_field_nt, mag_dip_deg` |
 | `dh_alteration_tbl` | table | | `hole_id, from_m, to_m, alt_code` |
@@ -193,6 +220,7 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 | alteration | `POT` potassic, `PHY` phyllic, `PRO` propylitic, `ARG` argillic, `SIL` silicic, `UNA` unaltered |
 | sample type | `SOIL`, `ROCK_CHIP`, `CORE`, `CHANNEL` |
 | QC type | `crm`, `blank`, `duplicate` (duplicate type: `field`, `coarse`, `pulp`) |
+| result type | `original`, `reassay`, `umpire`, `duplicate` (ADR-0033) |
 | hole type | `DD`, `RC`, `RCD` (RC pre-collar with a diamond tail) |
 | confidence | `HIGH`, `MED`, `LOW` |
 | forest function | `HK`, `HL`, `HPT`, `HP`, `HPK`, `APL` |
@@ -214,7 +242,7 @@ Integrity is enforced by the database:
 
 - `CHECK (from_m < to_m)`, foreign keys to the collar, the sample and the code lists, and an
   exclusion constraint that forbids overlapping intervals of a hole in five tables: lithology,
-  assay, alteration, core run (`dh_recovery_tbl`) and density.
+  sample, alteration, core run (`dh_recovery_tbl`) and density.
 - Status and flag columns are `CHECK` lists or foreign keys to a code table: the assay flags,
   `sample_status` and `qc_status`, the survey `source` (`measured`, `planned`, and the curated
   `azimuth_interpolated` and `azimuth_planned` of a magnetite-disturbed station), the density
@@ -226,7 +254,7 @@ Integrity is enforced by the database:
   vertical datum of every other 3D layer, so a collar sits on its trace; `rl_m` (H + 1000 m) and
   the delivered `ellipsoidal_height_m` and `geoid_n_m` are attributes (ADR-0026). Composites and
   the stock TIN are `PointZ` and `PolygonZ`.
-- Assay detection limits are positive, and units are `pct`, `ppm` or `ppb`.
+- The assay store (ADR-0033) is three tables: `dh_sample_tbl` (primary key `sample_id`, interval constraints), `dh_dispatch_tbl` (primary key `sample_id, batch_id`, foreign key to the sample) and `dh_result_tbl` (primary key `result_id`; a composite foreign key `(sample_id, batch_id)` to the dispatch, so a result cannot exist without the batch the sample was sent to; `result_type` is a foreign key to `std_result_type`; `CHECK` lists on element, value flag, unit and `qc_status`; the unit must follow the element, `pct` for Cu and `ppm` for Au; detection limits are positive, values are not negative; a partial unique index allows one `original` result per sample and element). The GeoPackage table `dh_assay_tbl` is not loaded: the view `v_assay` replaces it.
 - The `+towgs84=0,0,0,0,0,0,0` term of the EPSG:9490 row in `spatial_ref_sys` is stated, with the
   reason, in the comment of `schema.sql` (the same null step the pipeline takes).
 
@@ -241,6 +269,8 @@ pipeline in `tests/integration/gis/test_postgis_spatial.py`:
 | `v_permit_overlap_class` | the same per class and PPKH status, with the part of the permit outside every forest zone (`APL`) and plan zone (`NONE`) | `permit_overlap_tbl` (0.01 ha) |
 | `v_collar_outside_permit` | collars whose position is not covered by the permit polygon | shapely `covers`, as the validator rule (exact) |
 | `composites_near_stock(max_m, surface)` | composites within a 3D distance of the stock TIN, with the distance. The distance is unsigned and measured to the contact surface, not to a solid. The TIN is the stock contact of the geological model of the same run, built with the fault interpreted from the data (ADR-0024); the CI job loads a stand-in dome because it does not run GemPy | a numpy point-to-triangle distance (1e-3 m) |
+| `v_best_value` | one row per sample and element: the chosen `result_id`, `value`, `flag`, `result_type` and the `rule` (`accepted_reassay`, `original`, `no_usable_result`), the priority rule of `domain/assay_store.py` in SQL | `best_values()` applied to the loaded results: the exact set of chosen result ids, values within 1e-9, and constructed samples for every branch of the rule |
+| `v_assay` | the wide form: one row per sample with the best Cu and Au, their flags, result ids and sources, and the batch of the original analysis | the published `dh_assay_tbl` (the stored 5 decimals) |
 | `qc_failures_by_batch(...)`, `v_qc_failures_by_batch` | per batch: CRM inserts, failures, consecutive warnings, mislabels, contaminated blanks, failed or not | `assess_batches` of `domain/qaqc_actions.py` (exact) |
 
 `roles.sql` creates two `NOLOGIN` group roles and no password: `geodb_reader` (SELECT on all tables and

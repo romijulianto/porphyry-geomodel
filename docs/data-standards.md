@@ -14,7 +14,7 @@ with code 1 on any violation. The rules, themes and code lists live in
 | `pt` | Point | `3d` is appended when the geometry carries Z: `dh_composite_pt3d` |
 | `ln` | LineString | `dh_trace_ln3d` |
 | `pl` | Polygon | `permit_boundary_pl`, `target_drill_pl`, `land_forest_pl`; `3d` is appended when the polygon carries Z: `geol_stock_tin_pl3d` |
-| `tbl` | no geometry | attribute tables: `dh_assay_tbl` (never `tbl3d`) |
+| `tbl` | no geometry | attribute tables: `dh_sample_tbl`, `dh_result_tbl` (never `tbl3d`) |
 
 | Theme | Content | Allowed EPSG |
 |---|---|---|
@@ -65,6 +65,8 @@ filled from it):
 only hold codes of that list. Attribute names are lowercase snake case, with units as a suffix
 (`_m`, `_pct`, `_ppm`, `_ppb`, `_nt`, `_deg`, `_ha`, `_t_m3`).
 
+The assay store (spec 005, ADR-0033) is three tables of the same theme: `dh_sample_tbl` (key `sample_id`), `dh_dispatch_tbl` (key `sample_id` and `batch_id`) and `dh_result_tbl` (key `result_id`; `result_type` bound to the code list `result_type`). `dh_assay_tbl` stays as the flat best-value export for GIS clients, keyed by `sample_id`; PostGIS holds the three store tables and the view `v_assay` instead.
+
 The drillhole database tables added by spec 003 (`dh_alteration_tbl`, `dh_recovery_tbl`,
 `dh_density_tbl`, `dh_seqcu_tbl`, `dh_multielement_tbl`) follow the same `dh_` theme and `_tbl`
 suffix; their keys are in `layer_keys.csv` and their required attributes in `layer_fields.csv`, and
@@ -77,6 +79,7 @@ the PostGIS DDL is held to the same keys by the constraint-parity test.
 | alteration | `alteration.csv` | POT, PHY, PRO, ARG, SIL, UNA |
 | sample type | `sample_type.csv` | SOIL, ROCK_CHIP, CORE, CHANNEL |
 | QC type | `qc_type.csv` | crm, blank, duplicate (as written in the QC table) |
+| result type | `result_type.csv` | original, reassay, umpire, duplicate (why an analysis was made; ADR-0033) |
 | hole type | `hole_type.csv` | DD, RC, RCD (RC pre-collar with a diamond tail) |
 | confidence | `confidence.csv` | HIGH, MED, LOW |
 | forest function | `forest_function.csv` | HK, HL, HPT, HP, HPK, APL |
