@@ -36,3 +36,13 @@ def test_projection_below_the_drilling_is_named_when_inferred_sits_below_it() ->
     text = " ".join(_class_explanation(result(ind, inf)))
     assert "carried up to 45 m below" in text
     assert "lower kriging efficiency" not in text
+
+
+def test_the_disclaimer_names_the_rule_the_classes_follow() -> None:
+    """ADR-0031: the classes no longer follow a drill-spacing rule; the labels stay."""
+    from porphyry_geomodel.infrastructure.estimation.writers import DISCLAIMER
+
+    assert "drill-spacing" not in DISCLAIMER
+    assert "variogram range and kriging efficiency" in DISCLAIMER
+    assert "JORC Code (2012) or the KCMI Code (2017)" in DISCLAIMER
+    assert "no Competent Person" in DISCLAIMER

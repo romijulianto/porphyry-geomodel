@@ -29,8 +29,9 @@ DISCLAIMER = (
     "**Synthetic and fictional.** The Bukit Hijau deposit does not exist: every drillhole, assay "
     "and coordinate comes from a seeded generator. This report is illustrative only. It is not a "
     "Mineral Resource estimate under the JORC Code (2012) or the KCMI Code (2017), no Competent "
-    "Person has signed it, and the Indicated and Inferred labels follow the simple drill-spacing "
-    "rules listed below, not the reporting-code tests."
+    "Person has signed it, and the Indicated and Inferred labels follow the illustrative rules "
+    "listed below (drilling, variogram range and kriging efficiency), not the reporting-code "
+    "tests."
 )
 
 
