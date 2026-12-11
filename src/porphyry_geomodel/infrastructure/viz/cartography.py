@@ -179,7 +179,7 @@ def _annotate_parallel(
     cam = plotter.camera
     if not cam.parallel_projection:
         raise ValueError("an image-plane scale bar needs a parallel-projection camera")
-    x0, x1, y0, y1, z0, z1 = bounds
+    x0, x1, y0, y1, z0, _z1 = bounds
     width_px, height_px = plotter.window_size
     half_h = float(cam.parallel_scale)
     half_w = half_h * width_px / height_px
