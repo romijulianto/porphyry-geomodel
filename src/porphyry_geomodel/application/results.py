@@ -7,6 +7,7 @@ from porphyry_geomodel.domain.composite import Composite
 from porphyry_geomodel.domain.desurvey import DesurveyedTrace
 from porphyry_geomodel.domain.qaqc import QcStatus
 from porphyry_geomodel.domain.qaqc_actions import BatchImpact, Mislabel, ReassayRequest
+from porphyry_geomodel.domain.umpire import UmpireStatistics
 from porphyry_geomodel.domain.validation import DefectType, Severity, ValidationIssue
 
 
@@ -106,6 +107,22 @@ class MovingBias:
 
 
 @dataclass(frozen=True)
+class UmpireReview:
+    """The umpire check: paired statistics per element and the pairs behind them.
+
+    ``pairs`` maps ``cu_pct`` or ``au_ppm`` to the ``(original, umpire)`` values used (accepted
+    originals only); ``n_failed_batch_excluded`` counts the samples left out because their
+    original belongs to a failed batch.
+    """
+
+    statistics: tuple[UmpireStatistics, ...]
+    pairs: dict[str, tuple[tuple[float, float], ...]]
+    n_samples: int
+    n_failed_batch_excluded: int
+    laboratory: str
+
+
+@dataclass(frozen=True)
 class QaqcReview:
     """Everything the QA/QC review found."""
 
@@ -122,6 +139,7 @@ class QaqcReview:
     impact: tuple[BatchImpact, ...] = ()
     duplicate_summary: tuple[DuplicateTypeSummary, ...] = ()
     moving_bias: tuple[MovingBias, ...] = ()
+    umpire: UmpireReview | None = None
 
 
 @dataclass(frozen=True)

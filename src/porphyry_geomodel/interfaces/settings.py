@@ -11,6 +11,7 @@ from porphyry_geomodel.application.settings import CompositeSettings, QaqcThresh
 from porphyry_geomodel.domain.compositing import CompositingParams
 from porphyry_geomodel.domain.grades import DetectionLimits
 from porphyry_geomodel.domain.qaqc_actions import FailedBatchPolicy
+from porphyry_geomodel.domain.umpire import UmpireLimits
 from porphyry_geomodel.infrastructure.synthetic.config import SyntheticConfig
 from porphyry_geomodel.interfaces.estimation_settings import EstimationSettings
 from porphyry_geomodel.interfaces.geomodel_settings import ModellingSettings
@@ -47,6 +48,12 @@ class QaqcSettings(_Model):
     moving_window: int = 5
     adjacent_samples: int = 2
     failed_batch_policy: Literal["quarantine", "include_flagged"] = "quarantine"
+    # Umpire check alert levels (assumed, not a standard; see docs/data-quality.md)
+    umpire_bias_pct_max: float = 5.0
+    umpire_hard_p90_max: float = 0.10
+    umpire_slope_tolerance: float = 0.05
+    umpire_min_pairs: int = 20
+    umpire_min_dl_multiplier: float = 5.0
 
 
 class CompositeConfig(_Model):
@@ -99,6 +106,13 @@ class Settings(BaseSettings):
             adjacent_samples=q.adjacent_samples,
             failed_batch_policy=FailedBatchPolicy(q.failed_batch_policy),
             detection_limits=self.detection_limits(),
+            umpire=UmpireLimits(
+                bias_pct_max=q.umpire_bias_pct_max,
+                hard_p90_max=q.umpire_hard_p90_max,
+                slope_tolerance=q.umpire_slope_tolerance,
+                min_pairs=q.umpire_min_pairs,
+                min_dl_multiplier=q.umpire_min_dl_multiplier,
+            ),
         )
 
     def detection_limits(self) -> DetectionLimits:

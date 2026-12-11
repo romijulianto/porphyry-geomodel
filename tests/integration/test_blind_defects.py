@@ -8,6 +8,7 @@ import pytest
 
 from porphyry_geomodel.application.score_blind_defects import InjectedDefect
 from porphyry_geomodel.application.validation import default_rules
+from porphyry_geomodel.infrastructure.synthetic.assay_store import flatten_originals
 from porphyry_geomodel.infrastructure.synthetic.blind_defects import (
     CATALOGUE,
     inject_blind_defects,
@@ -92,7 +93,7 @@ def test_every_requested_defect_is_injected_and_recorded(clean_tables) -> None:
 def test_the_injected_changes_are_visible_in_the_tables(clean_tables) -> None:
     work, found = _run(clean_tables)
     by_type = {d.defect_type: d for d in found}
-    assay = work["assay"]
+    assay = flatten_originals(work)
     swapped = assay[assay["sample_id"] == by_type["swapped_from_to"].keys[0]].iloc[0]
     assert swapped["from_m"] > swapped["to_m"]
     long = assay[assay["sample_id"] == by_type["merged_long_sample"].keys[0]].iloc[0]
@@ -150,9 +151,9 @@ def test_each_defect_goes_to_its_own_hole_and_the_input_is_not_shared(clean_tabl
     _, found = _run(clean_tables)
     holes = [d.hole_id for d in found if d.scope == "hole"]
     assert len(holes) == len(set(holes))
-    before = copy.deepcopy(clean_tables["assay"])
+    before = copy.deepcopy(clean_tables["result"])
     _run(clean_tables)
-    pd.testing.assert_frame_equal(clean_tables["assay"], before)
+    pd.testing.assert_frame_equal(clean_tables["result"], before)
 
 
 def test_unknown_types_and_too_few_holes_are_refused(clean_tables) -> None:

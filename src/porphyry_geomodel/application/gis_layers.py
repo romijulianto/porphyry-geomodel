@@ -12,6 +12,7 @@ from porphyry_geomodel.application.gis_model import (
     wkt_point,
 )
 from porphyry_geomodel.application.gis_ports import ExtractRecord, GeochemSample, MagReading
+from porphyry_geomodel.domain.assay_store import USABLE_FLAGS, Sample
 from porphyry_geomodel.domain.composite import Composite
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.curation import Query
@@ -155,7 +156,10 @@ def drillhole_layers(
         name="dh_assay_tbl",
         geometry_type="",
         epsg=None,
-        title="Assay intervals (curated holes; below-detection values keep the DL)",
+        title=(
+            "Assay intervals with the best value of each element (flat export of the assay "
+            "store; below-detection values keep the DL)"
+        ),
         columns={
             "sample_id": [a.sample_id for a in assays],
             "hole_id": [a.hole_id for a in assays],
@@ -180,6 +184,9 @@ def drillhole_layers(
             "cu_unit": [CU_UNIT for _ in assays],
             "au_unit": [AU_UNIT for _ in assays],
             "laboratory": [laboratory_code(a.certificate_no) for a in assays],
+            # where the value came from in the assay store: the original or an accepted re-assay
+            "cu_source": [a.cu_source for a in assays],
+            "au_source": [a.au_source for a in assays],
         },
     )
     lith_table = LayerData(
@@ -222,6 +229,90 @@ def laboratory_code(certificate_no: str) -> str | None:
     """The laboratory code before the first dash of a certificate number (``None`` if empty)."""
     code = certificate_no.split("-", 1)[0].strip()
     return code or None
+
+
+def store_table_layers(database: DrillholeDatabase, hole_ids: Collection[str]) -> list[LayerData]:
+    """The normalised assay store: samples, dispatches and results of the given holes (ADR-0033).
+
+    A database that does not carry the store (a flat delivery) still gets its sample table, built
+    from the assay intervals, because the sequential-copper and multi-element tables refer to it;
+    the dispatch and result tables are then left out.
+    """
+    keep = set(hole_ids)
+    samples = sorted(
+        (s for s in database.samples if s.hole_id in keep), key=lambda s: (s.hole_id, s.from_m)
+    )
+    if not database.samples:
+        samples = sorted(
+            (
+                Sample(a.hole_id, a.from_m, a.to_m, a.sample_id, a.sample_status)
+                for a in database.assays
+                if a.hole_id in keep
+            ),
+            key=lambda s: (s.hole_id, s.from_m),
+        )
+    sample_layer = LayerData(
+        name="dh_sample_tbl",
+        geometry_type="",
+        epsg=None,
+        title="Physical sample intervals (one row per sample; NS marks core that was not sampled)",
+        columns={
+            "sample_id": [s.sample_id for s in samples],
+            "hole_id": [s.hole_id for s in samples],
+            "from_m": [s.from_m for s in samples],
+            "to_m": [s.to_m for s in samples],
+            "sample_status": [s.sample_status for s in samples],
+        },
+    )
+    if not database.results:
+        return [sample_layer]
+    ids = {s.sample_id for s in samples}
+    dispatches = sorted(
+        (d for d in database.dispatches if d.sample_id in ids),
+        key=lambda d: (d.sample_id, d.batch_id),
+    )
+    results = sorted((r for r in database.results if r.sample_id in ids), key=lambda r: r.result_id)
+    return [
+        sample_layer,
+        LayerData(
+            name="dh_dispatch_tbl",
+            geometry_type="",
+            epsg=None,
+            title="Samples sent to a laboratory batch (laboratory, method, dispatch date)",
+            columns={
+                "sample_id": [d.sample_id for d in dispatches],
+                "batch_id": [d.batch_id for d in dispatches],
+                "laboratory": [d.laboratory for d in dispatches],
+                "lab_method": [d.lab_method for d in dispatches],
+                "dispatched_on": [_iso(d.dispatched_on) for d in dispatches],
+            },
+        ),
+        LayerData(
+            name="dh_result_tbl",
+            geometry_type="",
+            epsg=None,
+            title=(
+                "Laboratory results: one row per analysis (original, re-assay, umpire, "
+                "duplicate); Cu in percent, Au in g/t"
+            ),
+            columns={
+                "result_id": [r.result_id for r in results],
+                "sample_id": [r.sample_id for r in results],
+                "element": [r.element for r in results],
+                "value": [r.value if r.flag in USABLE_FLAGS else None for r in results],
+                "value_flag": [r.flag.value for r in results],
+                "unit": [r.unit for r in results],
+                "detection_limit": [r.detection_limit for r in results],
+                "method": [r.method for r in results],
+                "batch_id": [r.batch_id for r in results],
+                "certificate_no": [r.certificate_no for r in results],
+                "result_type": [r.result_type.value for r in results],
+                "received_on": [_iso(r.received_on) for r in results],
+                "reported_on": [_iso(r.reported_on) for r in results],
+                "qc_status": [r.qc_status for r in results],
+            },
+        ),
+    ]
 
 
 def qc_table_layers(database: DrillholeDatabase) -> list[LayerData]:

@@ -21,6 +21,7 @@ CODE_LIST_FILES = (
     "survey_method",
     "north_ref",
     "survey_instrument",
+    "result_type",
 )
 
 

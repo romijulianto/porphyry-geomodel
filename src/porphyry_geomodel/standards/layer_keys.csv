@@ -4,6 +4,9 @@ dh_trace_ln3d,hole_id
 dh_survey_tbl,hole_id;depth_m
 dh_lithology_tbl,hole_id;from_m
 dh_assay_tbl,sample_id
+dh_sample_tbl,sample_id
+dh_dispatch_tbl,sample_id;batch_id
+dh_result_tbl,result_id
 dh_composite_pt3d,hole_id;from_m
 dh_legacycollar_pt,hole_id
 geochem_soil_pt,sample_id

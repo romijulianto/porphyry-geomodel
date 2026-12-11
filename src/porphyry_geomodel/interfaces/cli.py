@@ -83,6 +83,14 @@ def qaqc(config: ConfigOption = DEFAULT_CONFIG) -> None:
         )
     for element, p90 in review.hard_p90.items():
         typer.echo(f"  HARD p90 {element}: {p90 * 100:.1f} %")
+    if review.umpire is not None:
+        for u in review.umpire.statistics:
+            typer.echo(
+                f"  umpire {u.element} ({review.umpire.laboratory}): {u.n_pairs} pairs, bias "
+                f"{u.bias_pct:+.2f} % [{u.bias_ci_pct[0]:+.2f}, {u.bias_ci_pct[1]:+.2f}], RMA slope "
+                f"{u.rma.slope:.3f}, HARD p90 {u.hard_p90 * 100:.1f} %, "
+                f"{'pass' if u.passed else 'FAIL ' + ','.join(u.failures)}"
+            )
     typer.echo(f"  charts in {s.paths.outputs_dir / 'qaqc'}")
 
 

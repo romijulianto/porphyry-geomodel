@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from porphyry_geomodel.application.score_blind_defects import InjectedDefect
+from porphyry_geomodel.infrastructure.synthetic.assay_store import flatten_originals, rebuild_store
 
 Tables = dict[str, pd.DataFrame]
 FOOT_PER_METRE = 1.0 / 0.3048  # the international foot is exactly 0.3048 m
@@ -538,8 +539,12 @@ def inject_blind_defects(
     if unknown:
         raise ValueError(f"unknown blind defect type(s): {unknown}")
     rng = np.random.default_rng(seed)
-    ctx = _Ctx(tables, rng, undulation)
-    assay = tables["assay"]
+    # The defects corrupt what the laboratory delivers: one flat row per sample. The store is
+    # written again from it at the end (the extra analyses of the samples that remain are kept).
+    work: Tables = dict(tables)
+    work["assay"] = flatten_originals(tables)
+    ctx = _Ctx(work, rng, undulation)
+    assay = work["assay"]
     holes_of_batch = assay.groupby("batch_id")["hole_id"].agg(lambda s: sorted(set(s))).to_dict()
     batches = sorted(b for b in holes_of_batch if b)
     batch_pool = [str(b) for b in rng.permutation(batches[3:-4])]
@@ -574,6 +579,11 @@ def inject_blind_defects(
             if not pool:
                 raise ValueError(f"not enough holes left for {spec.name}")
             found.append(spec.inject(ctx, pool.pop(0)))
+    rebuilt = rebuild_store(tables, ctx.t["assay"])
+    for name, frame in ctx.t.items():
+        if name != "assay":
+            tables[name] = frame
+    tables.update(rebuilt)
     return found
 
 

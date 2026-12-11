@@ -1,4 +1,12 @@
 {
+  "assay_store": {
+    "n_lab_repeat_samples": 578,
+    "n_reassay_batches": 2,
+    "n_reassay_samples": 52,
+    "n_results": 61954,
+    "n_umpire_batches": 8,
+    "n_umpire_samples": 1442
+  },
   "collar_methods": {
     "DGPS": 18,
     "RTK_GNSS": 104
@@ -259,7 +267,7 @@
   },
   "n_batches": 723,
   "n_holes": 120,
-  "n_qc_samples": 5061,
+  "n_qc_samples": 5065,
   "n_rc_precollar_holes": 27,
   "n_samples": 28905,
   "n_survey_disturbance_detectable": 44,

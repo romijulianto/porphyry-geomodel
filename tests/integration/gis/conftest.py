@@ -17,6 +17,7 @@ from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.mesh import SurfaceMesh
 from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
 from porphyry_geomodel.infrastructure.overlay_measure import ShapelyOverlayMeasure
+from porphyry_geomodel.infrastructure.postgis_layers import SKIPPED_LAYERS
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
 from porphyry_geomodel.interfaces import container, geomodel_container
 from porphyry_geomodel.interfaces import gis_container as gc
@@ -152,5 +153,8 @@ def postgis_loaded(postgis_dsn: str, full_layers: list[LayerData]):  # type: ign
             time.sleep(2)
     loader.create_schema()
     counts = loader.load(full_layers)
-    assert counts == {layer.name: layer.n_features for layer in full_layers}
+    # the flat assay export is left out on purpose: the store tables and v_assay replace it
+    assert counts == {
+        layer.name: layer.n_features for layer in full_layers if layer.name not in SKIPPED_LAYERS
+    }
     return loader

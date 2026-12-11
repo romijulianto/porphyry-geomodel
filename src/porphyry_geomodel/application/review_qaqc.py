@@ -14,9 +14,12 @@ from porphyry_geomodel.application.results import (
     DuplicateTypeSummary,
     MovingBias,
     QaqcReview,
+    UmpireReview,
 )
 from porphyry_geomodel.application.settings import QaqcThresholds
+from porphyry_geomodel.domain.assay_store import AnalysisResult, ResultType
 from porphyry_geomodel.domain.database import DrillholeDatabase
+from porphyry_geomodel.domain.drillhole import ValueFlag
 from porphyry_geomodel.domain.qaqc import (
     QcStatus,
     blank_exceeds,
@@ -32,6 +35,7 @@ from porphyry_geomodel.domain.qaqc_actions import (
     reassay_requests,
 )
 from porphyry_geomodel.domain.qc_records import QcType
+from porphyry_geomodel.domain.umpire import umpire_statistics
 
 ELEMENTS = ("cu_pct", "au_ppm")
 DUPLICATE_TYPES = ("field", "coarse", "pulp")
@@ -82,6 +86,7 @@ class ReviewQaqc:
             impact=impact_analysis(db, assessment),
             duplicate_summary=tuple(_duplicate_summary(duplicates)),
             moving_bias=tuple(_moving_bias(crm_results, self._t.moving_window)),
+            umpire=self._umpire(db, assessment),
         )
         self._renderer.render(review)
         if self._actions is not None:
@@ -105,6 +110,48 @@ class ReviewQaqc:
             )
             for e in assessment.crm_evaluations
         ]
+
+    def _umpire(self, db: DrillholeDatabase, assessment: BatchAssessment) -> UmpireReview | None:
+        """Pair each umpire result with the original of the same sample and element.
+
+        Originals of a failed batch are left out (their bias is known and handled by the
+        re-assay), as are pairs where either result is not an accepted number.
+        """
+        umpire_rows = [r for r in db.results if r.result_type is ResultType.UMPIRE]
+        if not umpire_rows:
+            return None
+        failed = set(assessment.failed_batches)
+        originals: dict[tuple[str, str], AnalysisResult] = {}
+        for r in db.results:
+            if r.result_type is ResultType.ORIGINAL:
+                originals.setdefault((r.sample_id, r.element), r)
+        labs = {d.batch_id: d.laboratory for d in db.dispatches}
+        dl = self._t.detection_limits
+        limits = {"cu": dl.cu_pct, "au": dl.au_ppm}
+        pairs: dict[str, list[tuple[float, float]]] = {"cu_pct": [], "au_ppm": []}
+        names = {"cu": "cu_pct", "au": "au_ppm"}
+        excluded_samples: set[str] = set()
+        for u in umpire_rows:
+            o = originals.get((u.sample_id, u.element))
+            if o is None or u.element not in names:
+                continue
+            if o.batch_id in failed:
+                excluded_samples.add(u.sample_id)
+                continue
+            if _accepted(o) and _accepted(u):
+                pairs[names[u.element]].append((float(o.value or 0.0), float(u.value or 0.0)))
+        statistics = tuple(
+            umpire_statistics(pairs[names[e]], names[e], self._t.umpire, limits[e])
+            for e in ("cu", "au")
+        )
+        laboratories = sorted({labs.get(u.batch_id, "") for u in umpire_rows} - {""})
+        return UmpireReview(
+            statistics=statistics,
+            pairs={k: tuple(v) for k, v in pairs.items()},
+            n_samples=len({u.sample_id for u in umpire_rows}),
+            n_failed_batch_excluded=len(excluded_samples),
+            laboratory=", ".join(laboratories),
+        )
 
     def _blanks(self, db: DrillholeDatabase) -> list[BlankResult]:
         dl = self._t.detection_limits
@@ -169,6 +216,10 @@ class ReviewQaqc:
                     )
                 )
         return out
+
+
+def _accepted(result: AnalysisResult) -> bool:
+    return result.value is not None and result.flag is ValueFlag.OK
 
 
 def _fraction(flags: list[bool]) -> float:

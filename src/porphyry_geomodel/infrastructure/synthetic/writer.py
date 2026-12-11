@@ -19,6 +19,9 @@ EXACT_TABLES = frozenset({"crm"})
 def write_dataset(dataset: SyntheticDataset, raw_dir: Path, truth_dir: Path | None) -> None:
     """Write deterministic files (LF endings, fixed decimals, exact CRM values) so the same seed gives equal bytes."""
     raw_dir.mkdir(parents=True, exist_ok=True)
+    # The flat assay table of the earlier layout is replaced by sample, dispatch and result. A stale
+    # file left beside them would make the repository read the old layout (ADR-0033).
+    (raw_dir / "assay.csv").unlink(missing_ok=True)
     for name in TABLE_NAMES:
         dataset.tables[name].to_csv(
             raw_dir / f"{name}.csv",

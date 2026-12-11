@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from porphyry_geomodel.domain.assay_store import AnalysisResult, Dispatch, Sample
 from porphyry_geomodel.domain.core_records import (
     AlterationInterval,
     CoreRun,
@@ -35,6 +36,12 @@ class DrillholeDatabase:
     densities: tuple[DensityMeasurement, ...] = ()
     sequential_cu: tuple[SequentialCopper, ...] = ()
     multi_element: tuple[MultiElement, ...] = ()
+    # The normalised assay store (ADR-0033). ``assays`` stays the flat one-row-per-sample view that
+    # compositing reads: the original results as delivered in a raw database, the best values in a
+    # curated one. Empty for a database loaded from the flat layout.
+    samples: tuple[Sample, ...] = ()
+    dispatches: tuple[Dispatch, ...] = ()
+    results: tuple[AnalysisResult, ...] = ()
 
     def build_drillholes(self) -> tuple[list[Drillhole], dict[str, str]]:
         """Assemble aggregates; holes that violate integrity are rejected with the reason.

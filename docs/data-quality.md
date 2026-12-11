@@ -1,7 +1,9 @@
-# Data quality: validation rules and the blind defect test
+# Data quality: validation rules, the blind defect test, the assay store and the umpire check
 
 All data are synthetic and the location is fictional. This page describes what the validator
-checks (spec 004, AC61), and how well it finds defects it was not written against (AC62).
+checks (spec 004, AC61), how well it finds defects it was not written against (AC62), and, since
+spec 005 workstream D, how the assay store is checked (AC97) and how the routine laboratory is
+compared with a second one (AC98).
 
 ## 1. Plausibility rules (AC61)
 
@@ -116,3 +118,90 @@ false positives (367 issues). Measured on the merged phase-3 data (2026-12-11); 
 
 **Reproduce:** `uv run pgm blind` (default seed) or `uv run pgm blind --seed 91`. Counts per type
 can be set in `validation.blind.counts`.
+
+## 3. The assay store: what is checked and what a re-assay changes (AC97)
+
+The delivery has three tables, `sample`, `dispatch` and `result` (ADR-0033). The validator checks
+them against each other: a result whose batch the sample was never sent to
+(`result_without_dispatch`), a dispatch of a sample that does not exist
+(`dispatch_without_sample`), a unit that does not belong to the element, Cu in percent and Au in g/t
+(`result_unit_mismatch`), and a re-assay or umpire result for a sample that has no original
+(`check_without_original`). The default delivery raises none of them; they are tested on constructed
+deliveries (`tests/unit/application/test_store_rules.py`).
+
+**The best value** is chosen per sample and element by one rule (`domain/assay_store.py`, the view
+`v_best_value` in PostGIS): an accepted re-assay beats the original, an umpire or duplicate result is
+never chosen, a quarantined, sentinel or missing result is never chosen. For a sample with no
+re-assay the best value is its original, so compositing receives the same values as before: on the
+default run 15,421 of the 15,451 composites are identical to the run before the store (to 1e-9);
+the 30 that differ lie in five holes, the ones with a re-assay (`tests/integration/test_assay_store.py`
+proves the same on the small run).
+
+**Re-assays on the default run.** The generator returns a re-assay for every sample on the QA/QC
+request list and for no other (52 samples: the 40 of the failed batch B0662 and the 12 routine
+samples next to the four contaminated blanks), in two new batches `R0001` and `R0002` with two CRM
+inserts each. The value is the clean (pre-bias) value times a lognormal error of 3 %. Against the
+original as reported:
+
+| Reason | Samples | Cu mean change | Cu range | Au mean change | Au range |
+|---|---:|---:|---:|---:|---:|
+| Failed batch B0662 (Cu +10.6 % biased) | 40 | -10.3 % | -15.9 % to -4.5 % | -8.4 % | -14.6 % to 0.0 % |
+| Next to a contaminated blank | 12 | -0.5 % | -3.5 % to +5.8 % | -0.4 % | -3.8 % to +6.4 % |
+| All | 52 | -8.0 % (median -9.1 %) | largest 15.9 % | -6.5 % (median -7.5 %) | largest 14.6 % |
+
+All 52 samples change (104 values). The 40 failed-batch samples are the 80 m of BH108 that the
+default quarantine policy would have held out of the extract: with the re-assay they carry a value
+again, 10 % lower than the biased original, so that metal is no longer missing and no longer
+overstated (in the earlier extract they were quarantined, so the composites there were empty). The
+Cu metal (length x grade) of the 52 samples is 30.8 % m as reported and 30.5 % m after the re-assay.
+The effect per sample is `reassay_effect.csv`, and the curation report has the table.
+
+**Limits of the model.** A re-assay is generated from the clean value, so it recovers the truth to
+within its own 3 % scatter; a real re-assay of a sample whose original was wrong has the same
+error as any other analysis. The original results carry only the batch bias and no random
+laboratory noise, QC inserts are not rows of `result`, and the error is the same for every grade
+(TD-033, TD-034).
+
+## 4. The umpire check (AC98)
+
+**What it asks.** A second laboratory re-analyses a share of the pulps. The question is whether the
+routine laboratory (`LFN`) and the umpire (`UMP`) agree: not which of the two is right, because
+without a certified reference value that cannot be said from the pairs alone.
+
+**Design.** About 5 % of the samples (1,442 of 28,905 on the default run) are sent in eight umpire
+batches `U####`, chosen at random within Cu-grade strata (edges 0.1, 0.3 and 0.6 % Cu, at least 20 per
+stratum) so that the check covers low and high grade alike; samples already on the re-assay list are
+left out. The umpire has its own bias (+1.5 % Cu, -2 % Au, set in `synth.qaqc.umpire`) and
+precision (3.5 % Cu, 5 % Au).
+
+**Statistics** (`domain/umpire.py`; the review is `pgm qaqc`, the chart `umpire_cu_pct.png` and
+`umpire_au_ppm.png`, the section "Umpire check" of `qaqc_actions.md`). Per element, from the pairs of
+an accepted original and the umpire result (pairs below five detection limits and pairs of a failed
+batch are left out):
+
+- the **mean relative difference** `(umpire - original) / mean of the pair`, in percent, with a
+  Student-t 95 % interval; a positive value means the umpire reads higher;
+- a **reduced major axis** regression of umpire on original (slope, intercept), which treats both
+  laboratories as measured with error;
+- the **HARD** percentiles (half absolute relative difference) p50, p90 and p95.
+
+**Limits** (`qaqc.umpire_*` in `configs/default.yaml`; assumed alert levels, not a standard):
+|bias| at most 5 %, HARD p90 at most 10 %, |slope - 1| at most 0.05, at least 20 pairs.
+
+**Result** (default run):
+
+| Element | Pairs | Mean relative difference (95 % CI) | Metal-weighted | RMA slope | RMA intercept | HARD p50 / p90 / p95 | Verdict |
+|---|---:|---|---:|---:|---:|---|---|
+| Cu (%) | 1,391 | +1.62 % (+1.44 to +1.81) | +1.57 % | 1.015 | +0.00002 | 1.3 % / 3.1 % / 3.8 % | pass |
+| Au (g/t) | 961 | -2.13 % (-2.44 to -1.81) | -2.20 % | 0.975 | +0.00032 | 1.8 % / 4.3 % / 5.3 % | pass |
+
+The bias that was set (+1.5 % Cu, -2 % Au) lies inside both confidence intervals, so the check
+recovers it; with about 1,400 and 960 pairs a bias of this size is statistically different from zero
+for both elements while staying inside the 5 % limit: the check passes and says so. Au has fewer
+pairs because 480 pairs (against 51 for Cu) lie below five detection limits (0.025 g/t) and are left
+out. A tested case with a
+known bias of 12 % fails the bias limit (`tests/unit/application/test_review_umpire.py`).
+
+**What it does not do.** The umpire never replaces an original in the best value, whatever the
+verdict; a failed check is a finding for the laboratory owner. The umpire batches carry no CRMs, so
+the second laboratory is not itself controlled, and the alert levels are assumed (TD-034).

@@ -7,14 +7,70 @@ from collections import defaultdict
 from pathlib import Path
 
 from porphyry_geomodel.application.results import ValidationReport
+from porphyry_geomodel.domain.assay_store import PRIORITY_RULE
 from porphyry_geomodel.domain.curation import CurationResult
 from porphyry_geomodel.domain.drillhole import Assay
+from porphyry_geomodel.domain.store_curation import summarise_changes
 
 EXAMPLES_PER_RULE = 3
 
 
 def _num(value: float | None, digits: int) -> str:
     return "" if value is None else f"{value:.{digits}f}"
+
+
+def _pct(value: float) -> str:
+    return "n/a" if value != value else f"{value:+.1f} %"
+
+
+def _reassay_section(result: CurationResult) -> list[str]:
+    """The best-value rule and what the accepted re-assays change in the extract."""
+    if not result.database.results:
+        return []
+    by_type: dict[str, int] = defaultdict(int)
+    for r in result.database.results:
+        by_type[r.result_type.value] += 1
+    lines = [
+        "",
+        "## Assay store and re-assays",
+        "",
+        "The extract keeps every analysis (`result.csv`) and chooses the value each sample and",
+        "element contributes (`best_value.csv`) by this rule; `assay.csv` is the flat view of it.",
+        "",
+        *[f"- {rule}" for rule in PRIORITY_RULE],
+        "",
+        "| Result type | Results |",
+        "|---|---:|",
+        *[f"| {t} | {n} |" for t, n in sorted(by_type.items())],
+        "",
+    ]
+    changes = result.reassay_changes
+    if not changes:
+        return [*lines, "No re-assay supplies a value of this extract.", ""]
+    s = summarise_changes(changes)
+    reasons: dict[str, set[str]] = defaultdict(set)
+    for c in changes:
+        reasons[c.reason].add(c.sample_id)
+    lines += [
+        f"{s['samples']} samples take a value from an accepted re-assay ({s['values']} values): "
+        f"{len(reasons['failed_batch'])} of a failed batch (held out of the extract under the "
+        f"default quarantine policy if there were no re-assay) and "
+        f"{len(reasons['blank_adjacent'])} next to a contaminated blank. Change against the "
+        "original as reported, where there was one (`reassay_effect.csv`):",
+        "",
+        "| Element | Values | Mean change | Median change | Largest absolute change |",
+        "|---|---:|---:|---:|---:|",
+        *[
+            f"| {e.upper()} | {s[f'{e}_n']} | {_pct(float(s[f'{e}_mean_pct']))} | "
+            f"{_pct(float(s[f'{e}_median_pct']))} | {float(s[f'{e}_max_abs_pct']):.1f} % |"
+            for e in ("cu", "au")
+        ],
+        "",
+        f"Cu metal (length x grade) of those samples: {float(s['cu_metal_original_pct_m']):.1f} "
+        f"% m as reported, {float(s['cu_metal_reassay_pct_m']):.1f} % m after the re-assay.",
+        "",
+    ]
+    return lines
 
 
 class CsvCurationStore:
@@ -139,9 +195,15 @@ class CsvCurationStore:
                 "reported_on",
                 "sample_status",
                 "qc_status",
+                "cu_result_id",
+                "au_result_id",
+                "cu_source",
+                "au_source",
             ],
             [self._assay_row(a) for a in db.assays],
         )
+        if db.results:
+            self._write_store(result)
         self._write(
             "lithology.csv",
             ["hole_id", "from_m", "to_m", "lith_code", "weathering"],
@@ -315,7 +377,130 @@ class CsvCurationStore:
             a.reported_on.isoformat() if a.reported_on else "",
             a.sample_status,
             a.qc_status,
+            a.cu_result_id,
+            a.au_result_id,
+            a.cu_source,
+            a.au_source,
         ]
+
+    def _write_store(self, result: CurationResult) -> None:
+        """The curated sample, dispatch and result tables, the best values and the re-assay effect.
+
+        ``result.csv`` keeps the value as a number with its explicit ``value_flag``; the best-value
+        table says which result supplies each sample and element, and by which rule.
+        """
+        db = result.database
+        self._write(
+            "sample.csv",
+            ["sample_id", "hole_id", "from_m", "to_m", "sample_status"],
+            [
+                [x.sample_id, x.hole_id, _num(x.from_m, 2), _num(x.to_m, 2), x.sample_status]
+                for x in db.samples
+            ],
+        )
+        self._write(
+            "dispatch.csv",
+            ["sample_id", "batch_id", "laboratory", "lab_method", "dispatched_on"],
+            [
+                [
+                    d.sample_id,
+                    d.batch_id,
+                    d.laboratory,
+                    d.lab_method,
+                    d.dispatched_on.isoformat() if d.dispatched_on else "",
+                ]
+                for d in db.dispatches
+            ],
+        )
+        self._write(
+            "result.csv",
+            [
+                "result_id",
+                "sample_id",
+                "element",
+                "value",
+                "value_flag",
+                "unit",
+                "detection_limit",
+                "method",
+                "batch_id",
+                "certificate_no",
+                "result_type",
+                "received_on",
+                "reported_on",
+                "qc_status",
+            ],
+            [
+                [
+                    r.result_id,
+                    r.sample_id,
+                    r.element,
+                    _num(r.value, 5),
+                    r.flag.value,
+                    r.unit,
+                    f"{r.detection_limit:g}",
+                    r.method,
+                    r.batch_id,
+                    r.certificate_no,
+                    r.result_type.value,
+                    r.received_on.isoformat() if r.received_on else "",
+                    r.reported_on.isoformat() if r.reported_on else "",
+                    r.qc_status,
+                ]
+                for r in db.results
+            ],
+        )
+        self._write(
+            "best_value.csv",
+            ["sample_id", "element", "value", "value_flag", "result_id", "result_type", "rule"],
+            [
+                [
+                    b.sample_id,
+                    b.element,
+                    _num(b.value, 5),
+                    b.flag.value,
+                    b.result_id,
+                    b.result_type.value,
+                    b.rule,
+                ]
+                for b in result.best_values
+            ],
+        )
+        self._write(
+            "reassay_effect.csv",
+            [
+                "sample_id",
+                "hole_id",
+                "from_m",
+                "to_m",
+                "element",
+                "original_batch",
+                "reason",
+                "original_value",
+                "reassay_value",
+                "change",
+                "change_pct",
+                "reassay_batch",
+            ],
+            [
+                [
+                    c.sample_id,
+                    c.hole_id,
+                    _num(c.from_m, 2),
+                    _num(c.to_m, 2),
+                    c.element,
+                    c.batch_id,
+                    c.reason,
+                    _num(c.original, 5),
+                    _num(c.reassay, 5),
+                    _num(c.change, 5),
+                    _num(c.change_pct, 2),
+                    c.reassay_batch_id,
+                ]
+                for c in result.reassay_changes
+            ],
+            directory=self._report,
+        )
 
     def _write(
         self,
@@ -372,6 +557,7 @@ class CsvCurationStore:
             lines += [f"| {e.hole_id} | {e.reason} |" for e in result.excluded]
         else:
             lines.append("None.")
+        lines += _reassay_section(result)
         lines += ["", "## Warnings retained after curation", ""]
         counts = residual.counts_by_type()
         if counts:

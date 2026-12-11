@@ -7,6 +7,7 @@ use case downstream receives mine-grid positions, reduced levels and mine-grid a
 tables (and older files) are already on the mine grid and need no georeference.
 """
 
+from collections import defaultdict, deque
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
@@ -14,6 +15,12 @@ from pathlib import Path
 import pandas as pd
 
 from porphyry_geomodel.application.geodesy_ports import RawGeoreference
+from porphyry_geomodel.domain.assay_store import (
+    AnalysisResult,
+    Dispatch,
+    ResultType,
+    Sample,
+)
 from porphyry_geomodel.domain.azimuth import NorthReference
 from porphyry_geomodel.domain.core_records import (
     AlterationInterval,
@@ -115,8 +122,10 @@ def _assay_value(raw: str, flag: str | None) -> tuple[float | None, ValueFlag]:
     value, parsed = parse_assay_cell(raw)
     if not flag:
         return value, parsed
-    if flag == ValueFlag.MISSING.value or raw.strip() == "":
+    if flag == ValueFlag.MISSING.value:
         return None, ValueFlag.MISSING
+    if raw.strip() == "":  # a held-out value keeps its flag (quarantined, sentinel)
+        return None, ValueFlag(flag)
     return float(raw), ValueFlag(flag)
 
 
@@ -192,31 +201,12 @@ class CsvDrillholeRepository:
         d = self._dir
         collars = self._collars()
         surveys = self._surveys()
-        assays: list[Assay] = []
-        assay_table = _read(d / "assay.csv")
-        flagged = {"cu_flag", "au_flag"} <= set(assay_table.columns)
-        for r in assay_table.to_dict("records"):
-            cu, cu_flag = _assay_value(r["cu_pct"], r["cu_flag"] if flagged else None)
-            au, au_flag = _assay_value(r["au_ppm"], r["au_flag"] if flagged else None)
-            assays.append(
-                Assay(
-                    r["hole_id"],
-                    float(r["from_m"]),
-                    float(r["to_m"]),
-                    r["sample_id"],
-                    cu,
-                    au,
-                    r["batch_id"],
-                    cu_flag,
-                    au_flag,
-                    _opt(r, "lab_method"),
-                    _opt(r, "certificate_no"),
-                    _date(_opt(r, "received_on")),
-                    _date(_opt(r, "reported_on")),
-                    _opt(r, "sample_status", "ASSAYED") or "ASSAYED",
-                    _opt(r, "qc_status", "accepted") or "accepted",
-                )
-            )
+        samples, dispatches, results = self._store_records()
+        assays = (
+            self._flat_assays()
+            if (d / "assay.csv").exists()
+            else _originals(samples, dispatches, results)
+        )
         lithologies = tuple(
             LithologyInterval(
                 r["hole_id"], float(r["from_m"]), float(r["to_m"]), r["lith_code"], r["weathering"]
@@ -250,12 +240,101 @@ class CsvDrillholeRepository:
         return DrillholeDatabase(
             collars,
             surveys,
-            tuple(assays),
+            assays,
             lithologies,
             qc_samples,
             crms,
             *self._extra_tables(),
+            samples=samples,
+            dispatches=dispatches,
+            results=results,
         )
+
+    def _flat_assays(self) -> tuple[Assay, ...]:
+        """The one-row-per-sample layout: older files, and the curated best-value table."""
+        assay_table = _read(self._dir / "assay.csv")
+        flagged = {"cu_flag", "au_flag"} <= set(assay_table.columns)
+        assays: list[Assay] = []
+        for r in assay_table.to_dict("records"):
+            cu, cu_flag = _assay_value(r["cu_pct"], r["cu_flag"] if flagged else None)
+            au, au_flag = _assay_value(r["au_ppm"], r["au_flag"] if flagged else None)
+            assays.append(
+                Assay(
+                    r["hole_id"],
+                    float(r["from_m"]),
+                    float(r["to_m"]),
+                    r["sample_id"],
+                    cu,
+                    au,
+                    r["batch_id"],
+                    cu_flag,
+                    au_flag,
+                    _opt(r, "lab_method"),
+                    _opt(r, "certificate_no"),
+                    _date(_opt(r, "received_on")),
+                    _date(_opt(r, "reported_on")),
+                    _opt(r, "sample_status", "ASSAYED") or "ASSAYED",
+                    _opt(r, "qc_status", "accepted") or "accepted",
+                    _opt(r, "cu_result_id"),
+                    _opt(r, "au_result_id"),
+                    _opt(r, "cu_source", "original") or "original",
+                    _opt(r, "au_source", "original") or "original",
+                )
+            )
+        return tuple(assays)
+
+    def _store_records(
+        self,
+    ) -> tuple[tuple[Sample, ...], tuple[Dispatch, ...], tuple[AnalysisResult, ...]]:
+        """The normalised store, when the directory has one (``sample``, ``dispatch``, ``result``)."""
+        sample = _read_optional(self._dir / "sample.csv")
+        dispatch = _read_optional(self._dir / "dispatch.csv")
+        result = _read_optional(self._dir / "result.csv")
+        if sample is None or dispatch is None or result is None:
+            return (), (), ()
+        samples = tuple(
+            Sample(
+                r["hole_id"],
+                float(r["from_m"]),
+                float(r["to_m"]),
+                r["sample_id"],
+                r["sample_status"] or "ASSAYED",
+            )
+            for r in sample.to_dict("records")
+        )
+        dispatches = tuple(
+            Dispatch(
+                r["sample_id"],
+                r["batch_id"],
+                r["laboratory"],
+                r["lab_method"],
+                _date(r["dispatched_on"]),
+            )
+            for r in dispatch.to_dict("records")
+        )
+        flagged = "value_flag" in result.columns
+        results: list[AnalysisResult] = []
+        for r in result.to_dict("records"):
+            value, flag = _assay_value(r["value"], r["value_flag"] if flagged else None)
+            results.append(
+                AnalysisResult(
+                    result_id=r["result_id"],
+                    sample_id=r["sample_id"],
+                    element=r["element"],
+                    value=value,
+                    flag=flag,
+                    unit=r["unit"],
+                    detection_limit=float(r["detection_limit"]),
+                    method=r["method"],
+                    batch_id=r["batch_id"],
+                    certificate_no=r["certificate_no"],
+                    result_type=ResultType(r["result_type"]),
+                    received_on=_date(r["received_on"]),
+                    reported_on=_date(r["reported_on"]),
+                    qc_status=_opt(r, "qc_status", "accepted") or "accepted",
+                )
+            )
+        return samples, dispatches, tuple(results)
 
     def _extra_tables(
         self,
@@ -323,6 +402,51 @@ class CsvDrillholeRepository:
                 for r in multi.to_dict("records")
             ),
         )
+
+
+def _originals(
+    samples: tuple[Sample, ...],
+    dispatches: tuple[Dispatch, ...],
+    results: tuple[AnalysisResult, ...],
+) -> tuple[Assay, ...]:
+    """The flat one-row-per-sample view of a raw store: the original result of each element.
+
+    Re-assay, umpire and duplicate results are not part of this view (the best-value rule of the
+    curation chooses among them). A sample id that occurs twice, which is a delivery defect, is
+    paired with its original results in file order.
+    """
+    originals: dict[tuple[str, str], deque[AnalysisResult]] = defaultdict(deque)
+    for r in results:
+        if r.result_type is ResultType.ORIGINAL:
+            originals[(r.sample_id, r.element)].append(r)
+    method = {(d.sample_id, d.batch_id): d.lab_method for d in reversed(dispatches)}
+    out: list[Assay] = []
+    for s in samples:
+        cu = originals[(s.sample_id, "cu")].popleft() if originals[(s.sample_id, "cu")] else None
+        au = originals[(s.sample_id, "au")].popleft() if originals[(s.sample_id, "au")] else None
+        head = cu or au
+        out.append(
+            Assay(
+                s.hole_id,
+                s.from_m,
+                s.to_m,
+                s.sample_id,
+                None if cu is None else cu.value,
+                None if au is None else au.value,
+                "" if head is None else head.batch_id,
+                ValueFlag.MISSING if cu is None else cu.flag,
+                ValueFlag.MISSING if au is None else au.flag,
+                "" if head is None else method.get((s.sample_id, head.batch_id), ""),
+                "" if head is None else head.certificate_no,
+                None if head is None else head.received_on,
+                None if head is None else head.reported_on,
+                s.sample_status,
+                "accepted",
+                "" if cu is None else cu.result_id,
+                "" if au is None else au.result_id,
+            )
+        )
+    return tuple(out)
 
 
 class CuratedDataMissingError(FileNotFoundError):

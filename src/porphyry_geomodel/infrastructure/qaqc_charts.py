@@ -48,6 +48,7 @@ class MatplotlibQaqcCharts:
             self._blank_chart(review, element)
             self._bias_chart(review, element)
         self._duplicate_charts(review)
+        self._umpire_charts(review)
         self._summary(review)
 
     def _crm_chart(self, review: QaqcReview, element: str) -> None:
@@ -204,6 +205,57 @@ class MatplotlibQaqcCharts:
         fig.savefig(self._dir / "duplicates.png", dpi=130)
         plt.close(fig)
 
+    def _umpire_charts(self, review: QaqcReview) -> None:
+        """Umpire against original (log-log, 1:1 and RMA line) and the HARD curve, per element."""
+        if review.umpire is None:
+            return
+        for stats in review.umpire.statistics:
+            element = stats.element
+            pairs = review.umpire.pairs.get(element, ())
+            fig, (ax, bx) = plt.subplots(1, 2, figsize=(11, 4.8))
+            if pairs and stats.n_pairs:
+                o, u = np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs])
+                keep = (o > 0) & (u > 0)
+                o, u = o[keep], u[keep]
+                lim = (min(o.min(), u.min()) * 0.8, max(o.max(), u.max()) * 1.25)
+                ax.scatter(o, u, s=10, color="#4c78a8", alpha=0.6, label="pulps")
+                ax.plot(lim, lim, color="#555555", lw=1, label="1:1")
+                xs = np.array(lim)
+                ax.plot(
+                    xs,
+                    stats.rma.intercept + stats.rma.slope * xs,
+                    color="#c0392b",
+                    lw=1.3,
+                    label=f"RMA slope {stats.rma.slope:.3f}",
+                )
+                ax.set_xscale("log")
+                ax.set_yscale("log")
+                ax.set_xlim(lim)
+                ax.set_ylim(lim)
+                ax.legend(fontsize=8)
+                h = np.sort(np.abs(u - o) / (u + o))  # HARD = |a - b| / (a + b)
+                rank = np.arange(1, len(h) + 1) / len(h) * 100
+                bx.plot(rank, h * 100, color="#4c78a8", lw=1.5)
+                bx.axhline(stats.limits.hard_p90_max * 100, color="#c0392b", ls="--", lw=1)
+                bx.axvline(90, color="#555555", ls=":", lw=1)
+            verdict = "pass" if stats.passed else "FAIL (" + ", ".join(stats.failures) + ")"
+            ax.set_xlabel(f"Original (routine laboratory) {LABEL[element]}")
+            ax.set_ylabel(f"Umpire {LABEL[element]}")
+            ax.set_title(
+                f"Umpire check {LABEL[element]}: bias {stats.bias_pct:+.1f} % "
+                f"[{stats.bias_ci_pct[0]:+.1f}, {stats.bias_ci_pct[1]:+.1f}], {verdict}",
+                fontsize=9,
+            )
+            bx.set_xlabel("Percentile of pairs (ranked)")
+            bx.set_ylabel("HARD (%)")
+            bx.set_title(
+                f"HARD p90 {stats.hard_p90 * 100:.1f} % (limit {stats.limits.hard_p90_max * 100:g} %)",
+                fontsize=9,
+            )
+            fig.tight_layout()
+            fig.savefig(self._dir / f"umpire_{element}.png", dpi=130)
+            plt.close(fig)
+
     def _summary(self, review: QaqcReview) -> None:
         summary = {
             "flagged_batches": list(review.flagged_batches),
@@ -230,6 +282,29 @@ class MatplotlibQaqcCharts:
             "n_blank_results": len(review.blank_results),
             "n_duplicate_pairs": len(review.duplicate_pairs),
         }
+        if review.umpire is not None:
+            summary["umpire"] = {
+                "laboratory": review.umpire.laboratory,
+                "n_samples": review.umpire.n_samples,
+                "n_failed_batch_excluded": review.umpire.n_failed_batch_excluded,
+                "elements": [
+                    {
+                        "element": s.element,
+                        "n_pairs": s.n_pairs,
+                        "bias_pct": s.bias_pct,
+                        "bias_ci_pct": list(s.bias_ci_pct),
+                        "weighted_bias_pct": s.weighted_bias_pct,
+                        "rma_slope": s.rma.slope,
+                        "rma_intercept": s.rma.intercept,
+                        "hard_p50": s.hard_p50,
+                        "hard_p90": s.hard_p90,
+                        "hard_p95": s.hard_p95,
+                        "passed": s.passed,
+                        "failures": list(s.failures),
+                    }
+                    for s in review.umpire.statistics
+                ],
+            }
         (self._dir / "qaqc_summary.json").write_text(
             json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
         )

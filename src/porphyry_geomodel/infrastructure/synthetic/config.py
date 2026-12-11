@@ -217,6 +217,31 @@ class CrmSpec(_Model):
     au_sd: float
 
 
+class UmpireConfig(_Model):
+    """The umpire check: a share of the pulps goes to a second laboratory (ADR-0033).
+
+    The share is drawn inside each Cu grade stratum, so the check covers the whole grade range,
+    and samples already on the re-assay list are not sent. The second laboratory has its own
+    relative bias and its own precision (the log sd of its result about the true sample value);
+    the values are assumed, small and stated in ``docs/data-quality.md``.
+    """
+
+    fraction: float = Field(default=0.05, ge=0.0, le=0.5)
+    strata_cu_pct: tuple[float, ...] = (0.1, 0.3, 0.6)  # Cu grade class edges, percent
+    min_per_stratum: int = Field(default=20, ge=1)
+    batch_size: int = Field(default=200, ge=10)
+    laboratory: str = "UMP"
+    lab_method: str = "FA50-AAS / 4A-ICP"
+    cu_method: str = "4A-ICP"
+    au_method: str = "FA50-AAS"
+    cu_bias: float = 0.015  # the umpire reads 1.5 % higher in Cu
+    au_bias: float = -0.02  # and 2 % lower in Au
+    cu_sd: float = 0.035
+    au_sd: float = 0.05
+    delay_days: int = 30  # dispatch after the routine batch was reported
+    turnaround_days: int = 21
+
+
 class QaqcConfig(_Model):
     """QA/QC insert rates and laboratory behaviour."""
 
@@ -242,7 +267,19 @@ class QaqcConfig(_Model):
     coarse_duplicates_per_batch: int = 1
     pulp_duplicates_per_batch: int = 1
     lab_method: str = "FA30-AAS / 4A-ICP"
+    cu_method: str = "4A-ICP"  # analytical method of each element (the lab_method is the package)
+    au_method: str = "FA30-AAS"
     lab_name: str = "Laboratorium Fiktif Nusantara"
+    shipping_days: int = 3  # dispatch precedes the laboratory's receipt by this many days
+    # Re-assay of what QA/QC asked for (ADR-0033): same pulp, same laboratory, new batch with its
+    # own CRMs. The relative sd is of the result about the true sample value (no bias).
+    reassay_sd: float = 0.03
+    reassay_delay_days: int = 14  # dispatch after the original batch was reported
+    reassay_turnaround_days: int = 14
+    # The laboratory's own repeat of a pulp in the same batch (result type ``duplicate``).
+    lab_repeat_fraction: float = Field(default=0.02, ge=0.0, le=0.2)
+    lab_repeat_sd: float = 0.025
+    umpire: UmpireConfig = UmpireConfig()
 
 
 class DefectCounts(_Model):

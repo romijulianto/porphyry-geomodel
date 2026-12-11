@@ -55,3 +55,60 @@ WHERE NOT ST_Covers(p.geom, ST_Force2D(c.geom));
 -- QC failures by batch with the limits of configs/default.yaml -------------------------------------
 CREATE OR REPLACE VIEW geodb.v_qc_failures_by_batch AS
 SELECT * FROM geodb.qc_failures_by_batch();
+
+-- Best value per sample and element (ADR-0033) -----------------------------------------------------
+-- The priority rule of domain.assay_store.best_values, stated in SQL. Only original and re-assay
+-- rows are candidates: an umpire or duplicate result is a check and is never chosen. A usable
+-- result has a value and the flag ok or below_detection. Rank 1 is an accepted (usable) re-assay,
+-- 2 a usable original, 3 an original that is not usable (the sample then keeps that result's flag
+-- and has no value), 4 a re-assay that is not usable and has no original to fall back on. Among
+-- re-assays the latest reported one wins (result_id breaks a tie); the C collation makes the tie
+-- break the same as the byte order that Python uses for the same text.
+CREATE OR REPLACE VIEW geodb.v_best_value AS
+SELECT sample_id, element,
+       CASE WHEN usable THEN value END AS value,
+       value_flag AS flag,
+       result_id,
+       result_type,
+       CASE rnk WHEN 1 THEN 'accepted_reassay' WHEN 2 THEN 'original' ELSE 'no_usable_result' END AS rule
+FROM (
+    SELECT r.*,
+           (r.value IS NOT NULL AND r.value_flag IN ('ok', 'below_detection')) AS usable,
+           row_number() OVER (
+               PARTITION BY r.sample_id, r.element
+               ORDER BY k.rnk,
+                        CASE WHEN k.rnk = 1 THEN r.reported_on END DESC NULLS LAST,
+                        CASE WHEN k.rnk = 1 THEN r.result_id END COLLATE "C" DESC,
+                        r.result_id COLLATE "C"
+           ) AS pick,
+           k.rnk
+    FROM geodb.dh_result_tbl AS r
+    CROSS JOIN LATERAL (
+        SELECT CASE
+                   WHEN r.value IS NOT NULL AND r.value_flag IN ('ok', 'below_detection')
+                        AND r.result_type = 'reassay' THEN 1
+                   WHEN r.value IS NOT NULL AND r.value_flag IN ('ok', 'below_detection')
+                        AND r.result_type = 'original' THEN 2
+                   WHEN r.result_type = 'original' THEN 3
+                   ELSE 4
+               END AS rnk
+    ) AS k
+    WHERE r.result_type IN ('original', 'reassay')
+) AS ranked
+WHERE pick = 1;
+
+-- The wide form: one row per sample with the best Cu and Au, where each came from, and the batch
+-- of the original analysis (the flat assay table of the GeoPackage, dh_assay_tbl, in one view).
+CREATE OR REPLACE VIEW geodb.v_assay AS
+SELECT s.sample_id, s.hole_id, s.from_m, s.to_m, s.sample_status,
+       cu.value AS cu_pct, au.value AS au_ppm,
+       cu.flag AS cu_flag, au.flag AS au_flag,
+       cu.result_id AS cu_result_id, au.result_id AS au_result_id,
+       CASE WHEN cu.result_type = 'reassay' THEN 'reassay' ELSE 'original' END AS cu_source,
+       CASE WHEN au.result_type = 'reassay' THEN 'reassay' ELSE 'original' END AS au_source,
+       o.batch_id, o.method AS lab_method, o.certificate_no, o.received_on, o.reported_on, o.qc_status
+FROM geodb.dh_sample_tbl AS s
+LEFT JOIN geodb.v_best_value AS cu ON cu.sample_id = s.sample_id AND cu.element = 'cu'
+LEFT JOIN geodb.v_best_value AS au ON au.sample_id = s.sample_id AND au.element = 'au'
+LEFT JOIN geodb.dh_result_tbl AS o
+       ON o.sample_id = s.sample_id AND o.element = 'cu' AND o.result_type = 'original';
