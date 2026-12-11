@@ -1,4 +1,4 @@
-"""Integrity rules of the normalised assay store: samples, dispatches and results (ADR-0033).
+"""Integrity rules of the normalised assay store: samples, dispatches and results (ADR-0031).
 
 A database loaded from the flat layout has no store records, so none of these rules fires there.
 """

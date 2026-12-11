@@ -243,7 +243,7 @@ class SyntheticPorphyryGenerator:
     def _build_store(
         self, tables: dict[str, pd.DataFrame], true_values: pd.DataFrame, ticket_ids: pd.Series
     ) -> dict[str, int]:
-        """Replace the flat ``assay`` delivery by sample, dispatch and result (ADR-0033).
+        """Replace the flat ``assay`` delivery by sample, dispatch and result (ADR-0031).
 
         Adds the re-assays of everything QA/QC asks for, the umpire check and the laboratory's
         own repeats. The extra analyses are drawn about the true sample value, so a re-assay

@@ -52,7 +52,7 @@ Each sub-criterion is checked by a test unless it says "by inspection".
 | AC102a | **Rebuild.** `gis/qgis/porphyry_geomodel.qgz`, its renders and the atlas PDF are rebuilt headless with QGIS 4.2.3 (`QT_QPA_PLATFORM=offscreen`, no GUI) from the default run, and committed. |
 | AC102b | **QGIS layouts follow AC100.** Standard scale, DMS graticule beside the UTM grid, explicit font, PPKH term, title block with scale ratio, CRS note, source, date and the disclaimer, and the north diagram. |
 | AC102c | **Test.** The stdlib test of the `.qgz` checks the new items by their ids, the standard scale of the permit layout, the predefined scales, the two grids, the font family, and that no label says "borrow-use". |
-| AC102d | **Documents.** ADR-0035 records the cartographic standards (scales, grids, fonts, terms, output format, orthographic views); TD-035 and TD-036 record what stays open; README map rows, `docs/geodesy.md` Section 10, `docs/limitations.md`, `gis/qgis/README.md` and the changelog are updated. |
+| AC102d | **Documents.** ADR-0032 records the cartographic standards (scales, grids, fonts, terms, output format, orthographic views); TD-035 and TD-036 record what stays open; README map rows, `docs/geodesy.md` Section 10, `docs/limitations.md`, `gis/qgis/README.md` and the changelog are updated. |
 
 ## 3. Out of scope
 
@@ -68,7 +68,7 @@ web viewer's camera, and any claim that a sheet meets a real agency's format.
 | AC100b | Met | UTM grid every 500 m and DMS graticule on every sheet; grid note in the title block; `geo_grid` in the QGIS layouts |
 | AC100c | Met | DejaVu Sans / Mono, TrueType subsets, no Type 3; QGIS PDFs embed DejaVu Sans; QGIS fallback on another machine not tested (TD-035) |
 | AC100d | Met | PPKH spelled out in the permit legend and in the QGIS forest legend; no retired term in the map code or the project |
-| AC100e | Met | PDFs 174, 244 and 179 kB in `docs/figures/`; 200 dpi PNGs in `outputs/maps/`; sizes in ADR-0035 |
+| AC100e | Met | PDFs 174, 244 and 179 kB in `docs/figures/`; 200 dpi PNGs in `outputs/maps/`; sizes in ADR-0032 |
 | AC100f | Met | title block, north diagram, legend, inset on the matplotlib sheets; title block and diagram in the QGIS layouts; **no locator inset in QGIS** (TD-035) |
 | AC101a-c | Met | `*_ortho.png` for the four static 3D figures; perspective figures captioned |
-| AC102a-d | Met | QGIS 4.2.3 rebuild, stdlib tests, ADR-0035, TD-035 and TD-036 |
+| AC102a-d | Met | QGIS 4.2.3 rebuild, stdlib tests, ADR-0032, TD-035 and TD-036 |

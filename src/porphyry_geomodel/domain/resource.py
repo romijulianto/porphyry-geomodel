@@ -2,7 +2,7 @@
 
 Nothing here is a JORC 2012 or KCMI 2017 classification: the classes are labelled with the
 generic words Indicated and Inferred and follow documented rules on the drilling, the variogram
-and the kriging efficiency (spec 005 AC95, ADR-0031).
+and the kriging efficiency (spec 005 AC95, ADR-0030).
 """
 
 from dataclasses import dataclass, field
@@ -84,7 +84,7 @@ class ClassificationRules:
     - **Unclassified**: the rest. **Measured** (an Indicated block that passes the measured
       thresholds) is off unless ``measured_max_range_ratio`` > 0.
 
-    The thresholds are set from the variogram and the kriging neighbourhood analysis (ADR-0031),
+    The thresholds are set from the variogram and the kriging neighbourhood analysis (ADR-0030),
     never from the true field. A block with a low-confidence hole (orientation from the plan, not
     from a survey) within ``low_confidence_radius_m`` is capped at ``low_confidence_cap``.
     """

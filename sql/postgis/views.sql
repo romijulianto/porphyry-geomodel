@@ -61,7 +61,7 @@ WHERE NOT ST_Covers(p.geom, ST_Force2D(c.geom));
 CREATE OR REPLACE VIEW geodb.v_qc_failures_by_batch AS
 SELECT * FROM geodb.qc_failures_by_batch();
 
--- Best value per sample and element (ADR-0033) -----------------------------------------------------
+-- Best value per sample and element (ADR-0031) -----------------------------------------------------
 -- The priority rule of domain.assay_store.best_values, stated in SQL. Only original and re-assay
 -- rows are candidates: an umpire or duplicate result is a check and is never chosen. A usable
 -- result has a value and the flag ok or below_detection. Rank 1 is an accepted (usable) re-assay,

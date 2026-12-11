@@ -1,6 +1,6 @@
 """An A3 landscape map sheet: framed map, title block, inset, legend, grid, graticule, scale bar.
 
-Cartographic standards (ADR-0035): the scale is one of ``STANDARD_SCALES`` and the frame is true
+Cartographic standards (ADR-0032): the scale is one of ``STANDARD_SCALES`` and the frame is true
 to that scale on A3; the sheet carries projected grid lines and a DMS graticule; text is set in
 DejaVu Sans (shipped with matplotlib) and embedded in the PDF as TrueType, so the output does not
 depend on a font installed on the reader's machine.
@@ -31,7 +31,7 @@ from porphyry_geomodel.domain.geodesy import to_dms
 A3_MM = (420.0, 297.0)
 DISCLAIMER = "SYNTHETIC DATA — FICTIONAL LOCATION"
 MAP_RECT = (0.035, 0.150, 0.620, 0.800)  # left, bottom, width, height (figure fractions)
-#: Print scales used by the sheets: the 1-2-5 series plus 1:2,500 and 1:25,000 (ADR-0035).
+#: Print scales used by the sheets: the 1-2-5 series plus 1:2,500 and 1:25,000 (ADR-0032).
 STANDARD_SCALES = (1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000)
 #: Spacing of the projected grid lines per scale (m): about 4 to 5 cm on paper.
 GRID_INTERVAL_M = {

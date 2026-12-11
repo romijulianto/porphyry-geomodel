@@ -12,7 +12,7 @@ prospectivity raster under ``outputs/gis/``). The script
 1. loads the layers of the pipeline's GeoPackage and the prospectivity raster, styles them
    (the QML files in ``gis/styles`` where one exists, code otherwise) and writes
    ``gis/qgis/porphyry_geomodel.qgz`` with **relative** data sources;
-2. adds two print layouts, both to the cartographic standards of ADR-0035: ``permit_a3`` (A3
+2. adds two print layouts, both to the cartographic standards of ADR-0032: ``permit_a3`` (A3
    landscape permit map at a standard scale: title block with scale ratio, CRS, source and date;
    legend; scale bar; SRGI2013 / UTM 50S grid beside a DMS graticule; north diagram with grid,
    true and magnetic north; permit vertex table) and ``target_atlas_a3`` (the same furniture, an
@@ -95,7 +95,7 @@ PROJECT_NAME = "porphyry_geomodel.qgz"
 UTM_EPSG = "EPSG:9490"  # SRGI2013 / UTM zone 50S
 GEO_EPSG = "EPSG:9470"  # SRGI2013 geographic, the graticule
 #: Print scales and grid spacing (m); kept in step with ``infrastructure/maps/sheet.py`` (a test
-#: compares them). The 1-2-5 series plus 1:2,500 and 1:25,000 (ADR-0035).
+#: compares them). The 1-2-5 series plus 1:2,500 and 1:25,000 (ADR-0032).
 STANDARD_SCALES = (1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000)
 GRID_INTERVAL_M = {
     1000: 50,

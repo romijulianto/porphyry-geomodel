@@ -1,4 +1,4 @@
-"""The generator's normalised assay store: sample, dispatch and result tables (ADR-0033).
+"""The generator's normalised assay store: sample, dispatch and result tables (ADR-0031).
 
 The generator first builds the flat delivery of the routine laboratory (one row per sample, the
 shape of a certificate), injects the delivery defects into it, and only then writes it as three

@@ -5,7 +5,7 @@ Keep a Changelog. All data are synthetic and the location is fictional.
 
 ## [Unreleased]
 
-### Phase 4, workstream E: cartographic standards (spec 005, AC100-AC102, ADR-0035)
+### Phase 4, workstream E: cartographic standards (spec 005, AC100-AC102, ADR-0032)
 
 - A3 sheets at a standard print scale (the permit sheet moves from 1:20,000 to 1:10,000), a round
   scale bar with its paper length, UTM grid lines beside a DMS graticule, a grid note naming the
@@ -29,7 +29,7 @@ Keep a Changelog. All data are synthetic and the location is fictional.
 
 #### Added
 
-- **Assay store (AC97, ADR-0033).** The raw `assay` table is replaced by `sample`, `dispatch` and
+- **Assay store (AC97, ADR-0031).** The raw `assay` table is replaced by `sample`, `dispatch` and
   `result` (one row per analysis, with unit, detection limit, method, batch, certificate, result
   type `original`, `reassay`, `umpire` or `duplicate`, received and reported dates). One pure
   function, `domain/assay_store.best_values`, applies the priority rule (an accepted re-assay beats
@@ -46,7 +46,7 @@ Keep a Changelog. All data are synthetic and the location is fictional.
   regression and HARD percentiles against assumed limits, with a chart per element and a section in
   `qaqc_actions.md`. Config keys `synth.qaqc.umpire.*` and `qaqc.umpire_*`.
 - **Documents (AC99).** Data dictionary, data standards (code list `result_type`), data quality,
-  methodology, limitations, TD-033 and TD-034, ADR-0033 and the README.
+  methodology, limitations, TD-033 and TD-034, ADR-0031 and the README.
 
 #### Changed
 
@@ -94,7 +94,7 @@ compliant, no Competent Person.
 
 #### Added
 
-- **Principal form of every variogram structure (AC94, ADR-0031).** `variogram_models.csv` lists
+- **Principal form of every variogram structure (AC94, ADR-0030).** `variogram_models.csv` lists
   ranges ordered major >= semi-major >= minor with the trend / plunge of each axis, the structure's
   own azimuth / plunge / rotation and the dip, dip azimuth and pitch of its plane; the fitting
   frame stays in `frame_*` columns. The stock Cu model reads 84 / 67 / 25 m (major vertical) where
@@ -112,7 +112,7 @@ compliant, no Competent Person.
 - **Zonal ranges are finite (AC94).** A zonal axis carries the declared cap
   `estimation.variography.zonal_range_m` = 10,000 m (4.5 % below a true zonal model at the 300 m
   search reach), not `inf`, and is not tested against the range bound.
-- **Classification by first-structure range and kriging efficiency (AC95, ADR-0031).** Indicated:
+- **Classification by first-structure range and kriging efficiency (AC95, ADR-0030).** Indicated:
   two holes, nearest composite inside the domain's first-structure Cu ellipsoid (2/3 of a single
   structure), Cu kriging efficiency >= 0.30 and slope >= 0.60; Inferred: two holes and a composite
   within 90 m; thresholds from the variograms and the KNA, not the truth. The ADR-0026 support

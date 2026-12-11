@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS dh_lithology_tbl (
         EXCLUDE USING gist (hole_id WITH =, numrange(from_m, to_m, '[)') WITH &&)
 );
 
--- The normalised assay store (ADR-0033): sample -> dispatch -> result. One sample is one physical
+-- The normalised assay store (ADR-0031): sample -> dispatch -> result. One sample is one physical
 -- interval; a dispatch sends it to a laboratory batch (more than once for a re-assay or an umpire
 -- check); a result is one analysis of one element. v_best_value (views.sql) picks the value an
 -- estimate uses, v_assay shows it per sample. Cu is in percent, Au in g/t (ppm).

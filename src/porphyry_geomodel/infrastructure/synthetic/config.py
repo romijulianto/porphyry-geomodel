@@ -218,7 +218,7 @@ class CrmSpec(_Model):
 
 
 class UmpireConfig(_Model):
-    """The umpire check: a share of the pulps goes to a second laboratory (ADR-0033).
+    """The umpire check: a share of the pulps goes to a second laboratory (ADR-0031).
 
     The share is drawn inside each Cu grade stratum, so the check covers the whole grade range,
     and samples already on the re-assay list are not sent. The second laboratory has its own
@@ -271,7 +271,7 @@ class QaqcConfig(_Model):
     au_method: str = "FA30-AAS"
     lab_name: str = "Laboratorium Fiktif Nusantara"
     shipping_days: int = 3  # dispatch precedes the laboratory's receipt by this many days
-    # Re-assay of what QA/QC asked for (ADR-0033): same pulp, same laboratory, new batch with its
+    # Re-assay of what QA/QC asked for (ADR-0031): same pulp, same laboratory, new batch with its
     # own CRMs. The relative sd is of the result about the true sample value (no bias).
     reassay_sd: float = 0.03
     reassay_delay_days: int = 14  # dispatch after the original batch was reported

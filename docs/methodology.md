@@ -46,7 +46,7 @@ grid, `data/raw/truth/`), then drills it. The design decisions are in ADR-0014.
 | collar, survey | 122, 1,974 | 120 holes plus 2 duplicate-collar defects; planned orientation on every collar. Collars are delivered as SRGI2013 / UTM 50S GNSS fixes with ellipsoidal height, epoch, method and accuracy; the mine grid comes from the fitted Helmert transformation and the RL from the geoid on load. Survey stations carry the reading in the instrument's own north (magnetic, true or grid) with the instrument, date, declination applied and, for magnetic tools, the measured total field and dip; they are converted to the mine grid on load (ADR-0021) |
 | sample | 28,952 | One row per physical sample interval; 47 are `NS` (not sampled: core loss in the leached cap) |
 | dispatch | 30,399 | A sample sent to a laboratory batch (laboratory, method, date): the routine batch, 52 re-assay samples sent again, about 5 % of the pulps (1,442) sent to a second laboratory |
-| result | 61,954 | One row per analysis of one element: 57,810 original, 104 re-assay, 2,884 umpire and 1,156 laboratory-repeat results, each with unit, detection limit, method, batch, certificate and dates (ADR-0033) |
+| result | 61,954 | One row per analysis of one element: 57,810 original, 104 re-assay, 2,884 umpire and 1,156 laboratory-repeat results, each with unit, detection limit, method, batch, certificate and dates (ADR-0031) |
 | lithology, alteration | 1,778, 1,215 | logged with errors near contacts (see below); alteration zoned potassic -> phyllic -> argillic with a propylitic halo |
 | recovery | 18,854 | core recovery and RQD per 3 m run (mean recovery 94.8 %, mean RQD 79.8 %; low in the leached cap) |
 | density | 5,686 | Archimedes; 289 wax-coated: core from the porous leached and oxide zones is waxed before weighing, whatever its density |
@@ -96,7 +96,7 @@ metres of relief, neighbours are no reference.
 - A CRM insert whose value matches another CRM's certificate rather than its own label is reported
   as a **mislabel** (two found: S012327 and S029774) and is excluded from its CRM's control chart.
 - Control samples never enter the estimation data.
-- **The re-assays come back** (ADR-0033). The generator returns a re-assay for each of the 52
+- **The re-assays come back** (ADR-0031). The generator returns a re-assay for each of the 52
   requested samples, in two new batches with their own CRM inserts, and nothing else is re-assayed.
   The value of a sample is chosen by a priority rule: an accepted re-assay beats the original, an
   umpire or duplicate result is never chosen, a quarantined, sentinel or missing result is never
@@ -453,7 +453,7 @@ orientation is flat (a horizontal fan only), and the across-sheet range is bound
 90th-percentile thickness. Where the across-sheet variogram does not reach the sill within the
 sheet, the structure is zonal: the grade is continuous across the sheet and the model claims no
 physical range there. A zonal axis carries a **finite declared cap** of 10,000 m
-(`estimation.variography.zonal_range_m`, spec 005 AC94, ADR-0031), shown as `cap` in the table
+(`estimation.variography.zonal_range_m`, spec 005 AC94, ADR-0030), shown as `cap` in the table
 below and named in `zonal_axes`: at the 300 m search reach a spherical structure with that range
 keeps 95.5 % of its covariance (a 4.5 % departure from a true zonal model), 10,000 m is also the
 value of the zonal example in the Datamine variogram help, and a package can type it. The cap is
@@ -512,7 +512,7 @@ criterion and cross-validates 0.7 % worse; with search radii clipped at 300 m, h
 bound a long range really reaches hardly changes the kriging weights. The failure is reported in
 the figure titles and `variogram_models.csv`, not waived (ADR-0022).
 
-**Axes, ranges and the package export (spec 005 AC94, ADR-0031).** All structures of a model are
+**Axes, ranges and the package export (spec 005 AC94, ADR-0030).** All structures of a model are
 fitted in one frame, the orientation of the test above (axis 1 along the azimuth and plunge, axis
 2 the horizontal axis across it turned by the rotation, axis 3 normal to both). Until spec 005 the
 table listed each structure's ranges in that frame order under the names major / semi-major /
@@ -698,7 +698,7 @@ the slope of regression and the kriging efficiency per block, which drive the cl
 check, not the estimator.
 
 **By class (spec 004 AC69, spec 005 AC95).** The same comparison per resource class shows where
-the error sits, for the classes of ADR-0031 (Section 9) and, in brackets, for the earlier spacing
+the error sits, for the classes of ADR-0030 (Section 9) and, in brackets, for the earlier spacing
 rule on the run before spec 005 (parent cells, OK against the truth averaged over each cell):
 
 | Scope | Class | Parent cells | True Cu mean (%) | OK bias | OK bias (relative) | OK r |
@@ -714,7 +714,7 @@ from +33 % to +7 % (Cu).** Under the spacing rule the Inferred stock was the dee
 the drilled intercepts, 548 parent cells overestimated by a third; under the new rule it is mostly
 stock between the holes whose kriging efficiency is low, 2,957 cells overestimated by 7 %. Its
 correlation is lower (0.56), as expected of blocks the variogram says are poorly estimated. The
-thresholds were set before the truth was read (Section 9, ADR-0031); this table only measures them.
+thresholds were set before the truth was read (Section 9, ADR-0030); this table only measures them.
 Earlier history: before the intercept-support rule (ADR-0026) the Inferred stock was overestimated
 by +57 %, and 31 % of its sub-blocks lay outside the true stock (measured afterwards, never used as
 an input); the remaining deep-stock bias sits where the grade falls with depth and the stock is
@@ -755,7 +755,7 @@ stock volume far from any contact (TD-007, TD-011, TD-023).
 
 ## 9. Classification and resource report (AC10)
 
-Classification is illustrative. Since spec 005 (AC95, ADR-0031) it reads what the variogram and
+Classification is illustrative. Since spec 005 (AC95, ADR-0030) it reads what the variogram and
 the kriging say about each block, on Cu at the support of the estimate: the number of holes in the
 neighbourhood, the distance from the parent cell to its nearest composite (in metres, and in the
 metric of the domain's first-structure Cu variogram ellipsoid), the kriging efficiency
@@ -1012,7 +1012,7 @@ not JORC 2012 / KCMI 2017 compliant, no Competent Person.
   Cell declustering is sensitive to the clustering direction and to thin domains and is kept only as a
   diagnostic (ADR-0007).
 - **The Inferred stock is the less certain number** (+7 % against the truth, Indicated +2 %;
-  Section 8). Since ADR-0031 it is mostly stock between the holes with a low kriging efficiency
+  Section 8). Since ADR-0030 it is mostly stock between the holes with a low kriging efficiency
   (0.14 in the statement) and grades above Indicated (0.36 against 0.23 % Cu). Under the spacing
   rule it was the deepest stock, +33 % (+57 % before ADR-0026). The stock as a whole is still
   overestimated (OK 0.315 against a true 0.262 % Cu, TD-007), and the below-data limit stops the
@@ -1051,7 +1051,7 @@ not JORC 2012 / KCMI 2017 compliant, no Competent Person.
   leave the block-model extent, so constraints outside it are never tested.
 - **Classification is illustrative.** It uses the hole count, the distance to the nearest
   composite against the first-structure Cu variogram ellipsoid, the kriging efficiency and the
-  slope of regression (ADR-0031), smoothed into contiguous volumes and capped at Inferred near the
+  slope of regression (ADR-0030), smoothed into contiguous volumes and capped at Inferred near the
   two holes without a survey; the thresholds are judgement anchored on the KNA (TD-032), and there
   is no geological continuity assessment, no QA/QC confidence and no metallurgical test work, so it
   is not a reporting-code classification. The density threshold (30 measurements per domain) is a

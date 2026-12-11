@@ -1,4 +1,4 @@
-# ADR-0035: Cartographic standards for the map sheets, the QGIS layouts and the 3D views
+# ADR-0032: Cartographic standards for the map sheets, the QGIS layouts and the 3D views
 
 Status: Accepted (2026-12-11) · Refines ADR-0013 (permit sheet), ADR-0025 decisions 1 and 4 (QGIS
 layouts, 3D figure cartography) · Uses the PPKH wording of ADR-0020 · Spec 005 workstream E,

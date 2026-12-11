@@ -25,7 +25,7 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   fewer than 30 measurements would keep an assumed density; on the default data every domain has
   enough, ADR-0017). Classification uses the hole count, the distance to the nearest composite
   against the first-structure variogram ellipsoid, the kriging efficiency and the slope of
-  regression (ADR-0031), smoothed into contiguous volumes, and is capped at Inferred within 70 m of
+  regression (ADR-0030), smoothed into contiguous volumes, and is capped at Inferred within 70 m of
   the two holes without a downhole survey. Figures are rounded to two significant figures (tonnes, NSR, contained metal) and two
   decimals (grades). Do not use any figure for an investment or reporting decision.
 - **The constrained shell is a screening, not mine planning (ADR-0027).** The statement is
@@ -93,17 +93,17 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   that passes and cross-validates worse (ADR-0022). The plunge of the stock's continuity is
   undetermined between 60 degrees and vertical.
 - **No grade below the drilling; the Inferred stock is the less certain grade (TD-023, ADR-0026,
-  ADR-0031).** Blocks more than 45 m below the deepest composite of their domain are not estimated,
+  ADR-0030).** Blocks more than 45 m below the deepest composite of their domain are not estimated,
   and stock blocks with no stock composite within 45 m (half the 90 m drill spacing) keep their
   grade but carry no class (ADR-0026, 9,275 estimated sub-blocks). Under the spacing rule the
-  remaining Inferred stock was the deepest stock, +33 % against the truth. Since ADR-0031 Inferred
+  remaining Inferred stock was the deepest stock, +33 % against the truth. Since ADR-0030 Inferred
   is decided by the variogram and the kriging efficiency: 9.1 Mt of the 57 Mt statement, 99 % of it
   stock between the holes with a mean Cu kriging efficiency of 0.14, overestimated by 7 % (Indicated
   +2 %). It grades above Indicated (0.36 against 0.23 % Cu) because the stock carries both the grade
   and the shortest continuity; read it as a less certain grade that needs infill drilling, not as
   a better one. The thresholds are set from the variograms and the KNA, not fitted to the truth
   (TD-032).
-- **Variogram axes and the package export (ADR-0031, TD-031).** Each structure is reported with
+- **Variogram axes and the package export (ADR-0030, TD-031).** Each structure is reported with
   its ranges ordered major >= semi-major >= minor and its axes as trend / plunge; a zonal axis
   carries a declared 10 km cap (4.5 % below a true zonal model at the 300 m search reach). The
   Datamine form of `variogram_export.csv` follows the vendor's documented fields and rotation
@@ -202,7 +202,7 @@ work is tracked in `tech-debt.md` (the TD numbers below).
 - **Built and checked with QGIS 4.2.3 only (TD-025).** A project saved by QGIS 4 may not open in
   QGIS 3.x. The `.qgz`, the Processing model and the renders are rebuilt by hand with a local QGIS
   after a pipeline run (`gis/qgis/README.md`).
-- **Cartographic conventions are the project's own (TD-035, ADR-0035).** The sheets use standard
+- **Cartographic conventions are the project's own (TD-035, ADR-0032).** The sheets use standard
   print scales, a UTM grid with a DMS graticule, a title block and DejaVu Sans; they follow no
   agency template, and the QGIS layouts were not opened on another machine (font substitution
   untested).

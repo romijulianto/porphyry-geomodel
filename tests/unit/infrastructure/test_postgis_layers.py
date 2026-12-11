@@ -60,7 +60,7 @@ def test_every_loaded_layer_has_a_table_in_the_schema() -> None:
 
 
 def test_the_flat_assay_export_is_skipped_in_postgis_with_its_reason() -> None:
-    """ADR-0033: PostGIS holds sample, dispatch and result; v_assay replaces the flat table."""
+    """ADR-0031: PostGIS holds sample, dispatch and result; v_assay replaces the flat table."""
     assert "dh_assay_tbl" in SKIPPED_LAYERS
     assert "dh_assay_tbl" not in LOAD_ORDER
     assert "v_assay" in SKIPPED_LAYERS["dh_assay_tbl"]

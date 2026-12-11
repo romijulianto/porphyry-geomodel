@@ -36,7 +36,7 @@ On load, `CsvDrillholeRepository` derives the mine-grid collar (`x_mine`, `y_min
 fitted Helmert transformation; `z_rl = (h - N) + 1000` with N from EGM2008) and converts every
 azimuth to the mine grid through the azimuth chain (`docs/geodesy.md`, section 6; ADR-0021). The
 processed and curated tables carry those mine-grid values next to the delivered ones.
-| `sample` | `sample_id` | text | | Unique sample number; one row per physical sample interval (spec 005, AC97; ADR-0033) |
+| `sample` | `sample_id` | text | | Unique sample number; one row per physical sample interval (spec 005, AC97; ADR-0031) |
 | | `hole_id`, `from_m`, `to_m` | | m | Interval (2 m) |
 | | `sample_status` | code | | `ASSAYED`, or `NS` for an interval not sampled because of core loss (`sample_id` `NS-<hole>-<from>`; no result) |
 | `dispatch` | `sample_id`, `batch_id` | text | | A sample sent to a laboratory batch; the key is the pair, because a sample is sent again for a re-assay or an umpire check |
@@ -58,7 +58,7 @@ The routine delivery has one `original` result per sample and element. `reassay`
 every sample on the QA/QC re-assay request list and for no other; `umpire` results for about 5 % of
 the pulps (stratified by Cu grade); `duplicate` results are the laboratory's own repeats of 2 % of
 the samples. Which result an estimate uses is the **priority rule** of `domain/assay_store.py`
-(ADR-0033), applied in curation and, as the view `v_best_value`, in PostGIS:
+(ADR-0031), applied in curation and, as the view `v_best_value`, in PostGIS:
 
 1. an accepted re-assay (a usable value) beats the original; of several, the latest reported one;
 2. otherwise the original, when its value is usable (flag `ok` or `below_detection`);
@@ -124,7 +124,7 @@ Detection limits: Cu 0.001 %, Au 0.005 g/t.
 | `estimation/top_cut.csv` | `domain, element, n, cv_raw, top_decile_metal, top_percentile_metal, log_probability_departure, cap, samples_cut, metal_removed_pct, cv_capped, reason`: the top-cut decision per estimation domain and element |
 | `estimation/contact_profile.csv` | `element, distance_from_m, distance_to_m, n, mean`: grade against signed along-hole distance to the POR_HYP / HALO_HYP contact (negative in POR_HYP); the decision is in `contact_report.md` |
 | `estimation/kna.csv` | `stage, parent_size_m, discretisation, min_samples, max_samples, n_test, n_estimated, slope_mean, slope_median, kriging_efficiency_mean, sk_mean_weight_mean, negative_weight_mean, block_variance_change, chosen`: kriging neighbourhood analysis |
-| `estimation/variograms/variogram_models.csv` | `domain, element, borrowed_from, n_samples, sample_variance, nugget, nugget_standardised, nugget_source, structure, kind, sill, range_major_m, range_semi_major_m, range_minor_m, major_trend_plunge, semi_major_trend_plunge, minor_trend_plunge, zonal_axes, azimuth_deg, plunge_deg, rotation_deg, dip_deg, dip_azimuth_deg, pitch_deg, frame_azimuth_deg, frame_plunge_deg, frame_rotation_deg, frame_ranges_m, unfolded, acceptance, worst_misfit`. Each structure in its **principal form** (spec 005 AC94, ADR-0031): ranges ordered major >= semi-major >= minor, each axis as trend / plunge (`TTT/PP`), the structure's own azimuth / plunge / rotation and dip / dip azimuth / pitch; `zonal_axes` names a zonal axis, whose range is the finite cap `zonal_range_m`. `frame_*` give the shared fitting frame (ranges along its axes 1 / 2 / 3). A borrowed model (`borrowed_from` set) keeps the donor's shape, with nugget and sills rescaled to the borrower's own variance (ADR-0017); its `acceptance` is the donor's |
+| `estimation/variograms/variogram_models.csv` | `domain, element, borrowed_from, n_samples, sample_variance, nugget, nugget_standardised, nugget_source, structure, kind, sill, range_major_m, range_semi_major_m, range_minor_m, major_trend_plunge, semi_major_trend_plunge, minor_trend_plunge, zonal_axes, azimuth_deg, plunge_deg, rotation_deg, dip_deg, dip_azimuth_deg, pitch_deg, frame_azimuth_deg, frame_plunge_deg, frame_rotation_deg, frame_ranges_m, unfolded, acceptance, worst_misfit`. Each structure in its **principal form** (spec 005 AC94, ADR-0030): ranges ordered major >= semi-major >= minor, each axis as trend / plunge (`TTT/PP`), the structure's own azimuth / plunge / rotation and dip / dip azimuth / pitch; `zonal_axes` names a zonal axis, whose range is the finite cap `zonal_range_m`. `frame_*` give the shared fitting frame (ranges along its axes 1 / 2 / 3). A borrowed model (`borrowed_from` set) keeps the donor's shape, with nugget and sills rescaled to the borrower's own variance (ADR-0017); its `acceptance` is the donor's |
 | `estimation/variograms/variogram_export.csv`, `variogram_export.md` | One row per model in the fields of a Datamine variogram model file (`VREFNUM, VANGLE1-3, VAXIS1-3, NUGGET, STn, STnPAR1-4`; one rotation per model, the dominant structure's axes as Y major, X semi-major, Z minor), plus the trend / plunge of each axis, the dip, dip azimuth and pitch of its plane, the dominant structure and whether another structure ranks its axes differently. The `.md` states the conventions and which package convention was verified against official documentation (Datamine) and which was not (Leapfrog Edge, Isatis) |
 | `estimation/validation.json` | `mean_checks` (`ok_mean`, `nn_mean`, `ok_vs_nn`, `passed`, `gated`, cell-declustered diagnostic), `truth` (errors of OK, NN and IDW against the true grade averaged at the support of the estimate, the parent cell: `rmse`, `bias`, `mae`, `correlation`), `ok_beats_nn`, `cross_validation` (leave-one-hole-out per domain and element: `bias`, `rmse`, `slope`, `correlation`), `negative_estimates` |
 | `estimation/resource_statement.csv` | `met_domain, class, tonnes, cu_pct, au_gpt, cueq_pct, nsr_usd_t, cu_kt, au_koz`: the illustrative statement, inside the RPEEE pit shell and above the NSR cut-off, per metallurgical domain and class (unrounded; the report rounds) |
@@ -151,7 +151,7 @@ Leapfrog, Micromine, Datamine and Surpac imports; axis-aligned in the mine grid.
 | `cu_slope`, `au_slope` | | Slope of regression (Vann et al., 2003) |
 | `n_samples`, `n_holes` | | Composites and holes used |
 | `hole_dist_m` | m | Mean distance to the nearest composite of the three nearest holes |
-| `class_code` | | 0 Unclassified, 1 Inferred, 2 Indicated, 3 Measured (illustrative rules, ADR-0031) |
+| `class_code` | | 0 Unclassified, 1 Inferred, 2 Indicated, 3 Measured (illustrative rules, ADR-0030) |
 | `est_domain` | | Index of `POR_HYP, HALO_PROX, HALO_HYP, SUPERGENE, OXIDE, LEACHED, WASTE` |
 | `below_data_m` | m | Vertical distance below the deepest composite of the block's domain within the search reach |
 | `cu_ke` | | Cu kriging efficiency, (BV - KV) / BV, at the support of the estimate |
@@ -227,7 +227,7 @@ layers. Web exports `outputs/gis/web/<layer>_wgs84.geojson` are EPSG:4326, RFC 7
 | alteration | `POT` potassic, `PHY` phyllic, `PRO` propylitic, `ARG` argillic, `SIL` silicic, `UNA` unaltered |
 | sample type | `SOIL`, `ROCK_CHIP`, `CORE`, `CHANNEL` |
 | QC type | `crm`, `blank`, `duplicate` (duplicate type: `field`, `coarse`, `pulp`) |
-| result type | `original`, `reassay`, `umpire`, `duplicate` (ADR-0033) |
+| result type | `original`, `reassay`, `umpire`, `duplicate` (ADR-0031) |
 | hole type | `DD`, `RC`, `RCD` (RC pre-collar with a diamond tail) |
 | confidence | `HIGH`, `MED`, `LOW` |
 | forest function | `HK`, `HL`, `HPT`, `HP`, `HPK`, `APL` |
@@ -261,7 +261,7 @@ Integrity is enforced by the database:
   vertical datum of every other 3D layer, so a collar sits on its trace; `rl_m` (H + 1000 m) and
   the delivered `ellipsoidal_height_m` and `geoid_n_m` are attributes (ADR-0026). Composites and
   the stock TIN are `PointZ` and `PolygonZ`.
-- The assay store (ADR-0033) is three tables: `dh_sample_tbl` (primary key `sample_id`, interval constraints), `dh_dispatch_tbl` (primary key `sample_id, batch_id`, foreign key to the sample) and `dh_result_tbl` (primary key `result_id`; a composite foreign key `(sample_id, batch_id)` to the dispatch, so a result cannot exist without the batch the sample was sent to; `result_type` is a foreign key to `std_result_type`; `CHECK` lists on element, value flag, unit and `qc_status`; the unit must follow the element, `pct` for Cu and `ppm` for Au; detection limits are positive, values are not negative; a partial unique index allows one `original` result per sample and element). The GeoPackage table `dh_assay_tbl` is not loaded: the view `v_assay` replaces it.
+- The assay store (ADR-0031) is three tables: `dh_sample_tbl` (primary key `sample_id`, interval constraints), `dh_dispatch_tbl` (primary key `sample_id, batch_id`, foreign key to the sample) and `dh_result_tbl` (primary key `result_id`; a composite foreign key `(sample_id, batch_id)` to the dispatch, so a result cannot exist without the batch the sample was sent to; `result_type` is a foreign key to `std_result_type`; `CHECK` lists on element, value flag, unit and `qc_status`; the unit must follow the element, `pct` for Cu and `ppm` for Au; detection limits are positive, values are not negative; a partial unique index allows one `original` result per sample and element). The GeoPackage table `dh_assay_tbl` is not loaded: the view `v_assay` replaces it.
 - The `+towgs84=0,0,0,0,0,0,0` term of the EPSG:9490 row in `spatial_ref_sys` is stated, with the
   reason, in the comment of `schema.sql` (the same null step the pipeline takes).
 

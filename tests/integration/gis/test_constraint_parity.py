@@ -656,7 +656,7 @@ def test_result_detection_limits_must_be_positive() -> None:
 
 
 def test_the_store_tables_are_checked_against_each_other() -> None:
-    """ADR-0033: results need a dispatch, the unit follows the element, one original per element."""
+    """ADR-0031: results need a dispatch, the unit follows the element, one original per element."""
     sample = _assay(["S1", "S2"], ["H1", "H1"], [(0.0, 2.0), (2.0, 4.0)])
     base = [_collar("H1"), sample]
     dispatch, result = _store(

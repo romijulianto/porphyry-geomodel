@@ -583,7 +583,7 @@ class FileResourceWriter:
             f"{p.density.hypogene['AND']}, volcaniclastics {p.density.hypogene['VCL']}, porphyry "
             f"{p.density.hypogene['POR']}, dyke {p.density.hypogene['DYK']} t/m3. The table "
             "below says which applies.",
-            f"- Classes (ADR-0031): **Indicated** where at least {rules.indicated_min_holes} holes "
+            f"- Classes (ADR-0030): **Indicated** where at least {rules.indicated_min_holes} holes "
             "inform the block, the nearest composite lies inside the first-structure Cu variogram "
             "ellipsoid of its domain (a single-structure model takes "
             f"{rules.single_structure_fraction:.2f} of its ranges; reduced distance at most "
@@ -954,7 +954,7 @@ def _class_explanation(res: ResourceResult) -> list[str]:
             f"(nearest composite {_f(inf.nearest_m, 0)} m against {_f(ind.nearest_m, 0)} m) but "
             f"carry a lower kriging efficiency ({_f(inf.kriging_efficiency, 2)} against "
             f"{_f(ind.kriging_efficiency, 2)}): the short first structure and the nugget of the "
-            "domain they lie in leave their grade less certain at the same distance (ADR-0031)"
+            "domain they lie in leave their grade less certain at the same distance (ADR-0030)"
         )
     if inf.mean_rl < ind.mean_rl and inf.below_data_m > ind.below_data_m + 1.0:
         why.append(

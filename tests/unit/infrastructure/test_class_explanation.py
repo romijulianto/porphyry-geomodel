@@ -39,7 +39,7 @@ def test_projection_below_the_drilling_is_named_when_inferred_sits_below_it() ->
 
 
 def test_the_disclaimer_names_the_rule_the_classes_follow() -> None:
-    """ADR-0031: the classes no longer follow a drill-spacing rule; the labels stay."""
+    """ADR-0030: the classes no longer follow a drill-spacing rule; the labels stay."""
     from porphyry_geomodel.infrastructure.estimation.writers import DISCLAIMER
 
     assert "drill-spacing" not in DISCLAIMER

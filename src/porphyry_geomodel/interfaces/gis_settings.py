@@ -402,7 +402,7 @@ class OverlaySettings(_Model):
 class MapsSettings(_Model):
     """A3 layouts and the public data they use."""
 
-    dpi: int = 200  # full-size PNG; the vector PDF is the primary output (ADR-0035)
+    dpi: int = 200  # full-size PNG; the vector PDF is the primary output (ADR-0032)
     small_dpi: int = 50
     maps_dir: Path | None = None  # default: <outputs_dir>/maps
     figures_dir: Path | None = Path("docs/figures")  # small PNG and PDF copies; null to skip

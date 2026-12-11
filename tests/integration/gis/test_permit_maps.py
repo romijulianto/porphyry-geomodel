@@ -220,7 +220,7 @@ def test_sources_file_lists_url_checksum_retrieval_and_license(tmp_path: Path) -
 
 def test_fit_extent_picks_a_nice_scale_with_the_frame_aspect() -> None:
     xlim, ylim, scale = fit_extent((0.0, 0.0, 3000.0, 2000.0))
-    assert scale == 20000  # 1:15,000 is not a standard scale (ADR-0035)
+    assert scale == 20000  # 1:15,000 is not a standard scale (ADR-0032)
     frame_w = (xlim[1] - xlim[0]) / scale * 1000.0
     frame_h = (ylim[1] - ylim[0]) / scale * 1000.0
     assert frame_w / frame_h == pytest.approx(0.620 * A3_MM[0] / (0.800 * A3_MM[1]), rel=1e-6)

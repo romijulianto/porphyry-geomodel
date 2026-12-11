@@ -292,7 +292,7 @@ Every sheet is drawn at a standard scale (1:1,000 to 1:100,000 in the 1-2-5 seri
 and 1:25,000), with grey SRGI2013 / UTM zone 50S grid lines at 4 to 5 cm spacing on paper and a blue
 dashed SRGI2013 graticule labelled in degrees, minutes and seconds; the title block names the CRS
 (EPSG:9490), the datum (SRGI2013, ITRF2008 epoch 2012.0), the projection (Transverse Mercator, zone
-50S, central meridian 117 deg E) and the graticule CRS (EPSG:9470). ADR-0035 has the decisions.
+50S, central meridian 117 deg E) and the graticule CRS (EPSG:9470). ADR-0032 has the decisions.
 
 ## 11. What is not done
 

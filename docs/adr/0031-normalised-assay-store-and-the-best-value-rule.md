@@ -1,4 +1,4 @@
-# ADR-0033: The normalised assay store and the best-value rule
+# ADR-0031: The normalised assay store and the best-value rule
 
 Status: Accepted (2026-12-11) · Spec 005 workstream D, AC97 to AC99 · Refines ADR-0016 (acting
 QA/QC), ADR-0015 (curation register) and ADR-0018 (database) · Records TD-033 and TD-034

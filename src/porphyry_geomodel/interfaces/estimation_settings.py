@@ -187,7 +187,7 @@ class ResourceSettings(_Model):
     # an estimation domain takes the mean of the curated density table from this count on;
     # below it, the assumed density above stays (and the report says so)
     density_min_measurements: int = Field(default=30, ge=2)
-    # Classification (spec 005 AC95, ADR-0031). Indicated: holes in the neighbourhood, the
+    # Classification (spec 005 AC95, ADR-0030). Indicated: holes in the neighbourhood, the
     # nearest composite inside the first-structure Cu ellipsoid (reduced distance <= the ratio;
     # a single-structure model takes this fraction of its ranges), Cu kriging efficiency and
     # slope of regression. The defaults come from the variograms and the KNA (half the

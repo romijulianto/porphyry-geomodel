@@ -1,4 +1,4 @@
-# ADR-0031: Variogram axes ordered by range, a finite zonal cap, package export, and classification by first-structure range and kriging efficiency
+# ADR-0030: Variogram axes ordered by range, a finite zonal cap, package export, and classification by first-structure range and kriging efficiency
 
 Status: Accepted (2026-12-11) · Spec 005 AC94-AC96 · Refines ADR-0008 (a zonal structure now
 carries a finite declared range), ADR-0022 (the tested orientation is kept; its axes are now

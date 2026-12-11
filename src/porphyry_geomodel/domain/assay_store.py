@@ -1,4 +1,4 @@
-"""The normalised assay store: samples, dispatches, results and the best-value rule (ADR-0033).
+"""The normalised assay store: samples, dispatches, results and the best-value rule (ADR-0031).
 
 A drillhole database does not hold one answer per sample. The same physical sample can be assayed
 again after a failed batch, a second laboratory checks some pulps and the first laboratory repeats

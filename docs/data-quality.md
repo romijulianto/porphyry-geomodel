@@ -130,7 +130,7 @@ can be set in `validation.blind.counts`.
 
 ## 3. The assay store: what is checked and what a re-assay changes (AC97)
 
-The delivery has three tables, `sample`, `dispatch` and `result` (ADR-0033). The validator checks
+The delivery has three tables, `sample`, `dispatch` and `result` (ADR-0031). The validator checks
 them against each other: a result whose batch the sample was never sent to
 (`result_without_dispatch`), a dispatch of a sample that does not exist
 (`dispatch_without_sample`), a unit that does not belong to the element, Cu in percent and Au in g/t

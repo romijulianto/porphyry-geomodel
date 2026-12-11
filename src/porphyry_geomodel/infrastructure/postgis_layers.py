@@ -74,7 +74,7 @@ SKIPPED_LAYERS: dict[str, str] = {
     "dh_assay_tbl": (
         "flat best-value export of the assay store for GIS clients; PostGIS holds the normalised "
         "dh_sample_tbl, dh_dispatch_tbl and dh_result_tbl and derives the same rows in the view "
-        "v_assay (ADR-0033)"
+        "v_assay (ADR-0031)"
     ),
     "bm_block_pt3d": (
         "derived estimation output (thinned block centroids): regenerable from the model step "

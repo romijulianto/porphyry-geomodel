@@ -1,4 +1,4 @@
-"""Curation of the normalised assay store: treat the extra results, pick the best values (ADR-0033).
+"""Curation of the normalised assay store: treat the extra results, pick the best values (ADR-0031).
 
 The curation of the flat assays (``domain.curation``) treats the original results exactly as
 before. This module deals with everything else the store holds:

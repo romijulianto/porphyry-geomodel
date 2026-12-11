@@ -41,7 +41,7 @@ file (an absolute path for the atlas coverage layer, the saving user's login), t
 committed project and renders come from the default configuration (120 holes, one ranked target,
 so the atlas has one page: it grows with the number of targets).
 
-## Cartographic standards (ADR-0035)
+## Cartographic standards (ADR-0032)
 
 - **Scale.** The permit layout is snapped to 1:10,000 (`setScale`, centre kept), and the atlas
   uses the *Predefined* scaling mode with the project's scale list, so no page prints at an

@@ -232,7 +232,7 @@ def laboratory_code(certificate_no: str) -> str | None:
 
 
 def store_table_layers(database: DrillholeDatabase, hole_ids: Collection[str]) -> list[LayerData]:
-    """The normalised assay store: samples, dispatches and results of the given holes (ADR-0033).
+    """The normalised assay store: samples, dispatches and results of the given holes (ADR-0031).
 
     A database that does not carry the store (a flat delivery) still gets its sample table, built
     from the assay intervals, because the sequential-copper and multi-element tables refer to it;

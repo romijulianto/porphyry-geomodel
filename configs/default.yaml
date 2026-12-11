@@ -149,7 +149,7 @@ estimation:
     max_per_hole: 4
     discretisation: [2, 2, 2]
   resource:
-    # classification (spec 005 AC95, ADR-0031): thresholds from the variograms and the KNA
+    # classification (spec 005 AC95, ADR-0030): thresholds from the variograms and the KNA
     indicated_min_holes: 2
     indicated_max_range_ratio: 1.0   # nearest composite inside the first-structure Cu ellipsoid
     indicated_min_efficiency: 0.30   # half the KNA well-informed kriging efficiency (0.58)
