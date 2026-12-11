@@ -47,6 +47,7 @@ class LocalOrdinaryKriging:
             raise ValueError("ordinary kriging needs a variogram model")
         nb = len(request.centroids)
         out = _empty(nb)
+        efficiency = np.full(nb, np.nan)
         n_samples = np.zeros(nb, dtype=np.int64)
         n_holes = np.zeros(nb, dtype=np.int64)
         offsets = discretisation_offsets(request.block_size, request.discretisation)
@@ -67,11 +68,12 @@ class LocalOrdinaryKriging:
             out["estimate"][r] = np.maximum(batch.estimate, 0.0)
             out["variance"][r] = batch.variance
             out["slope"][r] = batch.slope
+            efficiency[r] = kriging_efficiency(bvar, batch.variance)
             out["hole_distance"][r] = hood.hole_distance
             n_samples[r], n_holes[r] = hood.n_samples, hood.n_holes
         return EstimationOutput(
             out["estimate"], out["variance"], out["slope"], n_samples, n_holes,
-            out["hole_distance"], negative,
+            out["hole_distance"], negative, efficiency,
         )  # fmt: skip
 
 

@@ -19,6 +19,7 @@ from porphyry_geomodel.application.report_resources import ReportResources
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
 from porphyry_geomodel.domain.metallurgy import PRIMARY, SECONDARY, SOLUBLE, SpeciesRecovery
 from porphyry_geomodel.domain.pit import GRAMS_PER_OZ, PitEconomics
+from porphyry_geomodel.domain.resource import ClassificationRules
 from porphyry_geomodel.domain.top_cut import TopCutRules
 from tests.unit.application.test_estimation_usecases import (
     EverythingSolver,
@@ -37,7 +38,9 @@ def graded_with_a_supergene_layer():  # type: ignore[no-untyped-def]
     eda = AnalyseDomains(
         Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
     ).execute()
-    out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
+    # the halo composites lie 100 m and more below the halo blocks: Inferred within 500 m
+    resource = ResourceParams(rules=ClassificationRules(inferred_max_nearest_m=500.0))
+    out = EstimateGrades(estimators(), SearchRule(), resource).execute(
         small_blocks(), eda, fitted(eda)
     )  # type: ignore[arg-type]
     blocks = out.blocks

@@ -317,7 +317,7 @@ def fabricate(tmp_path: Path) -> Path:
         },
         "search": {"min_radius_m": 80, "max_radius_m": 250, "discretisation": [2, 2, 2]},
         "validation": {"swath_width_m": 60},
-        "resource": {"indicated_max_distance_m": 90, "inferred_max_distance_m": 200},
+        "resource": {"indicated_min_efficiency": 0.2, "inferred_max_nearest_m": 200},
         "docs_dir": str(base / "docs"),
         "ofr_file": str(base / "missing_ofr.txt"),
     }
@@ -347,6 +347,8 @@ def test_estimate_and_report_commands_on_a_fabricated_deposit(tmp_path: Path) ->
     assert {"cu_ok", "au_ok", "cu_kvar", "cu_slope", "class_code", "est_domain"} <= set(
         blocks.extra
     )
+    # spec 005 AC95: the evidence of the classification is in the block model
+    assert {"cu_ke", "nearest_m", "range_ratio"} <= set(blocks.extra)
     assert np.isfinite(blocks.extra["cu_ok"]).sum() > 100
     rep = runner.invoke(app, ["report", "--config", cfg])
     assert rep.exit_code == 0, rep.output
@@ -362,6 +364,12 @@ def test_estimate_and_report_commands_on_a_fabricated_deposit(tmp_path: Path) ->
     assert "inside the illustrative pit shell" in text
     # ADR-0026: the intercept-support rule of the classification is stated with its distance
     assert "with no composite of their own domain within 45 m" in text
+    # spec 005 AC95: the rule is stated with its thresholds (efficiency 0.2 in this config)
+    assert "first-structure Cu variogram ellipsoid" in text
+    assert "kriging efficiency is at least 0.2" in text
+    assert "slope of regression at least 0.6" in text
+    assert "nearest composite lies within 200 m" in text
+    assert "not from the known truth" in text
     # no curated density table in this fabricated deposit: every domain keeps the assumed density
     assert "Density by estimation domain" in text
     assert "| POR_HYP | 0 | n/a | assumed |" in text

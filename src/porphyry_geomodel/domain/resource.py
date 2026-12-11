@@ -1,7 +1,8 @@
 """Illustrative resource classification, tonnage, grade-tonnage curve (synthetic data only).
 
 Nothing here is a JORC 2012 or KCMI 2017 classification: the classes are labelled with the
-generic words Indicated and Inferred and follow documented geometric rules on the drilling.
+generic words Indicated and Inferred and follow documented rules on the drilling, the variogram
+and the kriging efficiency (spec 005 AC95, ADR-0031).
 """
 
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from numpy.typing import NDArray
 from porphyry_geomodel.domain.density import DomainDensity
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, block_domain_index
 from porphyry_geomodel.domain.structural import AIR, LITHOLOGY_CODES, WEATHERING_CODES
+from porphyry_geomodel.domain.variography import VariogramModel
 
 Array = NDArray[np.float64]
 
@@ -68,32 +70,97 @@ class DensityTable:
 
 @dataclass(frozen=True)
 class ClassificationRules:
-    """Drill-spacing rules of the illustrative classes.
+    """Rules of the illustrative classes, on the drilling, the variogram and the kriging.
 
-    ``hole_distance`` is the mean distance from the block to the nearest sample of each of its
-    (up to three) nearest holes. Measured needs both a distance and a regression-slope test; the
-    default is to not use it (``measured_max_distance_m = 0``).
+    Per estimated block (Cu, at the support of the estimate):
 
-    A block with a low-confidence hole (orientation from the plan, not from a survey) within
-    ``low_confidence_radius_m`` is capped at ``low_confidence_cap``: its position is not known well
-    enough to carry a higher class.
+    - **Inferred**: at least ``inferred_min_holes`` holes in the neighbourhood and a composite
+      within ``inferred_max_nearest_m`` (3D).
+    - **Indicated**: an Inferred block with at least ``indicated_min_holes`` holes; the nearest
+      composite inside ``indicated_max_range_ratio`` times the first-structure range ellipsoid
+      of the domain's Cu model (:func:`first_structure_ranges`; reduced distance ``range_ratio``
+      <= the limit); kriging efficiency >= ``indicated_min_efficiency`` and slope of regression
+      >= ``indicated_min_slope``.
+    - **Unclassified**: the rest. **Measured** (an Indicated block that passes the measured
+      thresholds) is off unless ``measured_max_range_ratio`` > 0.
+
+    The thresholds are set from the variogram and the kriging neighbourhood analysis (ADR-0031),
+    never from the true field. A block with a low-confidence hole (orientation from the plan, not
+    from a survey) within ``low_confidence_radius_m`` is capped at ``low_confidence_cap``.
     """
 
-    indicated_max_distance_m: float = 70.0
-    indicated_min_holes: int = 3
-    indicated_min_slope: float = 0.5
-    inferred_max_distance_m: float = 140.0
+    indicated_min_holes: int = 2
+    indicated_max_range_ratio: float = 1.0
+    indicated_min_efficiency: float = 0.30
+    indicated_min_slope: float = 0.60
     inferred_min_holes: int = 2
-    measured_max_distance_m: float = 0.0
-    measured_min_holes: int = 4
-    measured_min_slope: float = 0.8
+    inferred_max_nearest_m: float = 90.0
+    #: a single-structure model has no first structure: its ellipsoid is this fraction of it
+    single_structure_fraction: float = 2.0 / 3.0
+    measured_max_range_ratio: float = 0.0
+    measured_min_holes: int = 3
+    measured_min_efficiency: float = 0.6
+    measured_min_slope: float = 0.9
     low_confidence_radius_m: float = 70.0
     low_confidence_cap: int = INFERRED
 
 
+def first_structure_ranges(
+    model: VariogramModel, single_fraction: float
+) -> tuple[float, float, float]:
+    """Ranges (along the model's frame axes) of the ellipsoid that bounds an Indicated block.
+
+    For a nested model, the ranges of its first (shortest) structure: within them the block is
+    correlated with the composite by the structure that carries most of the short-scale
+    continuity. For a single-structure model, ``single_fraction`` of its ranges, where a
+    spherical structure has reached about 85 % of its sill. A zonal axis keeps its declared cap.
+    """
+    structures = model.structures
+    if len(structures) == 1:
+        s = structures[0]
+        r = tuple(
+            rng if zonal else rng * single_fraction
+            for rng, zonal in zip(s.ranges, s.zonal, strict=True)
+        )
+        return (float(r[0]), float(r[1]), float(r[2]))
+    first = min(structures, key=lambda st: float(np.prod(st.ranges)))
+    return (float(first.ranges[0]), float(first.ranges[1]), float(first.ranges[2]))
+
+
+def nearest_distance(
+    points: Array,
+    samples: Array,
+    axes: Array | None = None,
+    ranges: tuple[float, float, float] | None = None,
+    chunk: int = 512,
+) -> Array:
+    """Distance from each point to its nearest sample (``inf`` without samples).
+
+    Euclidean in metres, or, with ``axes`` (rows: unit vectors) and ``ranges``, the reduced
+    distance in the metric of that ellipsoid: 1 on its surface.
+    """
+    out = np.full(len(points), np.inf)
+    if len(points) == 0 or len(samples) == 0:
+        return out
+    origin = np.asarray(samples, dtype=float).mean(axis=0)
+    p = np.asarray(points, dtype=float) - origin
+    q = np.asarray(samples, dtype=float) - origin
+    if axes is not None and ranges is not None:
+        scale = np.asarray(ranges, dtype=float)
+        p, q = (p @ np.asarray(axes).T) / scale, (q @ np.asarray(axes).T) / scale
+    qq = (q * q).sum(axis=1)
+    for start in range(0, len(p), chunk):  # |p - q|^2 = |p|^2 + |q|^2 - 2 p.q, chunked
+        c = p[start : start + chunk]
+        d2 = (c * c).sum(axis=1)[:, None] + qq[None, :] - 2.0 * (c @ q.T)
+        out[start : start + chunk] = np.sqrt(np.maximum(d2.min(axis=1), 0.0))
+    return out
+
+
 def classify_blocks(
     n_holes: NDArray[np.int64],
-    hole_distance: Array,
+    range_ratio: Array,
+    nearest_m: Array,
+    efficiency: Array,
     slope: Array,
     estimated: NDArray[np.bool_],
     rules: ClassificationRules,
@@ -101,23 +168,33 @@ def classify_blocks(
 ) -> Array:
     """Class code per block (``nan`` where the block was not estimated).
 
-    ``low_confidence`` marks blocks near a hole whose orientation is only planned; their class is
-    capped at ``rules.low_confidence_cap``.
+    ``range_ratio`` is the reduced distance to the nearest composite in the first-structure
+    metric, ``nearest_m`` the 3D distance to it, ``efficiency`` and ``slope`` the Cu kriging
+    efficiency and slope of regression. A missing value (``nan``) fails its test.
+    ``low_confidence`` marks blocks near a hole whose orientation is only planned; their class
+    is capped at ``rules.low_confidence_cap``.
     """
-    d, s = hole_distance, slope
+    with np.errstate(invalid="ignore"):
+        ratio, near = np.asarray(range_ratio), np.asarray(nearest_m)
+        ke, s = np.asarray(efficiency), np.asarray(slope)
+        inferred = (n_holes >= rules.inferred_min_holes) & (near <= rules.inferred_max_nearest_m)
+        # the classes nest: a block beyond the Inferred limit is never Indicated or Measured
+        indicated = (
+            inferred
+            & (n_holes >= rules.indicated_min_holes)
+            & (ratio <= rules.indicated_max_range_ratio)
+            & (ke >= rules.indicated_min_efficiency)
+            & (s >= rules.indicated_min_slope)
+        )
+        measured = (
+            indicated
+            & (rules.measured_max_range_ratio > 0)
+            & (n_holes >= rules.measured_min_holes)
+            & (ratio <= rules.measured_max_range_ratio)
+            & (ke >= rules.measured_min_efficiency)
+            & (s >= rules.measured_min_slope)
+        )
     code = np.full(n_holes.shape, float(UNCLASSIFIED))
-    inferred = (n_holes >= rules.inferred_min_holes) & (d <= rules.inferred_max_distance_m)
-    indicated = (
-        (n_holes >= rules.indicated_min_holes)
-        & (d <= rules.indicated_max_distance_m)
-        & (s >= rules.indicated_min_slope)
-    )
-    measured = (
-        (rules.measured_max_distance_m > 0)
-        & (n_holes >= rules.measured_min_holes)
-        & (d <= rules.measured_max_distance_m)
-        & (s >= rules.measured_min_slope)
-    )
     code[inferred] = INFERRED
     code[indicated] = INDICATED
     code[measured] = MEASURED

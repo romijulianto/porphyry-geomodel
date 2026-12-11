@@ -234,7 +234,9 @@ class ValidateEstimate:
                 for axis_i, axis in enumerate(AXES):
                     lo = float(centroids[mask, axis_i].min())
                     hi = float(centroids[mask, axis_i].max())
-                    edges = np.arange(np.floor(lo / w) * w, hi + w, w)
+                    start = np.floor(lo / w) * w
+                    # the last edge lies beyond ``hi``: a block on a slice boundary is counted
+                    edges = start + w * np.arange(int(np.floor((hi - start) / w)) + 2)
                     series = {
                         "ok": (centroids[mask, axis_i], est.estimates["ok"][e][mask]),
                         "nn": (centroids[mask, axis_i], est.estimates["nn"][e][mask]),

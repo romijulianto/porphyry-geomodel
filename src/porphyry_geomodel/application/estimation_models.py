@@ -667,6 +667,8 @@ class EstimationOutput:
     n_holes: NDArray[np.int64]
     hole_distance: Array
     n_negative: int = 0
+    #: kriging efficiency (BV - KV) / BV per block; ``None`` for estimators without a variance
+    efficiency: Array | None = None
 
 
 @dataclass(frozen=True)
@@ -694,6 +696,12 @@ class EstimationResult:
     n_beyond_limit: int = 0  # sub-blocks left unestimated because they lie beyond the limit
     support_limit_m: float | None = None  # the intercept-support distance (ADR-0026)
     n_unsupported: int = 0  # estimated sub-blocks left unclassed by the support rule
+    #: kriging efficiency per element at the support of the estimate (spec 005 AC95)
+    efficiency: dict[str, Array] | None = None
+    #: 3D distance (m) from the parent cell to the nearest composite the estimate uses
+    nearest_m: Array | None = None
+    #: the same distance in the metric of the domain's first-structure Cu ellipsoid (1 = on it)
+    range_ratio: Array | None = None
 
     def estimated(self, element: str = "cu") -> NDArray[np.bool_]:
         """Blocks with an ordinary kriging estimate of the element."""
@@ -853,6 +861,8 @@ class ClassProfile:
     mean_rl: float
     below_data_m: float
     hole_distance_m: float
+    nearest_m: float = float("nan")  # tonnage-weighted 3D distance to the nearest composite
+    kriging_efficiency: float = float("nan")  # tonnage-weighted Cu kriging efficiency
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,9 @@ CLASS_LEGEND = "class_code: 0 Unclassified, 1 Inferred, 2 Indicated, 3 Measured 
 ESTIMATE_COLUMNS = (
     "cu_ok (Cu %), au_ok (Au g/t): ordinary kriging at block support; cu_kvar, au_kvar: kriging "
     "variance; cu_slope, au_slope: slope of regression; n_samples, n_holes, hole_dist_m: "
-    "neighbourhood support of the Cu estimate; class_code; est_domain: index of "
+    "neighbourhood support of the Cu estimate; cu_ke: Cu kriging efficiency; nearest_m: 3D "
+    "distance from the parent cell to the nearest composite; range_ratio: that distance in the "
+    "first-structure Cu ellipsoid (1 = on it); class_code; est_domain: index of "
     "POR_HYP HALO_HYP SUPERGENE OXIDE LEACHED WASTE"
 )
 

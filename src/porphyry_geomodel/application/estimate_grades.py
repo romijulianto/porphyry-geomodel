@@ -27,6 +27,8 @@ from porphyry_geomodel.domain.resource import (
     UNCLASSIFIED,
     cap_classes,
     classify_blocks,
+    first_structure_ranges,
+    nearest_distance,
     smooth_classes,
 )
 
@@ -108,7 +110,12 @@ class EstimateGrades:
         estimates = {m: {e: _nan(n) for e in ELEMENTS} for m in METHODS}
         variance = {e: _nan(n) for e in ELEMENTS}
         slope = {e: _nan(n) for e in ELEMENTS}
-        support = {"n_samples": _nan(n), "n_holes": _nan(n), "hole_distance": _nan(n)}
+        efficiency = {e: _nan(n) for e in ELEMENTS}
+        support = {
+            "n_samples": _nan(n), "n_holes": _nan(n), "hole_distance": _nan(n),
+            "nearest_m": _nan(n), "range_ratio": _nan(n),
+        }  # fmt: skip
+        rules = self._resource.rules
         searches: dict[tuple[str, str], SearchParams] = {}
         negatives: dict[tuple[str, str], int] = {}
         below = _nan(n)
@@ -152,10 +159,17 @@ class EstimateGrades:
                 estimates["ok"][element][idx] = ok.estimate[src]
                 variance[element][idx] = ok.variance[src]
                 slope[element][idx] = ok.slope[src]
+                if ok.efficiency is not None:
+                    efficiency[element][idx] = ok.efficiency[src]
                 if element == "cu":
                     support["n_samples"][idx] = ok.n_samples[src]
                     support["n_holes"][idx] = ok.n_holes[src]
                     support["hole_distance"][idx] = ok.hole_distance[src]
+                    near, ratio = _nearest(
+                        cen, got, sample_xyz, fit, rules.single_structure_fraction
+                    )
+                    support["nearest_m"][idx] = near[src]
+                    support["range_ratio"][idx] = ratio[src]
                 estimated_parents = np.flatnonzero(got)
                 sub = replace(request, centroids=cen[estimated_parents])
                 position = np.full(len(parents), -1)
@@ -168,18 +182,21 @@ class EstimateGrades:
         if limit is not None:
             # grade below the drilling is the bottom-of-hole grade projected downward: stop it
             beyond = np.nan_to_num(below, nan=0.0) > limit
-            groups: list[dict[str, Array]] = [*estimates.values(), variance, slope, support]
+            groups: list[dict[str, Array]] = [
+                *estimates.values(), variance, slope, efficiency, support,
+            ]  # fmt: skip
             for group in groups:
                 for column in group.values():
                     column[beyond] = np.nan
         estimated = ~np.isnan(estimates["ok"]["cu"])
-        rules = self._resource.rules
         near_low = self._near_low_confidence(d.centroids(), eda, rules.low_confidence_radius_m)
         unsupported = self._unsupported(all_centroids, domain_index, eda) & estimated
         raw_class = cap_classes(
             classify_blocks(
                 np.nan_to_num(support["n_holes"]).astype(np.int64),
-                support["hole_distance"],
+                support["range_ratio"],
+                support["nearest_m"],
+                efficiency["cu"],
                 slope["cu"],
                 estimated,
                 rules,
@@ -220,6 +237,9 @@ class EstimateGrades:
             n_beyond_limit=int((beyond & (domain_index >= 0)).sum()),
             support_limit_m=self._resource.support_max_distance_m,
             n_unsupported=int(unsupported.sum()),
+            efficiency=efficiency,
+            nearest_m=support["nearest_m"],
+            range_ratio=support["range_ratio"],
         )
         extra = {
             "cu_ok": estimates["ok"]["cu"],
@@ -234,6 +254,9 @@ class EstimateGrades:
             "class_code": klass,
             "est_domain": np.where(domain_index >= 0, domain_index.astype(float), np.nan),
             "below_data_m": below,
+            "cu_ke": efficiency["cu"],
+            "nearest_m": support["nearest_m"],
+            "range_ratio": support["range_ratio"],
         }
         return EstimationOutcome(replace(blocks, extra={**blocks.extra, **extra}), result)
 
@@ -272,6 +295,28 @@ class EstimateGrades:
             d2 = ((chunk[:, None, :] - stacked[None, :, :]) ** 2).sum(axis=2)
             flagged[start : start + 20000] = d2.min(axis=1) <= radius_m**2
         return flagged
+
+
+def _nearest(
+    centroids: Array,
+    estimated: NDArray[np.bool_],
+    samples: Array,
+    fit: FittedVariogram,
+    single_fraction: float,
+) -> tuple[Array, Array]:
+    """Distance from each estimated parent to its nearest composite: in metres, and reduced.
+
+    Both are measured in the frame of the estimate (unfolded for a sheet). The reduced distance
+    is taken in the metric of the first-structure ellipsoid of the domain's Cu model (spec 005
+    AC95): 1 means the nearest composite lies on that ellipsoid.
+    """
+    near, ratio = _nan(len(centroids)), _nan(len(centroids))
+    rows = np.flatnonzero(estimated)
+    if rows.size:
+        ranges = first_structure_ranges(fit.model, single_fraction)
+        near[rows] = nearest_distance(centroids[rows], samples)
+        ratio[rows] = nearest_distance(centroids[rows], samples, fit.model.axes(), ranges)
+    return near, ratio
 
 
 def _samples(

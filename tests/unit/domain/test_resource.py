@@ -18,28 +18,84 @@ from porphyry_geomodel.domain.resource import (
     ResourceRow,
     cap_classes,
     classify_blocks,
+    first_structure_ranges,
     grade_tonnage_curve,
+    nearest_distance,
     resource_table,
 )
+from porphyry_geomodel.domain.variography import Structure, VariogramModel
 
 
-def test_classification_rules() -> None:
+def test_classification_by_range_efficiency_slope_and_holes() -> None:
+    """Spec 005 AC95 on a small grid of blocks with known support.
+
+    Indicated: at least two holes, the nearest composite inside the first-structure range
+    ellipsoid (reduced distance <= 1), kriging efficiency >= 0.30 and slope >= 0.60. Inferred:
+    any other estimated block with two holes and a composite within 90 m. Else Unclassified:
+    the classes nest, so a block beyond the Inferred limit is never Indicated.
+    """
     rules = ClassificationRules()
-    n_holes = np.array([4, 3, 2, 1, 4, 5])
-    dist = np.array([50.0, 60.0, 100.0, 50.0, 50.0, 50.0])
-    slope = np.array([0.8, 0.4, 0.9, 0.9, 0.9, 0.9])
-    estimated = np.array([True, True, True, True, False, True])
-    code = classify_blocks(n_holes, dist, slope, estimated, rules)
+    n_holes = np.array([2, 3, 2, 2, 2, 1, 2, 2, 2, 2, 3])
+    ratio = np.array([0.8, 1.0, 1.2, 0.5, 0.5, 0.5, 2.0, 0.5, 0.5, 2.0, 0.5])
+    nearest = np.array([30.0, 40.0, 50.0, 20.0, 20.0, 20.0, 95.0, 30.0, 30.0, 90.0, 120.0])
+    ke = np.array([0.5, 0.3, 0.6, 0.29, 0.5, 0.9, 0.5, 0.5, np.nan, 0.5, 0.8])
+    slope = np.array([0.9, 0.6, 0.9, 0.9, 0.59, 0.95, 0.9, 0.9, 0.9, 0.9, 0.9])
+    estimated = np.array([True] * 7 + [False] + [True] * 3)
+    code = classify_blocks(n_holes, ratio, nearest, ke, slope, estimated, rules)
     assert code[0] == INDICATED
-    assert code[1] == INFERRED  # slope too low for Indicated
-    assert code[2] == INFERRED  # too few holes / too far for Indicated
-    assert code[3] == UNCLASSIFIED
-    assert np.isnan(code[4])
-    assert code[5] == INDICATED
+    assert code[1] == INDICATED  # every threshold is inclusive
+    assert code[2] == INFERRED  # nearest composite outside the first-structure ellipsoid
+    assert code[3] == INFERRED  # efficiency below 0.30
+    assert code[4] == INFERRED  # slope below 0.60
+    assert code[5] == UNCLASSIFIED  # one hole only
+    assert code[6] == UNCLASSIFIED  # nearest composite beyond 90 m
+    assert np.isnan(code[7])  # not estimated
+    assert code[8] == INFERRED  # no efficiency: never Indicated
+    assert code[9] == INFERRED  # 90 m is still inside the Inferred limit
+    assert code[10] == UNCLASSIFIED  # inside a long first structure, but 120 m from a composite
+
+
+def test_first_structure_ellipsoid_of_a_nested_and_a_single_structure_model() -> None:
+    nested = VariogramModel(
+        0.2,
+        (
+            Structure("spherical", 0.2, (103.0, 10000.0, 412.0), (False, True, False)),
+            Structure("spherical", 0.6, (67.0, 25.0, 84.0)),
+        ),
+        315.0,
+    )
+    assert first_structure_ranges(nested, 2.0 / 3.0) == (67.0, 25.0, 84.0)  # the shortest
+    single = VariogramModel(0.3, (Structure("spherical", 0.7, (168.0, 151.0, 92.0)),), 150.0)
+    assert first_structure_ranges(single, 2.0 / 3.0) == pytest.approx(
+        (112.0, 151 * 2 / 3, 61.333), abs=1e-3
+    )
+    sheet = VariogramModel(
+        0.5, (Structure("spherical", 0.7, (395.0, 303.0, 10000.0), (False, False, True)),), 120.0
+    )
+    # a zonal axis keeps its declared cap: no limit across a sheet
+    assert first_structure_ranges(sheet, 2.0 / 3.0)[2] == 10000.0
+
+
+def test_nearest_distance_euclidean_and_in_a_scaled_metric() -> None:
+    samples = np.array([[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]])
+    points = np.array([[30.0, 40.0, 0.0], [90.0, 0.0, 0.0], [0.0, 0.0, -60.0]])
+    assert nearest_distance(points, samples) == pytest.approx([50.0, 10.0, 60.0])
+    # an ellipsoid of 100 m east-west, 50 m north-south, 20 m vertical
+    axes = np.eye(3)
+    ratio = nearest_distance(points, samples, axes, (100.0, 50.0, 20.0))
+    assert ratio == pytest.approx([np.hypot(0.3, 0.8), 0.1, 3.0])
+    assert np.isinf(nearest_distance(points, samples[:0])).all()
 
 
 def test_a_low_confidence_hole_caps_the_class_at_inferred() -> None:
-    args = (np.array([4, 4, 1]), np.array([50.0, 50.0, 50.0]), np.array([0.9, 0.9, 0.9]))
+    n = 3
+    args = (
+        np.array([4, 4, 1]),
+        np.full(n, 0.5),
+        np.full(n, 30.0),
+        np.full(n, 0.6),
+        np.full(n, 0.9),
+    )
     estimated = np.array([True, True, True])
     flagged = np.array([False, True, True])
     code = classify_blocks(*args, estimated, ClassificationRules(), low_confidence=flagged)
@@ -55,10 +111,15 @@ def test_cap_classes_lowers_only_the_masked_estimated_blocks() -> None:
 
 
 def test_measured_is_off_by_default_and_needs_all_tests_when_on() -> None:
-    args = (np.array([6]), np.array([20.0]), np.array([0.95]), np.array([True]))
+    args = (
+        np.array([6]), np.array([0.2]), np.array([10.0]), np.array([0.8]), np.array([0.95]),
+        np.array([True]),
+    )  # fmt: skip
     assert classify_blocks(*args, ClassificationRules())[0] == INDICATED
-    on = ClassificationRules(measured_max_distance_m=30.0)
+    on = ClassificationRules(measured_max_range_ratio=0.5)
     assert classify_blocks(*args, on)[0] == 3.0
+    strict = ClassificationRules(measured_max_range_ratio=0.5, measured_min_efficiency=0.9)
+    assert classify_blocks(*args, strict)[0] == INDICATED
 
 
 def test_density_by_weathering_and_lithology() -> None:
