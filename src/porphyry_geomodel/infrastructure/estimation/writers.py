@@ -645,8 +645,10 @@ class FileResourceWriter:
     def _statement_section(res: ResourceResult) -> list[str]:
         econ = res.params.pit
         constrained = res.shells is not None and bool(res.shells.order)
-        shell = "constrained illustrative pit shell" if constrained else "illustrative pit shell"
-        lines = [f"## 1. Statement: inside the {shell}, above the NSR cut-off", ""]
+        shell = "illustrative pit shell"
+        if constrained:
+            shell += ", constrained by the permit and the land status,"
+        lines = [f"## 1. Statement: inside the {shell} above the NSR cut-off", ""]
         if (res.pit is None or not res.statement) and res.shells is not None:
             return [
                 *lines,

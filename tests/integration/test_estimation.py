@@ -295,7 +295,13 @@ def fabricate(tmp_path: Path) -> Path:
         },
         "search": {"min_radius_m": 80, "max_radius_m": 250, "discretisation": [2, 2, 2]},
         "validation": {"swath_width_m": 60},
-        "resource": {"indicated_max_distance_m": 90, "inferred_max_distance_m": 200},
+        # the fabricated deposit sits at the mine-grid origin, outside the configured permit: its
+        # shell is tested without the land-status constraints (those: test_pit_constraint_report)
+        "resource": {
+            "indicated_max_distance_m": 90,
+            "inferred_max_distance_m": 200,
+            "pit": {"constraints": []},
+        },
         "docs_dir": str(base / "docs"),
         "ofr_file": str(base / "missing_ofr.txt"),
     }

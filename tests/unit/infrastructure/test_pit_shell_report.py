@@ -84,7 +84,10 @@ def test_the_resource_report_carries_the_section_and_the_labels(tmp_path: Path) 
     _, result = _report(MASKS)
     FileResourceWriter(tmp_path).write(result)  # type: ignore[arg-type]
     report = (tmp_path / "resource_report.md").read_text(encoding="utf-8")
-    assert "inside the constrained illustrative pit shell" in report
+    assert (
+        "inside the illustrative pit shell, constrained by the permit and the land status,"
+        in report
+    )
     assert "### 1.3 Pit shells: unconstrained and constrained" in report
     assert "not JORC" in report or "under the JORC Code" in report
     assert "no Competent Person" in report
