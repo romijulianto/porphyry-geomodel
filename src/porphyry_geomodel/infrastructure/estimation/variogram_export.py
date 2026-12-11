@@ -46,7 +46,8 @@ def trend_plunge(v: object) -> str:
 
 
 def _num(v: float, digits: int = 0) -> str:
-    return f"{v:.{digits}f}"
+    """``v`` to ``digits`` decimals, with no negative zero (``-0.00`` reads as a sign error)."""
+    return f"{round(v, digits) + 0.0:.{digits}f}"
 
 
 def export_rows(fits: dict[tuple[str, str], FittedVariogram]) -> list[dict[str, str]]:
@@ -213,7 +214,7 @@ def principal_columns(fit: FittedVariogram) -> list[list[str]]:
                 *(_num(r) for r in p.ranges),
                 *(trend_plunge(v) for v in p.axes),
                 ";".join(n for n, z in zip(names, p.zonal, strict=True) if z),
-                f"{p.azimuth_deg:.1f}", f"{p.plunge_deg:.1f}", f"{p.rotation_deg:.1f}",
+                _num(p.azimuth_deg, 1), _num(p.plunge_deg, 1), _num(p.rotation_deg, 1),
                 _num(dip, 1), _num(dip_azimuth, 1), _num(pitch, 1),
             ]
         )  # fmt: skip

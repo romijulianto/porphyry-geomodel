@@ -926,7 +926,16 @@ def _class_explanation(res: ResourceResult) -> list[str]:
             "Inferred holds a larger share of stock material, which carries the high grade, "
             "while Indicated includes the well-drilled but lower-grade halo near the stock"
         )
-    if inf.mean_rl < ind.mean_rl:
+    ke_gap = inf.kriging_efficiency < ind.kriging_efficiency - 0.2  # False when either is nan
+    if ke_gap and inf.nearest_m <= ind.nearest_m + 15.0:
+        why.append(
+            "the Inferred blocks lie about as close to the composites as the Indicated ones "
+            f"(nearest composite {_f(inf.nearest_m, 0)} m against {_f(ind.nearest_m, 0)} m) but "
+            f"carry a lower kriging efficiency ({_f(inf.kriging_efficiency, 2)} against "
+            f"{_f(ind.kriging_efficiency, 2)}): the short first structure and the nugget of the "
+            "domain they lie in leave their grade less certain at the same distance (ADR-0031)"
+        )
+    if inf.mean_rl < ind.mean_rl and inf.below_data_m > ind.below_data_m + 1.0:
         why.append(
             "Inferred lies deeper, where the drilling is sparser: its grade is the grade of the "
             f"deepest stock intersections, carried up to {res.below_data_limit_m:g} m below them "
