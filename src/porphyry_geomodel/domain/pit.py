@@ -174,3 +174,35 @@ def is_closed(selected: NDArray[np.bool_], arcs: Arcs) -> bool:
     """Whether every selected block has all its overlying blocks selected."""
     child, parent = arcs
     return bool(np.all(~selected[child] | selected[parent]))
+
+
+def forbid(values: Array, forbidden: NDArray[np.bool_]) -> Array:
+    """Cell values with every forbidden cell priced out of the shell (spec 005 AC85, ADR-0027).
+
+    A cell that may not be mined (outside the permit, in a protection forest, ...) takes a cost
+    of twice the value of every positive cell together, plus one. A closure that holds it is then
+    worth less than the empty pit, so the maximum closure leaves it out, and with it every cell
+    whose slope precedence needs it. The precedence arcs are not touched, so the shell stays a
+    closure: the wall stops where the slope from the nearest forbidden cell allows. Twice the
+    positive total, not just the total, keeps the margin wide when a solver rounds the values to
+    integers.
+    """
+    out = np.asarray(values, dtype=float).copy()
+    if forbidden.any():
+        out[forbidden] = -(2.0 * float(out[out > 0].sum()) + 1.0)
+    return out
+
+
+def forbidden_cells(
+    plan: NDArray[np.bool_], shape: tuple[int, int, int], ground: NDArray[np.bool_]
+) -> NDArray[np.bool_]:
+    """The cells below a forbidden plan footprint that hold ground.
+
+    ``plan`` flags plan columns (index ``ix + nx iy``) where the surface may not be disturbed;
+    ``ground`` flags the cells (index ``ix + nx (iy + ny iz)``) that hold rock. A surface
+    constraint forbids the whole column of rock under it; an air cell above the ground stays free,
+    because removing nothing disturbs nothing, so a slope cone that only reaches the footprint in
+    the air above it does not lose its cell.
+    """
+    column = np.tile(np.asarray(plan, dtype=bool), shape[2])
+    return np.asarray(column & ground, dtype=bool)

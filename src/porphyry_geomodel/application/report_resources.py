@@ -5,6 +5,10 @@ cut-off. The NSR of a block uses its own copper and gold recovery: from its sequ
 ratios where the plan provides them (spec 004 AC72), otherwise from the recovery of its
 weathering zone. The report adds the grade-tonnage curve on that NSR basis (AC76) and the
 statement by class and elevation band, with what places each class where it is (AC69).
+
+The shell is solved without constraints and inside the project's GIS constraints (permit,
+protection forest, river buffer, neighbouring permit; spec 005 AC85, ADR-0027); the statement is
+reported inside the constrained shell.
 """
 
 from dataclasses import dataclass
@@ -26,6 +30,13 @@ from porphyry_geomodel.application.estimation_ports import (
     ClosureSolver,
     ResourceWriter,
 )
+from porphyry_geomodel.application.pit_constraints import (
+    CellTotals,
+    PitConstraintSource,
+    PitGridGeometry,
+    ShellAnalysis,
+    analyse_shells,
+)
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS, ESTIMATION_DOMAINS, WASTE
 from porphyry_geomodel.domain.extrapolation import depth_band
@@ -36,6 +47,7 @@ from porphyry_geomodel.domain.metallurgy import (
 )
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
 from porphyry_geomodel.domain.pit import (
+    GRAMS_PER_OZ,
     MET_DOMAIN,
     block_value,
     cu_equivalent_from_recovery,
@@ -63,12 +75,18 @@ class ReportResources:
         params: ResourceParams | None = None,
         writer: ResourceWriter | None = None,
         solver: ClosureSolver | None = None,
+        constraints: PitConstraintSource | None = None,
     ) -> None:
-        """Wire the block model store, the parameters, a writer and the pit solver."""
+        """Wire the block model store, the parameters, a writer and the pit solver.
+
+        ``constraints`` are the surface constraints of the shell (spec 005 AC85); without them
+        the statement is reported inside the shell of ADR-0010 alone.
+        """
         self._store = store
         self._params = params or ResourceParams()
         self._writer = writer
         self._solver = solver
+        self._constraints = constraints
 
     def execute(self) -> ResourceResult:
         """Tabulate the reported (Inferred or better) blocks; unclassified blocks are excluded."""
@@ -125,6 +143,7 @@ class ReportResources:
             depth_bands=st.bands,
             class_profiles=st.profiles,
             below_data_limit_m=p.max_below_data_m,
+            shells=st.shells,
         )
         if self._writer is not None:
             self._writer.write(result)
@@ -163,7 +182,8 @@ class ReportResources:
         cell = grid.parent_index()
         cell_value = np.bincount(cell, weights=value, minlength=grid.n_parents)
         arcs = precedence_arcs(grid.shape, grid.size, econ.slope_deg)
-        pit = self._solver.solve(cell_value, arcs)
+        shells = self._shells(blocks, grid, cell, cell_value, arcs, t, reportable, nsr)
+        pit = shells.constrained.cells
         inside = pit[cell] & in_ground
         ore = inside & reportable & (nsr >= econ.cutoff_nsr)
         cueq = cu_equivalent_from_recovery(cu, au, rec_cu, rec_au, econ)
@@ -187,7 +207,40 @@ class ReportResources:
         stock = dom_idx[ore] == ALL_DOMAINS.index("POR_HYP")
         profiles = _profiles(class_names[ore], tonnes[ore], cu[ore], stock, z[ore], below[ore],
                              hole[ore])  # fmt: skip
-        return _Statement(rows, summary, metallurgy, curve, bands, profiles)
+        return _Statement(rows, summary, metallurgy, curve, bands, profiles, shells)
+
+    def _shells(
+        self,
+        blocks: BlockModel,
+        grid: ParentGrid,
+        cell: NDArray[np.int64],
+        cell_value: Array,
+        arcs: tuple[NDArray[np.int64], NDArray[np.int64]],
+        tonnes: Array,
+        reportable: NDArray[np.bool_],
+        nsr: Array,
+    ) -> ShellAnalysis:
+        """The shell without constraints, with each constraint alone and with all (AC85)."""
+        assert self._solver is not None
+        d, n = blocks.definition, grid.n_parents
+        ore = reportable & (nsr >= self._params.pit.cutoff_nsr) & blocks.in_ground
+        cu = np.nan_to_num(blocks.extra["cu_ok"])
+        au = np.nan_to_num(blocks.extra["au_ok"])
+        ore_t = np.where(ore, tonnes, 0.0)
+
+        def per_cell(weights: Array) -> Array:
+            return np.bincount(cell, weights=weights, minlength=n)
+
+        totals = CellTotals(
+            per_cell(tonnes), per_cell(ore_t), per_cell(ore_t * cu / 100.0),
+            per_cell(ore_t * au / GRAMS_PER_OZ), cell_value,
+        )  # fmt: skip
+        geometry = PitGridGeometry(
+            (d.x0, d.y0, d.z0), grid.size, grid.shape,
+            per_cell(blocks.in_ground.astype(float)) > 0,
+        )  # fmt: skip
+        found = self._constraints.constraints(geometry.plan) if self._constraints else ()
+        return analyse_shells(self._solver, cell_value, arcs, totals, geometry, found)
 
     def _metallurgy(
         self,
@@ -285,6 +338,7 @@ class _Statement:
     curve: NsrCurve | None = None
     bands: tuple[DepthBandRow, ...] = ()
     profiles: tuple[ClassProfile, ...] = ()
+    shells: ShellAnalysis | None = None
 
 
 def _met_row(

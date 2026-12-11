@@ -46,6 +46,7 @@ from porphyry_geomodel.infrastructure.estimation.writers import (
     FileValidationWriter,
 )
 from porphyry_geomodel.interfaces.geomodel_container import curated_repository, model_dir
+from porphyry_geomodel.interfaces.pit_container import build_pit_constraints
 from porphyry_geomodel.interfaces.settings import Settings
 
 
@@ -237,4 +238,5 @@ def build_resource_report(settings: Settings) -> ReportResources:
             model_validation_json=model_dir(settings) / "model_validation.json",
         ),
         MaxFlowClosureSolver(),
+        constraints=build_pit_constraints(settings),
     )
