@@ -74,6 +74,8 @@ class VariographyParams:
     intersected thickness is below ``thin_domain_m`` is a sheet: flat orientation, and its
     across-sheet range is bounded by its 90th-percentile thickness. ``experimental_schedule``
     lists (angle tolerance, largest lag) pairs tried narrowest first until a fit passes.
+    ``zonal_range_m`` is the declared finite range of an axis along which the data resolve no
+    range (a zonal structure, spec 005 AC94): it must lie beyond ``max_range_m``.
     """
 
     azimuth_deg: float = 315.0
@@ -109,10 +111,19 @@ class VariographyParams:
     allow_zonal: bool = True
     min_range_m: float = 5.0
     max_range_m: float = 600.0
+    zonal_range_m: float = 10000.0
     sill_band: tuple[float, float] = (0.8, 1.2)
     max_misfit: float = 0.10
     bound_margin: float = 0.02
     seed: int = 20261210
+
+    def __post_init__(self) -> None:
+        """A zonal cap inside the fitted ranges could be mistaken for a fitted range."""
+        if self.zonal_range_m <= self.max_range_m:
+            raise ValueError(
+                f"zonal_range_m ({self.zonal_range_m:g}) must exceed max_range_m "
+                f"({self.max_range_m:g})"
+            )
 
 
 @dataclass(frozen=True)
@@ -660,6 +671,8 @@ class EstimationOutput:
     n_holes: NDArray[np.int64]
     hole_distance: Array
     n_negative: int = 0
+    #: kriging efficiency (BV - KV) / BV per block; ``None`` for estimators without a variance
+    efficiency: Array | None = None
 
 
 @dataclass(frozen=True)
@@ -687,6 +700,12 @@ class EstimationResult:
     n_beyond_limit: int = 0  # sub-blocks left unestimated because they lie beyond the limit
     support_limit_m: float | None = None  # the intercept-support distance (ADR-0026)
     n_unsupported: int = 0  # estimated sub-blocks left unclassed by the support rule
+    #: kriging efficiency per element at the support of the estimate (spec 005 AC95)
+    efficiency: dict[str, Array] | None = None
+    #: 3D distance (m) from the parent cell to the nearest composite the estimate uses
+    nearest_m: Array | None = None
+    #: the same distance in the metric of the domain's first-structure Cu ellipsoid (1 = on it)
+    range_ratio: Array | None = None
 
     def estimated(self, element: str = "cu") -> NDArray[np.bool_]:
         """Blocks with an ordinary kriging estimate of the element."""
@@ -846,6 +865,8 @@ class ClassProfile:
     mean_rl: float
     below_data_m: float
     hole_distance_m: float
+    nearest_m: float = float("nan")  # tonnage-weighted 3D distance to the nearest composite
+    kriging_efficiency: float = float("nan")  # tonnage-weighted Cu kriging efficiency
 
 
 @dataclass(frozen=True)

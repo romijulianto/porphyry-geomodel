@@ -82,6 +82,10 @@ class VariographySettings(_Model):
     allow_zonal: bool = True
     min_range_m: float = 5.0
     max_range_m: float = 600.0
+    # spec 005 AC94: the finite range of a zonal axis (no resolved range). 10 km keeps a
+    # spherical structure within 4.5 % of zonal at the 300 m search reach; Datamine's own
+    # zonal-anisotropy example uses the same value. Must exceed max_range_m.
+    zonal_range_m: float = 10000.0
     sill_band: tuple[float, float] = (0.8, 1.2)
     max_misfit: float = 0.10
     bound_margin: float = 0.02
@@ -183,12 +187,22 @@ class ResourceSettings(_Model):
     # an estimation domain takes the mean of the curated density table from this count on;
     # below it, the assumed density above stays (and the report says so)
     density_min_measurements: int = Field(default=30, ge=2)
-    indicated_max_distance_m: float = 70.0
-    indicated_min_holes: int = 3
-    indicated_min_slope: float = 0.5
-    inferred_max_distance_m: float = 140.0
-    inferred_min_holes: int = 2
-    measured_max_distance_m: float = 0.0
+    # Classification (spec 005 AC95, ADR-0031). Indicated: holes in the neighbourhood, the
+    # nearest composite inside the first-structure Cu ellipsoid (reduced distance <= the ratio;
+    # a single-structure model takes this fraction of its ranges), Cu kriging efficiency and
+    # slope of regression. The defaults come from the variograms and the KNA (half the
+    # well-informed efficiency of 0.58; the slope at typical positions, 0.60), not from truth.
+    indicated_min_holes: int = Field(default=2, ge=1)
+    indicated_max_range_ratio: float = Field(default=1.0, gt=0.0)
+    indicated_min_efficiency: float = 0.30
+    indicated_min_slope: float = 0.60
+    single_structure_fraction: float = Field(default=2.0 / 3.0, gt=0.0, le=1.0)
+    # Inferred: holes in the neighbourhood and the nearest composite within one nominal drill
+    # spacing (90 m), beyond the longest stock first-structure range (84 m). Beyond: unclassified
+    inferred_min_holes: int = Field(default=2, ge=1)
+    inferred_max_nearest_m: float = Field(default=90.0, gt=0.0)
+    # Measured stays off (0): no grade-control drilling, no reconciliation
+    measured_max_range_ratio: float = Field(default=0.0, ge=0.0)
     cu_usd_per_t: float = 9000.0
     au_usd_per_oz: float = 2300.0
     cu_recovery: float = 0.88
@@ -348,12 +362,14 @@ class EstimationSettings(_Model):
         r = self.resource
         return ResourceParams(
             rules=ClassificationRules(
-                indicated_max_distance_m=r.indicated_max_distance_m,
                 indicated_min_holes=r.indicated_min_holes,
+                indicated_max_range_ratio=r.indicated_max_range_ratio,
+                indicated_min_efficiency=r.indicated_min_efficiency,
                 indicated_min_slope=r.indicated_min_slope,
-                inferred_max_distance_m=r.inferred_max_distance_m,
                 inferred_min_holes=r.inferred_min_holes,
-                measured_max_distance_m=r.measured_max_distance_m,
+                inferred_max_nearest_m=r.inferred_max_nearest_m,
+                single_structure_fraction=r.single_structure_fraction,
+                measured_max_range_ratio=r.measured_max_range_ratio,
             ),
             density=DensityTable(dict(r.density_weathered), dict(r.density_hypogene)),
             prices=MetalPrices(r.cu_usd_per_t, r.au_usd_per_oz, r.cu_recovery, r.au_recovery),

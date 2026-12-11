@@ -52,7 +52,9 @@ from porphyry_geomodel.domain.variography import (
 )
 
 Array = NDArray[np.float64]
-AXIS_NAMES = ("major", "semi-major", "minor")
+#: The axes of the fitting frame, in the order of the orientation (not ranked by range: the
+#: ordered major / semi-major / minor form is ``domain.variogram_axes``, spec 005 AC94).
+AXIS_NAMES = ("axis 1", "axis 2", "axis 3")
 
 
 @dataclass(frozen=True)
@@ -135,9 +137,9 @@ class CorrelogramVariogramFitter:
             "experimental": "standardised variogram 1 - rho(h) (correlogram), sill 1",
             "n_structures": len(model.structures),
             "zonal_axes": [
-                [AXIS_NAMES[a] for a in range(3) if not np.isfinite(st.ranges[a])]
-                for st in model.structures
+                [AXIS_NAMES[a] for a in range(3) if st.zonal[a]] for st in model.structures
             ],
+            "zonal_range_m": p.zonal_range_m,
             "structure_kind": p.structure_kind,
             "weighted_sse": float(sse),
             "normalised_nugget": s.nugget,
@@ -163,7 +165,9 @@ class CorrelogramVariogramFitter:
         }
         scaled = VariogramModel(
             model.nugget * var,
-            tuple(Structure(st.kind, st.sill * var, st.ranges) for st in model.structures),
+            tuple(
+                Structure(st.kind, st.sill * var, st.ranges, st.zonal) for st in model.structures
+            ),
             az, request.element, request.domain, "none", meta, plunge, rotation,
         )  # fmt: skip
         return FittedVariogram(
@@ -283,7 +287,12 @@ class CorrelogramVariogramFitter:
         windowed: tuple[ExperimentalVariogram, ...],
         p: VariographyParams,
     ) -> tuple[VariogramModel, float]:
-        """Fit the structures of ``spec`` (``True`` marks a zonal axis, range infinite)."""
+        """Fit the structures of ``spec`` (``True`` marks a zonal axis: range at the cap).
+
+        A zonal axis is not fitted: its range is the declared ``zonal_range_m``, finite so that
+        every package can take the model as typed, and far enough beyond the search reach that
+        the structure stays practically constant along that axis (``zonal_departure``).
+        """
         k = len(spec)
         c0 = s.nugget
         az, plunge, rotation = s.orientation
@@ -300,13 +309,16 @@ class CorrelogramVariogramFitter:
                 sills.append(left * float(f))
                 left -= sills[-1]
             sills.append(left)
-            ranges = [[float("inf")] * 3 for _ in range(k)]
+            ranges = [[p.zonal_range_m] * 3 for _ in range(k)]
             for (i, a), r in zip(free, theta[k:], strict=True):
                 ranges[i][a] = float(r)
             structures = tuple(
-                Structure(p.structure_kind, sills[i], (ranges[i][0], ranges[i][1], ranges[i][2]))
+                Structure(
+                    p.structure_kind, sills[i], (ranges[i][0], ranges[i][1], ranges[i][2]),
+                    (spec[i][0], spec[i][1], spec[i][2]),
+                )
                 for i in range(k)
-            )
+            )  # fmt: skip
             return VariogramModel(c0, structures, az, plunge_deg=plunge, rotation_deg=rotation)
 
         # every fitted lag of every direction as one array: one model evaluation per residual

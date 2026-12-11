@@ -39,7 +39,12 @@ from porphyry_geomodel.domain.contact import BoundaryChoice
 from porphyry_geomodel.domain.estimation_domains import ALL_DOMAINS
 from porphyry_geomodel.domain.parent_blocks import ParentGrid
 from porphyry_geomodel.domain.pit import PitEconomics
-from porphyry_geomodel.domain.resource import INDICATED, INFERRED, ClassificationRules
+from porphyry_geomodel.domain.resource import (
+    INDICATED,
+    INFERRED,
+    UNCLASSIFIED,
+    ClassificationRules,
+)
 from porphyry_geomodel.domain.top_cut import TopCutRules
 from porphyry_geomodel.domain.variography import (
     FitAssessment,
@@ -196,8 +201,9 @@ def small_blocks() -> BlockModel:
 
 
 class FakeEstimator:
-    def __init__(self, name: str, value: float) -> None:
+    def __init__(self, name: str, value: float, efficiency: float = 0.8) -> None:
         self.name, self.value, self.requests = name, value, []  # type: ignore[var-annotated]
+        self.efficiency = efficiency
 
     def estimate(self, request: EstimationRequest) -> EstimationOutput:
         self.requests.append(request)
@@ -206,13 +212,14 @@ class FakeEstimator:
         est[request.centroids[:, 2] > 80] = np.nan  # the top rows are out of range
         z = np.zeros(n, dtype=np.int64)
         return EstimationOutput(
-            est, np.full(n, 0.01), np.full(n, 0.9), z + 6, z + 4, np.full(n, 40.0)
-        )
+            est, np.full(n, 0.01), np.full(n, 0.9), z + 6, z + 4, np.full(n, 40.0),
+            efficiency=np.full(n, self.efficiency),
+        )  # fmt: skip
 
 
-def estimators() -> dict[str, FakeEstimator]:
+def estimators(efficiency: float = 0.8) -> dict[str, FakeEstimator]:
     return {
-        "ok": FakeEstimator("ok", 0.45),
+        "ok": FakeEstimator("ok", 0.45, efficiency),
         "nn": FakeEstimator("nn", 0.5),
         "idw": FakeEstimator("idw", 0.4),
     }
@@ -262,6 +269,58 @@ def test_estimate_grades_restricts_to_domain_blocks_and_adds_extra_columns() -> 
     assert (res.density[res.estimated("cu")] > 2.0).all()
 
 
+def test_classes_follow_the_kriging_efficiency_and_the_first_structure_range() -> None:
+    """Spec 005 AC95: the estimate passes its Cu kriging efficiency, the reduced distance to the
+    nearest composite in the first-structure metric and the 3D distance to the classification."""
+    eda = AnalyseDomains(
+        Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
+    ).execute()
+    fits = fitted(eda)  # one structure of 50 / 40 / 30 m: the ellipsoid is 2/3 of it
+    out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
+        small_blocks(), eda, fits
+    )  # type: ignore[arg-type]
+    res = out.result
+    estimated = res.estimated("cu")
+    assert {"cu_ke", "nearest_m", "range_ratio"} <= set(out.blocks.extra)
+    assert res.efficiency is not None
+    assert res.efficiency["cu"][estimated] == pytest.approx(0.8)
+    assert res.nearest_m is not None
+    assert res.range_ratio is not None
+    assert res.raw_class_code is not None  # before the smoothing votes
+    # every stock block lies within sqrt(101) m of a hole: inside the 33 / 27 / 20 m ellipsoid
+    por = estimated & (res.domain_index == ALL_DOMAINS.index("POR_HYP"))
+    assert por.any()
+    assert (res.nearest_m[por] <= np.sqrt(101.0) + 1e-9).all()
+    assert (res.range_ratio[por] < 1.0).all()
+    assert (res.raw_class_code[por] == INDICATED).all()
+    # the halo composites sit 100 m and more below the halo blocks: beyond the 90 m Inferred limit
+    halo = estimated & (res.domain_index == ALL_DOMAINS.index("HALO_HYP"))
+    assert halo.any()
+    assert (res.nearest_m[halo] > 90.0).all()
+    assert (res.raw_class_code[halo] == UNCLASSIFIED).all()
+    # an efficiency below 0.30 makes the stock blocks Inferred
+    low = EstimateGrades(estimators(efficiency=0.2), SearchRule(), ResourceParams()).execute(
+        small_blocks(), eda, fits
+    )  # type: ignore[arg-type]
+    assert low.result.raw_class_code is not None
+    assert (low.result.raw_class_code[por] == INFERRED).all()
+    # a first structure of 3 m puts the nearest composite outside the ellipsoid: Inferred
+    tiny = {
+        k: replace(
+            f, model=replace(f.model, structures=(Structure("spherical", 0.1, (3.0, 3.0, 3.0)),))
+        )
+        for k, f in fits.items()
+    }
+    far = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
+        small_blocks(), eda, tiny
+    )  # type: ignore[arg-type]
+    assert far.result.range_ratio is not None
+    assert far.result.raw_class_code is not None
+    outside = por & (far.result.range_ratio > 1.0)
+    assert outside.any()
+    assert (far.result.raw_class_code[outside] == INFERRED).all()
+
+
 def test_class_smoothing_never_lifts_a_block_near_a_low_confidence_hole_above_inferred() -> None:
     # H0 runs down x = 0, y = 0; with a 6 m radius only that column of blocks is near it, so in
     # every bench it is one Inferred block among Indicated neighbours that the majority filter
@@ -277,11 +336,12 @@ def test_class_smoothing_never_lifts_a_block_near_a_low_confidence_hole_above_in
     cen = small_blocks().definition.centroids()
     estimated = ~np.isnan(res.class_code)
     near = (np.hypot(cen[:, 0], cen[:, 1]) < 1.0) & estimated
+    stock = estimated & (res.domain_index == ALL_DOMAINS.index("POR_HYP"))
     assert near.sum() >= 3
     assert res.raw_class_code is not None
     assert (res.raw_class_code[near] == INFERRED).all()
     assert (res.class_code[near] == INFERRED).all()
-    assert (res.class_code[estimated & ~near] == INDICATED).all()
+    assert (res.class_code[stock & ~near] == INDICATED).all()
     assert (out.blocks.extra["class_code"][near] == INFERRED).all()
 
 
@@ -321,8 +381,12 @@ def test_stock_blocks_without_a_stock_intercept_nearby_are_estimated_but_not_cla
     eda = AnalyseDomains(
         Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
     ).execute()
-    # stock composites lie on y = 0; the blocks of the y = 10 row are 10 m or more away
-    resource = ResourceParams(support_max_distance_m=5.0)
+    # stock composites lie on y = 0; the blocks of the y = 10 row are 10 m or more away. The
+    # halo composites lie 100 m and more below the halo blocks: a 500 m Inferred limit classes
+    # the halo blocks, so the test shows that the support rule leaves them alone.
+    resource = ResourceParams(
+        support_max_distance_m=5.0, rules=ClassificationRules(inferred_max_nearest_m=500.0)
+    )
     out = EstimateGrades(estimators(), SearchRule(), resource).execute(
         small_blocks(), eda, fitted(eda)
     )  # type: ignore[arg-type]
@@ -339,7 +403,7 @@ def test_stock_blocks_without_a_stock_intercept_nearby_are_estimated_but_not_cla
     assert res.raw_class_code is not None
     assert (res.raw_class_code[far] == 0).all()
     assert (res.class_code[near] == INDICATED).all()
-    assert (res.class_code[halo & (cen[:, 1] > 5.0)] == INDICATED).all()  # stock only
+    assert (res.class_code[halo & (cen[:, 1] > 5.0)] == INFERRED).all()  # stock only
     assert res.n_unsupported == int(far.sum())
     assert res.support_limit_m == 5.0
     # without the rule the same blocks are classed
@@ -450,7 +514,9 @@ def test_report_resources_tonnage_and_class_split() -> None:
         Loader(composites()), EdaParams(decluster_sizes=(30.0,), top_cut=TopCutRules(min_n=10))
     ).execute()
     blocks = small_blocks()
-    out = EstimateGrades(estimators(), SearchRule(), ResourceParams()).execute(
+    # the halo composites lie 100 m and more below the halo blocks: Inferred within 500 m
+    rules = ClassificationRules(inferred_max_nearest_m=500.0)
+    out = EstimateGrades(estimators(), SearchRule(), ResourceParams(rules=rules)).execute(
         blocks, eda, fitted(eda)
     )  # type: ignore[arg-type]
     graded = replace(out.blocks, extra={**out.blocks.extra})
@@ -470,7 +536,8 @@ def test_report_resources_tonnage_and_class_split() -> None:
     assert total.tonnes == pytest.approx(expected)
     assert total.cu_pct == pytest.approx(0.45)
     assert result.waste_tonnes == 0.0
-    assert result.classification["Indicated"] == pytest.approx(expected)
+    assert result.classification["Indicated"] == pytest.approx(1000.0 * n_por * por_density)
+    assert result.classification["Inferred"] == pytest.approx(1000.0 * n_halo * halo_density)
 
 
 def test_report_resources_needs_an_estimated_block_model() -> None:
@@ -833,6 +900,11 @@ def test_resource_statement_inside_the_pit_by_metallurgical_domain_and_nsr() -> 
     assert total.cu_pct == pytest.approx(0.45)
     assert total.nsr_usd_t > params.pit.cutoff_nsr
     assert result.pit is not None
+    # the class profile carries the evidence of the rule (spec 005 AC95): the fake kriging
+    # efficiency of 0.8 and stock blocks within sqrt(101) m of a composite
+    prof = {c.resource_class: c for c in result.class_profiles}
+    assert prof["Indicated"].kriging_efficiency == pytest.approx(0.8)
+    assert prof["Indicated"].nearest_m <= np.sqrt(101.0) + 1e-9
     assert result.pit.ore_tonnes == pytest.approx(total.tonnes)
     assert result.pit.total_tonnes >= result.pit.ore_tonnes
 

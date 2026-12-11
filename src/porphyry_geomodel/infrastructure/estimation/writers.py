@@ -33,8 +33,9 @@ DISCLAIMER = (
     "**Synthetic and fictional.** The Bukit Hijau deposit does not exist: every drillhole, assay "
     "and coordinate comes from a seeded generator. This report is illustrative only. It is not a "
     "Mineral Resource estimate under the JORC Code (2012) or the KCMI Code (2017), no Competent "
-    "Person has signed it, and the Indicated and Inferred labels follow the simple drill-spacing "
-    "rules listed below, not the reporting-code tests."
+    "Person has signed it, and the Indicated and Inferred labels follow the illustrative rules "
+    "listed below (drilling, variogram range and kriging efficiency), not the reporting-code "
+    "tests."
 )
 
 
@@ -582,14 +583,23 @@ class FileResourceWriter:
             f"{p.density.hypogene['AND']}, volcaniclastics {p.density.hypogene['VCL']}, porphyry "
             f"{p.density.hypogene['POR']}, dyke {p.density.hypogene['DYK']} t/m3. The table "
             "below says which applies.",
-            f"- Classes: **Indicated** if at least {rules.indicated_min_holes} holes lie within "
-            f"{rules.indicated_max_distance_m:g} m on average (mean distance from the block to the nearest "
-            f"sample of each of its three nearest holes) and the Cu slope of regression is at least "
-            f"{rules.indicated_min_slope:g}; **Inferred** if at least {rules.inferred_min_holes} holes lie "
-            f"within {rules.inferred_max_distance_m:g} m; otherwise unclassified and not reported. "
-            "**Measured** is not assigned: the drilling (about 90 m pads) does not support it. The "
-            "classes are then smoothed by a majority filter over three parent cells per bench, so "
-            "they form contiguous volumes instead of isolated blocks.",
+            f"- Classes (ADR-0031): **Indicated** where at least {rules.indicated_min_holes} holes "
+            "inform the block, the nearest composite lies inside the first-structure Cu variogram "
+            "ellipsoid of its domain (a single-structure model takes "
+            f"{rules.single_structure_fraction:.2f} of its ranges; reduced distance at most "
+            f"{rules.indicated_max_range_ratio:g}), the Cu kriging efficiency is at least "
+            f"{rules.indicated_min_efficiency:g} and the Cu slope of regression at least "
+            f"{rules.indicated_min_slope:g}; **Inferred** where at least {rules.inferred_min_holes} "
+            f"holes inform it and the nearest composite lies within {rules.inferred_max_nearest_m:g} m "
+            "(3D), a limit Indicated blocks meet as well; otherwise unclassified and not reported. "
+            "The thresholds come from the variograms "
+            "and the kriging neighbourhood analysis (half the kriging efficiency of a well-informed "
+            "block, the slope of regression at typical positions between the holes, one nominal "
+            "drill spacing), not from the known truth; the truth only measures the bias of each "
+            "class afterwards (section 5). **Measured** is not assigned: the drilling (about 90 m "
+            "pads) does not support it. The classes are then smoothed by a majority filter over "
+            "three parent cells per bench, so they form contiguous volumes instead of isolated "
+            "blocks.",
             f"- CuEq % = Cu % + Au g/t x (Au price per g x Au recovery) / (Cu price per % x Cu recovery) "
             f"with Cu US${p.prices.cu_usd_per_t:,.0f}/t, Au US${p.prices.au_usd_per_oz:,.0f}/oz, recoveries "
             f"{p.prices.cu_recovery:.0%} (Cu) and {p.prices.au_recovery:.0%} (Au). Assumed round numbers, "
@@ -921,9 +931,12 @@ def _class_explanation(res: ResourceResult) -> list[str]:
     head = (
         f"Indicated: {_sig(ind.tonnes / 1e6, 2)} Mt at {_f(ind.cu_pct, 2)} % Cu, "
         f"{ind.stock_share:.0%} of it in the porphyry stock, mean RL {ind.mean_rl:.0f} m, "
-        f"{_f(ind.hole_distance_m, 0)} m mean distance to the holes. Inferred: "
-        f"{_sig(inf.tonnes / 1e6, 2)} Mt at {_f(inf.cu_pct, 2)} % Cu, {inf.stock_share:.0%} in "
-        f"the stock, mean RL {inf.mean_rl:.0f} m, {_f(inf.hole_distance_m, 0)} m to the holes, "
+        f"{_f(ind.hole_distance_m, 0)} m mean distance to the holes, nearest composite "
+        f"{_f(ind.nearest_m, 0)} m, Cu kriging efficiency {_f(ind.kriging_efficiency, 2)}. "
+        f"Inferred: {_sig(inf.tonnes / 1e6, 2)} Mt at {_f(inf.cu_pct, 2)} % Cu, "
+        f"{inf.stock_share:.0%} in the stock, mean RL {inf.mean_rl:.0f} m, "
+        f"{_f(inf.hole_distance_m, 0)} m to the holes, nearest composite {_f(inf.nearest_m, 0)} m, "
+        f"Cu kriging efficiency {_f(inf.kriging_efficiency, 2)}, "
         f"{_f(inf.below_data_m, 1)} m below the data on average."
     )
     if inf.cu_pct <= ind.cu_pct:
@@ -934,7 +947,16 @@ def _class_explanation(res: ResourceResult) -> list[str]:
             "Inferred holds a larger share of stock material, which carries the high grade, "
             "while Indicated includes the well-drilled but lower-grade halo near the stock"
         )
-    if inf.mean_rl < ind.mean_rl:
+    ke_gap = inf.kriging_efficiency < ind.kriging_efficiency - 0.2  # False when either is nan
+    if ke_gap and inf.nearest_m <= ind.nearest_m + 15.0:
+        why.append(
+            "the Inferred blocks lie about as close to the composites as the Indicated ones "
+            f"(nearest composite {_f(inf.nearest_m, 0)} m against {_f(ind.nearest_m, 0)} m) but "
+            f"carry a lower kriging efficiency ({_f(inf.kriging_efficiency, 2)} against "
+            f"{_f(ind.kriging_efficiency, 2)}): the short first structure and the nugget of the "
+            "domain they lie in leave their grade less certain at the same distance (ADR-0031)"
+        )
+    if inf.mean_rl < ind.mean_rl and inf.below_data_m > ind.below_data_m + 1.0:
         why.append(
             "Inferred lies deeper, where the drilling is sparser: its grade is the grade of the "
             f"deepest stock intersections, carried up to {res.below_data_limit_m:g} m below them "

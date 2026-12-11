@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from porphyry_geomodel.domain.variogram_axes import principal_structures
 from porphyry_geomodel.interfaces import estimation_container as ec
 from porphyry_geomodel.interfaces.settings import Settings
 
@@ -79,11 +80,11 @@ def estimate(config: ConfigOption = DEFAULT_CONFIG) -> None:
             typer.echo(f"  orientation {row.domain}: {row.chosen} ({row.reason}){weak}{flat}")
     for (domain, element), f in sorted(fits.items()):
         m = f.model
-        r = m.effective_ranges()
+        ranges = "; ".join("/".join(f"{r:.0f}" for r in p.ranges) for p in principal_structures(m))
         tag = f" (model of {f.borrowed_from})" if f.borrowed_from else ""
         typer.echo(
             f"  variogram {domain} {element}: nugget {m.nugget:.4g}, sill {m.total_sill:.4g}, "
-            f"ranges {r[0]:.0f}/{r[1]:.0f}/{r[2]:.0f} m{tag}"
+            f"ranges major/semi-major/minor {ranges} m{tag}"
         )
     split = "HALO_PROX" in eda.samples
     contacts = [r for a in ec.build_contact_analyses(s, split) if (r := a.execute(eda)) is not None]

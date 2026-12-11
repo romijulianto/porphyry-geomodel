@@ -224,20 +224,24 @@ def test_base_points_per_hole_are_the_lowest_composite_bottoms() -> None:
     assert z == pytest.approx([24.0, 38.0])
 
 
-def test_a_zonal_structure_has_no_range_along_one_axis_and_is_not_at_a_bound() -> None:
-    zonal = Structure("spherical", 0.4, (float("inf"), 80.0, 40.0))
+def test_a_zonal_structure_carries_a_finite_cap_and_is_not_tested_against_a_bound() -> None:
+    cap = 10000.0
+    zonal = Structure("spherical", 0.4, (cap, 80.0, 40.0), zonal=(True, False, False))
     m = VariogramModel(0.1, (Structure("spherical", 0.5, (60.0, 60.0, 30.0)), zonal), 0.0)
-    along_major = model_gamma_along(m, direction_vector(0.0, 0.0), np.array([500.0]))[0]
-    assert along_major == pytest.approx(0.6)  # the zonal part never appears along the major axis
+    along_major = model_gamma_along(m, direction_vector(0.0, 0.0), np.array([300.0]))[0]
+    # within the 300 m search reach the capped part adds at most 4.5 % of its sill
+    assert 0.6 < along_major <= 0.6 + 0.4 * 0.045 + 1e-12
     across = model_gamma_along(m, direction_vector(90.0, 0.0), np.array([500.0]))[0]
     assert across == pytest.approx(1.0)
     back = VariogramModel.from_dict(m.to_dict())
     assert back == m
-    assert m.to_dict()["structures"][1]["ranges_m"][0] is None  # JSON-safe
+    assert m.to_dict()["structures"][1]["ranges_m"][0] == cap  # JSON-safe and finite
+    assert m.to_dict()["structures"][1]["zonal_axes"] == [True, False, False]
     lags = np.array([20.0, 40.0])
     dirs = [direction_vector(0.0, 0.0), direction_vector(90.0, 0.0), direction_vector(0.0, 90.0)]
     exps = tuple(
         ExperimentalVariogram(n, lags, model_gamma_along(m, d, lags), np.full(2, 50))
         for n, d in zip(("a", "b", "c"), dirs, strict=True)
     )
+    # the cap lies beyond the 300 m bound, but it is declared, not fitted
     assert assess_fit(m, exps, dirs, (300.0, 300.0, 300.0), FitCriteria()).ranges_inside

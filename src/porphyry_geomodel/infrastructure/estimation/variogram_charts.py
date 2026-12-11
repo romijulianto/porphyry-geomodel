@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from porphyry_geomodel.application.estimation_models import FittedVariogram
+from porphyry_geomodel.domain.variogram_axes import principal_structures
 from porphyry_geomodel.domain.variography import model_gamma_along
 from porphyry_geomodel.infrastructure.estimation.charts import (
     BLUE,
@@ -79,18 +80,23 @@ def plot_variograms(fit: FittedVariogram, path: Path) -> None:
         k += 1
     for ax in flat[k:]:
         ax.axis("off")
+    # each structure in its principal form: ranges major / semi-major / minor and the
+    # trend/plunge of each axis (spec 005 AC94); a zonal axis carries its declared cap
     structs = " + ".join(
-        f"{s.sill / var:.2f} {s.kind[:3]}("
-        + ",".join("inf" if not np.isfinite(r) else f"{r:.0f}" for r in s.ranges)
+        f"{p.sill / var:.2f} {p.kind[:3]} "
+        + "/".join(f"{r:.0f}{'z' if z else ''}" for r, z in zip(p.ranges, p.zonal, strict=True))
+        + " m ("
+        + ", ".join("{:03.0f}/{:02.0f}".format(*trend_plunge(v)) for v in p.axes)
         + ")"
-        for s in m.structures
+        for p in principal_structures(m)
     )
     verdict = fit.assessment.summary() if fit.assessment is not None else "no acceptance test"
     frame = "; unfolded against the base of the sheet" if fit.frame is not None else ""
     fig.suptitle(
-        f"{m.domain} {m.element.upper()}: azimuth {m.azimuth_deg:.0f}, plunge "
+        f"{m.domain} {m.element.upper()}: fitting frame azimuth {m.azimuth_deg:.0f}, plunge "
         f"{m.plunge_deg:.0f}, rotation {m.rotation_deg:.0f}{frame}\n"
-        f"model (sill 1): nugget {m.nugget / var:.3f} ({fit.nugget_source}) + {structs}\n"
+        f"model (sill 1): nugget {m.nugget / var:.3f} ({fit.nugget_source}) + {structs}; "
+        "ranges major/semi-major/minor (z: zonal, declared cap)\n"
         f"acceptance: {verdict}",
         fontsize=9,
     )

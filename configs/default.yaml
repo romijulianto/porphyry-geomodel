@@ -149,7 +149,12 @@ estimation:
     max_per_hole: 4
     discretisation: [2, 2, 2]
   resource:
-    indicated_max_distance_m: 70.0
-    inferred_max_distance_m: 140.0
+    # classification (spec 005 AC95, ADR-0031): thresholds from the variograms and the KNA
+    indicated_min_holes: 2
+    indicated_max_range_ratio: 1.0   # nearest composite inside the first-structure Cu ellipsoid
+    indicated_min_efficiency: 0.30   # half the KNA well-informed kriging efficiency (0.58)
+    indicated_min_slope: 0.60        # the KNA slope of regression at typical positions
+    inferred_min_holes: 2
+    inferred_max_nearest_m: 90.0     # one nominal drill spacing; beyond: unclassified
     cutoffs_cu_pct: [0.2, 0.3, 0.4]
   docs_dir: docs/figures        # curated figures are copied here by `pgm estimate` and `pgm report`

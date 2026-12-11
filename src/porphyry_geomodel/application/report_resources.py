@@ -200,13 +200,15 @@ class ReportResources:
         z = d.centroids()[:, 2]
         below = blocks.extra.get("below_data_m", np.full(d.n_blocks, np.nan))
         hole = blocks.extra.get("hole_dist_m", np.full(d.n_blocks, np.nan))
+        nearest = blocks.extra.get("nearest_m", np.full(d.n_blocks, np.nan))
+        ke = blocks.extra.get("cu_ke", np.full(d.n_blocks, np.nan))
         bands = _depth_bands(
             depth_band(z[ore], p.depth_band_m), class_names[ore], tonnes[ore], cu[ore], au[ore],
             nsr[ore], below[ore],
         )  # fmt: skip
         stock = dom_idx[ore] == ALL_DOMAINS.index("POR_HYP")
         profiles = _profiles(class_names[ore], tonnes[ore], cu[ore], stock, z[ore], below[ore],
-                             hole[ore])  # fmt: skip
+                             hole[ore], nearest[ore], ke[ore])  # fmt: skip
         return _Statement(rows, summary, metallurgy, curve, bands, profiles, shells)
 
     def _shells(
@@ -406,6 +408,8 @@ def _profiles(
     z: Array,
     below: Array,
     hole: Array,
+    nearest: Array,
+    efficiency: Array,
 ) -> tuple[ClassProfile, ...]:
     out = []
     for c in ("Measured", "Indicated", "Inferred"):
@@ -422,6 +426,8 @@ def _profiles(
                 _wavg(z[sel], w),
                 _wavg(below[sel], w),
                 _wavg(hole[sel], w),
+                _wavg(nearest[sel], w),
+                _wavg(efficiency[sel], w),
             )
         )
     return tuple(out)
