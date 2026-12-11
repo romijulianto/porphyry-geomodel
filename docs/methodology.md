@@ -943,7 +943,7 @@ changes nothing here; it would matter if two constraints overlapped. The column 
 conservative: on 30 m columns the 90 m band forbids 187 columns of rock (about 17 ha). This is a
 screening of where the land status bites, not mine planning: no setback, ramp, haul road, waste
 dump or river diversion is designed, and whether the river could be diverted or a constraint
-lifted is not assessed (TD-027). ci-small loses 7.5 Mt of its 43 Mt to the same band.
+lifted is not assessed (TD-027). ci-small loses 8.5 Mt of its 38 Mt to the same band.
 
 The shells reach the GIS: `bm_pit_shell_pl` holds both footprints with their geodesic overlap with
 each constraint layer, `bm_pit_floor_pl3d` the stepped floor, the A3 permit sheet outlines both, and

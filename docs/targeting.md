@@ -115,7 +115,7 @@ version of this page gave 0.990 both with and without the layer.
 The dyke trend lowers the AUC slightly (the dyke is barren, and the low weight 0.10 keeps the
 cost small). With the old TMI ramp instead of the analytic signal
 (`gis.targeting.magnetic_evidence: tmi`) the magnetic layer scores 0.451 alone and the model 0.951
-(measured on a scratch copy of the integrated run, 2026-12-11):
+(measured on a scratch copy of the integrated phase-3 run, 2026-12-11; not re-measured on phase 4, whose AUC with the analytic signal is the same 0.983):
 a raw total-field ramp is a poor proxy at low magnetic latitude.
 
 ### Success-rate curve

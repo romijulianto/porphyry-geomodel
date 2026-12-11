@@ -146,7 +146,7 @@ not JORC 2012 or KCMI 2017 compliant, no Competent Person.
 - Targeting: AUC 0.983, 95 % block-bootstrap interval 0.969 to 0.996, on 18 positive cells.
 - Blind defect set: 61 of 87 found (70 %), 0 false positives; the generator's 53 defects of 13 types
   are all found by the rules written for them.
-- GIS: 43 layers checked, 0 data-standard violations; [[TESTS]].
+- GIS: 43 layers checked, 0 data-standard violations; 1,133 tests pass locally (2 PostGIS modules skip without the database; CI runs them live), coverage 97 % on domain and application.
 
 #### Known limitations
 
