@@ -59,6 +59,7 @@ def write_pit_shells(directory: Path, shells: ShellAnalysis) -> None:
         size=np.asarray(g.size, dtype=np.float64),
         shape=np.asarray(g.shape, dtype=np.int64),
         ground=g.ground,
+        order=np.asarray(shells.order, dtype=np.str_),
         **{UNCONSTRAINED: shells.unconstrained.cells, CONSTRAINED: shells.constrained.cells},
     )
 

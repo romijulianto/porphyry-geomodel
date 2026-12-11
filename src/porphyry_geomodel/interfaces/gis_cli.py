@@ -10,6 +10,7 @@ import typer
 from porphyry_geomodel.application.crs_report import CrsReport
 from porphyry_geomodel.infrastructure.csv_repository import CuratedDataMissingError
 from porphyry_geomodel.interfaces import gis_container as gc
+from porphyry_geomodel.interfaces import pit_container
 from porphyry_geomodel.interfaces.settings import Settings
 
 ConfigOption = Annotated[
@@ -101,6 +102,12 @@ def gis(
         result.counts.update({layer.name: layer.n_features for layer in extra})
     else:
         typer.echo("  block model not found: block, contour and section layers skipped")
+    shells = pit_container.build_pit_shell_layers(s).execute()
+    if shells:
+        publisher.publish(shells)
+        result.counts.update({layer.name: layer.n_features for layer in shells})
+    else:
+        typer.echo("  pit shells not found (run pgm report): pit-shell layers skipped")
     exported = publisher.export_web(gc.gis_dir(s) / "web", skip=("bm_block_pt3d",))
     typer.echo(
         f"gis: {len(result.counts)} layers -> {publisher.path} ({time.perf_counter() - started:.1f} s)"

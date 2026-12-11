@@ -57,3 +57,14 @@ def test_no_constraint_source_when_the_list_is_empty(tmp_path: Path) -> None:
     )
     assert pit_container.build_pit_constraints(empty) is None
     assert pit_container.build_pit_constraints(s) is not None
+
+
+def test_the_shell_layers_measure_every_constraint_even_when_fewer_apply(tmp_path: Path) -> None:
+    s = small_settings(tmp_path)
+    pit = s.estimation.resource.pit.model_copy(update={"constraints": ("permit",)})
+    resource = s.estimation.resource.model_copy(update={"pit": pit})
+    s = s.model_copy(update={"estimation": s.estimation.model_copy(update={"resource": resource})})
+    builder = pit_container.build_pit_shell_layers(s)
+    assert [z.key for z in builder.zones] == list(ORDER)
+    assert builder.execute() == []  # no report has run in this folder
+    assert pit_container.pit_shells_path(s).name == "pit_shells.npz"

@@ -13,13 +13,25 @@ Every layer is synthetic and fictional, and so is every constraint drawn from it
 """
 
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from porphyry_geomodel.application.analyse_overlaps import OverlayZone
 from porphyry_geomodel.application.pit_constraints import ConstraintZone
-from porphyry_geomodel.infrastructure.pit_shells import ShapelyPitConstraints
+from porphyry_geomodel.application.pit_layers import BuildPitShellLayers, PitShellSource
+from porphyry_geomodel.infrastructure.estimation.pit_shell_writer import SHELLS_NPZ
+from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
+from porphyry_geomodel.infrastructure.overlay_measure import ShapelyOverlayMeasure
+from porphyry_geomodel.infrastructure.pit_shells import (
+    NpzPitShellSource,
+    ShapelyFootprintGeometry,
+    ShapelyPitConstraints,
+)
 from porphyry_geomodel.interfaces import gis_container as gc
 from porphyry_geomodel.interfaces.georeference import build_transform
 from porphyry_geomodel.interfaces.settings import Settings
+
+#: every constraint key, in the default order of application
+ALL_CONSTRAINTS = ("permit", "protection_forest", "river_buffer", "neighbour_permit")
 
 
 def _picked(zones: Sequence[OverlayZone], category: str, select: str = "") -> list[OverlayZone]:
@@ -38,9 +50,10 @@ def _zone(key: str, label: str, basis: str, picked: list[OverlayZone]) -> Constr
                           tuple(z.ring for z in picked))  # fmt: skip
 
 
-def constraint_zones(settings: Settings) -> list[ConstraintZone]:
-    """The configured constraints as polygons on the project UTM grid, in their stated order."""
-    keys = settings.estimation.resource.pit.constraints
+def constraint_zones(settings: Settings, keys: Sequence[str] | None = None) -> list[ConstraintZone]:
+    """Constraints as polygons on the project UTM grid: the configured ones, in their stated
+    order, or ``keys``."""
+    keys = settings.estimation.resource.pit.constraints if keys is None else keys
     if not keys:
         return []
     zones = gc.build_overlay_zones(settings)
@@ -82,3 +95,25 @@ def build_pit_constraints(settings: Settings) -> ShapelyPitConstraints | None:
     if not zones:
         return None
     return ShapelyPitConstraints(zones, build_transform(settings))
+
+
+def pit_shells_path(settings: Settings) -> Path:
+    """``pit_shells.npz`` written by ``pgm report``."""
+    from porphyry_geomodel.interfaces.estimation_container import estimation_dir
+
+    return estimation_dir(settings) / SHELLS_NPZ
+
+
+def build_pit_shell_layers(
+    settings: Settings, source: PitShellSource | None = None
+) -> BuildPitShellLayers:
+    """Shell footprint and floor layers, measured against all four constraint layers (AC86)."""
+    transform = build_transform(settings)
+    measure = ShapelyOverlayMeasure(gc.build_crs_chain(settings), PyprojGeodesicArea())
+    return BuildPitShellLayers(
+        source or NpzPitShellSource(pit_shells_path(settings)),
+        ShapelyFootprintGeometry(transform, measure.geometry_ha),
+        constraint_zones(settings, ALL_CONSTRAINTS),
+        transform,
+        settings.gis.crs.utm_epsg,
+    )

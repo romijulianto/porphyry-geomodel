@@ -46,6 +46,7 @@ LOAD_ORDER = (
     "land_parcel_pl",
     "permit_overlap_tbl",
     "geol_stock_tin_pl3d",
+    "bm_pit_shell_pl",
 )
 
 # code table -> code list of the packaged standards (src/porphyry_geomodel/standards/*.csv)
@@ -72,6 +73,10 @@ SKIPPED_LAYERS: dict[str, str] = {
         "and bulky; the table of record is the block model CSV"
     ),
     "bm_cu_contour_ln": "derived cartographic product of the block model; regenerable",
+    "bm_pit_floor_pl3d": (
+        "stepped 3D floor of the pit shells, a drawing aid regenerable from pgm report; the "
+        "footprint bm_pit_shell_pl is the table PostGIS measures"
+    ),
     "geol_section_ln": "plan trace of a section: a drawing aid of the map sheet, no database role",
     "geol_stock_footprint_pl": (
         "2D shadow of the stock surface; the 3D triangles are loaded as geol_stock_tin_pl3d"

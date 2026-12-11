@@ -42,6 +42,32 @@ SELECT 'spatial_plan', 'NONE', '',
            ST_Difference(p.geom, (SELECT ST_Union(geom) FROM geodb.land_spatialplan_pl)), 3), 4326)::geography) / 1e4
 FROM geodb.permit_boundary_pl AS p;
 
+-- Pit-shell overlap with each constraint layer, in hectares (spec 005 AC86, ADR-0027) -------------
+-- One row per shell and constraint, applied or not: the part of the footprint outside the permit,
+-- and the part inside the protection forest (status OPEN_PIT_PROHIBITED), the river buffer
+-- (spatial-plan code PROT) and the neighbouring permit. Measured as v_permit_overlap_zone is:
+-- planar difference or intersection on EPSG:9490, geodesic area on the WGS 84 ellipsoid. A layer
+-- with no zone measures 0. The constrained shell should measure 0 against every layer.
+CREATE OR REPLACE VIEW geodb.v_pit_shell_overlap AS
+SELECT s.shell_id, c.constraint_key,
+       COALESCE(ST_Area(ST_Transform(ST_CollectionExtract(
+           CASE WHEN c.mode = 'outside' THEN ST_Difference(s.geom, c.geom)
+                ELSE ST_Intersection(s.geom, c.geom) END, 3), 4326)::geography) / 1e4, 0)
+           AS overlap_ha
+FROM geodb.bm_pit_shell_pl AS s
+CROSS JOIN (
+    SELECT 'permit' AS constraint_key, 'outside' AS mode, ST_Union(geom) AS geom
+    FROM geodb.permit_boundary_pl
+    UNION ALL
+    SELECT 'protection_forest', 'inside', ST_Union(geom)
+    FROM geodb.land_forest_pl WHERE ppkh_status = 'OPEN_PIT_PROHIBITED'
+    UNION ALL
+    SELECT 'river_buffer', 'inside', ST_Union(geom)
+    FROM geodb.land_spatialplan_pl WHERE code = 'PROT'
+    UNION ALL
+    SELECT 'neighbour_permit', 'inside', ST_Union(geom) FROM geodb.land_neighbourpermit_pl
+) AS c;
+
 -- Collars outside the permit ---------------------------------------------------------------------
 -- The collar position (Z dropped) is tested against the permit polygon with ST_Covers, so a collar
 -- exactly on the boundary counts as inside, as in the pipeline (ShapelyPermitContainment).

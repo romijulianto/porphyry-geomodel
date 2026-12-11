@@ -11,14 +11,21 @@ from porphyry_geomodel.application.block_layers import BlockLayerParams, BuildBl
 from porphyry_geomodel.application.build_permit import permit_layers
 from porphyry_geomodel.application.crs_report import CrsReport
 from porphyry_geomodel.application.gis_model import LayerData
+from porphyry_geomodel.application.pit_constraints import (
+    CONSTRAINED,
+    UNCONSTRAINED,
+    PitGridGeometry,
+)
+from porphyry_geomodel.application.pit_layers import PitShellMasks
 from porphyry_geomodel.application.publish_gis import PublishResult
 from porphyry_geomodel.domain.block_model import BlockModelDefinition
 from porphyry_geomodel.domain.blocks import BlockModel
 from porphyry_geomodel.domain.mesh import SurfaceMesh
 from porphyry_geomodel.infrastructure.geodesic import PyprojGeodesicArea
 from porphyry_geomodel.infrastructure.overlay_measure import ShapelyOverlayMeasure
+from porphyry_geomodel.infrastructure.pit_shells import ShapelyPitConstraints
 from porphyry_geomodel.infrastructure.synthetic.writer import write_dataset
-from porphyry_geomodel.interfaces import container, geomodel_container
+from porphyry_geomodel.interfaces import container, geomodel_container, pit_container
 from porphyry_geomodel.interfaces import gis_container as gc
 from porphyry_geomodel.interfaces.settings import Settings
 from tests.conftest import small_settings
@@ -97,9 +104,44 @@ class _NoBlocks:
         return BlockModel(d, np.zeros(1, dtype=np.int8), np.zeros(1, dtype=np.int8))
 
 
+class _FixedShells:
+    def __init__(self, masks: PitShellMasks) -> None:
+        self._masks = masks
+
+    def load(self) -> PitShellMasks:
+        return self._masks
+
+
+def stand_in_pit_shells(settings: Settings) -> LayerData:
+    """``bm_pit_shell_pl`` for two stand-in shells (the model and report steps are not run here).
+
+    The unconstrained one is a square of 80 x 80 columns of 50 m around the deposit, wide enough
+    to cross the permit boundary, the protection forest, the river buffer and the neighbouring
+    permit; the constrained one is the same square less every column the real rasterisation of
+    the four constraints forbids. Both go through the real footprint and overlap code.
+    """
+    g, n = settings.synth.mine_grid, 80
+    grid = PitGridGeometry(
+        (g.centre_e - 2000.0, g.centre_n - 2000.0, 1000.0), (50.0, 50.0, 10.0), (n, n, 1),
+        np.ones(n * n, dtype=bool),
+    )  # fmt: skip
+    zones = pit_container.constraint_zones(settings, pit_container.ALL_CONSTRAINTS)
+    forbidden = np.zeros(n * n, dtype=bool)
+    for c in ShapelyPitConstraints(zones, gc.build_transform(settings)).constraints(grid.plan):
+        forbidden |= c.plan
+    masks = PitShellMasks(
+        grid,
+        {UNCONSTRAINED: np.ones(n * n, dtype=bool), CONSTRAINED: ~forbidden},
+        pit_container.ALL_CONSTRAINTS,
+    )
+    layers = pit_container.build_pit_shell_layers(settings, _FixedShells(masks)).execute()
+    return next(layer for layer in layers if layer.name == "bm_pit_shell_pl")
+
+
 @pytest.fixture(scope="session")
 def full_layers(gis_workspace: GisWorkspace) -> list[LayerData]:
-    """Every layer the PostGIS schema has a table for: project, permit, overlays and stock TIN."""
+    """Every layer the PostGIS schema has a table for: project, permit, overlays, stock TIN and
+    stand-in pit shells."""
     s = gis_workspace.settings
     layers, _ = gc.build_layer_builder(s).execute(gis_workspace.crs)
     permit = gc.build_permit(s).execute()
@@ -117,7 +159,7 @@ def full_layers(gis_workspace: GisWorkspace) -> list[LayerData]:
         (),
         _StockOnly(stock_dome(s)),
     ).execute()
-    return layers + tin
+    return [*layers, *tin, stand_in_pit_shells(s)]
 
 
 @pytest.fixture(scope="session")
