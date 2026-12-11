@@ -35,6 +35,7 @@ EXPECTED_LAYERS = {
     "geochem_soil_pt",
     "geochem_rockchip_pt",
     "target_drill_pl",
+    "bm_pit_shell_pl",
 }
 COMMON_ITEMS = {"title", "main_map", "legend", "scale_bar", "north_arrow", "disclaimer"}
 #: AC100f/AC102b: the title block and the north diagram carried by both layouts.
@@ -305,3 +306,19 @@ def test_the_qgis_script_and_the_matplotlib_sheets_use_the_same_scales_and_grid_
     }
     assert values["STANDARD_SCALES"] == STANDARD_SCALES
     assert values["GRID_INTERVAL_M"] == GRID_INTERVAL_M
+
+
+def test_the_permit_theme_draws_both_pit_shells(project: ET.Element) -> None:
+    """Spec 005 AC86 in QGIS: the unconstrained and the constrained shell on the permit layout."""
+    shells = next(
+        m for m in project.iter("maplayer") if m.findtext("layername", "") == "bm_pit_shell_pl"
+    )
+    labels = {c.get("value"): c.get("label", "") for c in shells.iter("category")}
+    assert set(labels) == {"UNCONSTRAINED", "CONSTRAINED"}
+    assert all("illustrative" in label for label in labels.values())
+    layer_id = shells.findtext("id", "")
+    preset = next(
+        t for t in project.iter("visibility-preset") if t.get("name") == "permit_overview"
+    )
+    visible = {e.get("id") for e in preset.iter("layer") if e.get("visible") == "1"}
+    assert layer_id in visible

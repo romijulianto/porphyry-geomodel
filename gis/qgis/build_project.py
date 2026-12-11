@@ -146,6 +146,7 @@ VECTORS = (
     ("geochem_soil_pt", "Surface geochemistry"),
     ("geol_stock_contour_ln", "Geology"),
     ("geol_stock_footprint_pl", "Geology"),
+    ("bm_pit_shell_pl", "Resource (illustrative RPEEE)"),
     ("permit_boundary_pl", "Permit and land overlays"),
     ("permit_vertex_pt", "Permit and land overlays"),
     ("land_neighbourpermit_pl", "Permit and land overlays"),
@@ -164,6 +165,7 @@ THEMES = {
         "land_spatialplan_pl",
         "land_forest_pl",
         "geol_stock_footprint_pl",
+        "bm_pit_shell_pl",
         "dh_collar_pt3d",
         "target_drill_pl",
     },
@@ -183,6 +185,7 @@ LEGEND_ORDER = {
         "target_drill_pl",
         "dh_collar_pt3d",
         "geol_stock_footprint_pl",
+        "bm_pit_shell_pl",
         "permit_boundary_pl",
         "land_neighbourpermit_pl",
         "land_parcel_pl",
@@ -200,6 +203,12 @@ LEGEND_ORDER = {
         "target_prospectivity",
     ),
 }
+#: pit shells of spec 005 AC86 (ADR-0027): the same colours and line styles as the matplotlib
+#: permit sheet (``infrastructure/maps/figures.PIT_SHELL_STYLES``)
+PIT_SHELLS = {
+    "UNCONSTRAINED": ("Pit shell, unconstrained (illustrative RPEEE)", "#000000", "dash"),
+    "CONSTRAINED": ("Pit shell, constrained (illustrative RPEEE)", "#d55e00", "solid"),
+}
 FOREST = {
     "HPT": ("Limited production forest (PPKH needed, not held)", "#f2c14e"),
     "HP": ("Production forest (PPKH held, synthetic case)", "#8bc34a"),
@@ -212,6 +221,8 @@ LEGEND_LABELS = {
     "dh_trace_ln3d": "Drillhole trace (plan view)",
     "geochem_rockchip_pt": "Rock chip (posted, not gridded)",
     "geol_stock_footprint_pl": "Modelled stock footprint (plan)",
+    "bm_pit_shell_pl": "Pit shells (illustrative RPEEE; constrained by permit, protection forest,\n"
+    "river buffer and neighbouring IUP)",
     "permit_boundary_pl": "Permit boundary (SRGI2013 corners)",
     "land_neighbourpermit_pl": "Neighbouring permit (synthetic)",
     "land_parcel_pl": "Land parcels (synthetic, TM-3 source)",
@@ -268,6 +279,19 @@ def style_layer(layer: QgsVectorLayer, name: str) -> None:
             sym.setOpacity(0.55)
             cats.append(QgsRendererCategory(code, sym, label))
         layer.setRenderer(QgsCategorizedSymbolRenderer("code", cats))
+    elif name == "bm_pit_shell_pl":
+        cats = []
+        for shell_id, (label, colour, line) in PIT_SHELLS.items():
+            sym = QgsFillSymbol.createSimple(
+                {
+                    "style": "no",
+                    "outline_color": colour,
+                    "outline_width": "0.6",
+                    "outline_style": line,
+                }
+            )
+            cats.append(QgsRendererCategory(shell_id, sym, label))
+        layer.setRenderer(QgsCategorizedSymbolRenderer("shell_id", cats))
     elif name == "land_spatialplan_pl":
         layer.setRenderer(
             _single(
