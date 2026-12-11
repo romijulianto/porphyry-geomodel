@@ -446,6 +446,19 @@ class BlockLayerSettings(_Model):
     ]
 
 
+class MineGridExportSettings(_Model):
+    """Mine-grid deliverables: the published definition, the constraint layers and the DTM
+    (spec 005 B, ADR-0029)."""
+
+    name: str = "Bukit Hijau mine grid (synthetic, fictional)"
+    definition_dir: Path = Path("gis/mine_grid")  # committed: WKT2, PROJ pipeline, JSON
+    tolerance_m: float = 1e-6  # read-back tolerance of the constraint layers (AC88)
+    river_buffer_codes: list[str] = ["PROT"]  # spatial-plan codes exported as the river buffer
+    dtm_spacing_m: float = 10.0  # ASCII grid of the DTM
+    tin_spacing_m: float = 40.0  # decimated TIN: every n-th node of the grid
+    dtm_margin_m: float = 100.0  # DTM extent beyond the permit, in the mine grid
+
+
 class GisSettings(_Model):
     """Phase 4a settings; every field has a documented default."""
 
@@ -460,3 +473,4 @@ class GisSettings(_Model):
     maps: MapsSettings = Field(default_factory=MapsSettings)
     field: FieldSettings = Field(default_factory=FieldSettings)
     blocks: BlockLayerSettings = Field(default_factory=BlockLayerSettings)
+    mine_grid: MineGridExportSettings = Field(default_factory=MineGridExportSettings)

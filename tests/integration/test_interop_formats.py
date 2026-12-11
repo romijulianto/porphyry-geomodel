@@ -340,6 +340,15 @@ def test_block_csv_sidecar_carries_the_grid_definition_and_code_tables(tmp_path:
     assert meta["codes"]["domain_code"].startswith("lith_code *")
 
 
+def test_block_csv_sidecar_references_the_mine_grid_definition(tmp_path: Path) -> None:
+    ref = {"name": "grid", "file": "../mine_grid/mine_grid.json", "sha256": "ab" * 32}
+    _, sidecar = BlockCsvExporter(mine_grid_ref=ref).export(_bundle(), tmp_path)
+    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert meta["mine_grid_definition"] == ref
+    _, bare = BlockCsvExporter().export(_bundle(), tmp_path / "bare")
+    assert "mine_grid_definition" not in json.loads(bare.read_text(encoding="utf-8"))
+
+
 def test_block_csv_sidecar_states_the_estimation_parent_cell_of_a_graded_model(
     tmp_path: Path,
 ) -> None:

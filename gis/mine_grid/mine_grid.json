@@ -1,0 +1,98 @@
+{
+  "schema": "porphyry-geomodel/mine-grid/1",
+  "name": "Bukit Hijau mine grid (synthetic, fictional)",
+  "status": "Synthetic and fictional: the control table is synthetic (ADR-0012).",
+  "source_crs": {
+    "epsg": 9490,
+    "name": "SRGI2013 / UTM zone 50S",
+    "axes": "easting, northing (metres); height: orthometric above EGM2008 (metres)"
+  },
+  "target_axes": "X mine easting, Y mine northing (metres), RL reduced level (metres)",
+  "rl_offset_m": 1000.0,
+  "helmert": {
+    "model": "E = tx + a x + b y; N = ty - b x + a y (mine grid x, y to UTM E, N); a = scale cos(rotation), b = scale sin(rotation)",
+    "direction": "mine grid to UTM; the pipeline is the inverse",
+    "a": 0.8911514888934436,
+    "b": 0.45409482997768696,
+    "tx_m": 252006.59167035753,
+    "ty_m": 9766717.92433322,
+    "scale": 1.0001765298033471,
+    "rotation_deg": 27.00155509527122,
+    "rotation_note": "azimuth of mine-grid north, clockwise from UTM grid north",
+    "reference_point": {
+      "mine_x": 10000.0,
+      "mine_y": 20000.0,
+      "utm_e": 270000.0031588457,
+      "utm_n": 9780000.005811313
+    }
+  },
+  "affine_parametric_utm_from_mine": {
+    "note": "EPSG:9624 affine parametric transformation, mine grid to UTM, E = A0 + A1 x + A2 y, N = B0 + B1 x + B2 y",
+    "A0": 252006.59167035753,
+    "A1": 0.8911514888934436,
+    "A2": 0.45409482997768696,
+    "B0": 9766717.92433322,
+    "B1": -0.45409482997768696,
+    "B2": 0.8911514888934436
+  },
+  "standard_errors": {
+    "basis": "least squares on the control points only (a common systematic error does not show); mine-grid coordinates treated as error free",
+    "sigma0_m": 0.009901033037216947,
+    "degrees_of_freedom": 6,
+    "scale": 4.098727512207838e-06,
+    "rotation_deg": 0.00023479833891906912,
+    "tx_m": 0.09193666801478402,
+    "ty_m": 0.09193666801478402,
+    "reference_point_m": 0.004431525368426533,
+    "rms_residual_m": 0.007669307212678134
+  },
+  "control_points": [
+    {
+      "point_id": "CP01",
+      "mine_x": 9099.999,
+      "mine_y": 19199.995,
+      "utm_e": 268834.7,
+      "utm_n": 9779695.765,
+      "residual_e_m": 0.012206766187546236,
+      "residual_n_m": -0.0009655152751406604
+    },
+    {
+      "point_id": "CP02",
+      "mine_x": 10850.004,
+      "mine_y": 19250.019,
+      "utm_e": 270416.919,
+      "utm_n": 9778945.674,
+      "residual_e_m": -0.003994329605859548,
+      "residual_n_m": -0.0027046605941905
+    },
+    {
+      "point_id": "CP03",
+      "mine_x": 10949.995,
+      "mine_y": 20820.016,
+      "utm_e": 271218.968,
+      "utm_n": 9780299.378,
+      "residual_e_m": 0.010356363970458915,
+      "residual_n_m": 0.0015273753759856845
+    },
+    {
+      "point_id": "CP04",
+      "mine_x": 9149.991,
+      "mine_y": 20899.999,
+      "utm_e": 269651.2,
+      "utm_n": 9781188.026,
+      "residual_e_m": -0.0012658079619427554,
+      "residual_n_m": 4.7500099299213616e-05
+    },
+    {
+      "point_id": "CP05",
+      "mine_x": 10039.997,
+      "mine_y": 20029.991,
+      "utm_e": 270049.248,
+      "utm_n": 9780008.572,
+      "residual_e_m": -0.01730299282318626,
+      "residual_n_m": 0.0020952985151119208
+    }
+  ],
+  "proj_pipeline_utm_to_mine": "+proj=pipeline +step +proj=affine +xoff=-270000.0031588457 +yoff=-9780000.005811313 +step +proj=affine +s11=0.8908369425919154 +s12=-0.4539345498781834 +s21=0.4539345498781834 +s22=0.8908369425919154 +xoff=10000.0 +yoff=20000.0 +zoff=1000.0",
+  "wkt2": "ENGCRS[\"Bukit Hijau mine grid (synthetic, fictional)\",EDATUM[\"Bukit Hijau mine grid (synthetic, fictional) datum\"],CS[Cartesian,3],AXIS[\"mine easting (X)\",east,ORDER[1],LENGTHUNIT[\"metre\",1]],AXIS[\"mine northing (Y)\",north,ORDER[2],LENGTHUNIT[\"metre\",1]],AXIS[\"reduced level (RL)\",up,ORDER[3],LENGTHUNIT[\"metre\",1]],REMARK[\"Local mine grid tied to SRGI2013 / UTM zone 50S (EPSG:9490) by a least-squares four-parameter Helmert fit: rotation 27.00156 deg, ground scale 1.0001765, RL = orthometric height + 1000 m. Synthetic and fictional: the control table is synthetic (ADR-0012). The transformation is in the PROJ pipeline, not in this CRS.\"]]"
+}

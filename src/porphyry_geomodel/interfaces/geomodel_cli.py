@@ -129,6 +129,7 @@ def interop(config: ConfigOption = DEFAULT_CONFIG) -> None:
     s = Settings.from_yaml(config)
     started = time.perf_counter()
     bundle = gc.assembler(s).execute()
+    gc.write_mine_grid(s)  # the definition the sidecars point at (AC90)
     results = gc.build_exporter(s).execute(bundle)
     for r in results:
         typer.echo(f"  {r.format_name}: {len(r.files)} files, max error {r.max_error_m:.2e} m")

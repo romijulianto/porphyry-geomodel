@@ -54,11 +54,13 @@ def block_metadata(
     model: BlockModel,
     csv_name: str,
     estimation_parent_m: tuple[float, float, float] | None = None,
+    mine_grid_ref: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Grid definition and code tables that the CSV itself cannot express.
 
     ``estimation_parent_m`` is the parent cell of the estimate (``block_model.json``); it applies
-    only to a model that carries the estimate columns.
+    only to a model that carries the estimate columns. ``mine_grid_ref`` points at the published
+    mine-grid definition (AC90); it is added as ``mine_grid_definition`` when given.
     """
     d = model.definition
     size = [d.dx, d.dy, d.dz]
@@ -79,8 +81,10 @@ def block_metadata(
                 "estimate. The rows are the sub-blocks (ADR-0009)."
             ),
         }
+    reference: dict[str, object] = {"mine_grid_definition": mine_grid_ref} if mine_grid_ref else {}
     return {
         "file": csv_name,
+        **reference,
         "coordinate_system": "local mine grid (RL = elevation + 1000 m); synthetic, fictional",
         "origin_xyz_lower_corner": [d.x0, d.y0, d.z0],
         "rotation_deg": 0.0,
@@ -130,9 +134,17 @@ class BlockCsvExporter:
 
     format_name = "block-csv"
 
-    def __init__(self, estimation_parent_m: tuple[float, float, float] | None = None) -> None:
-        """``estimation_parent_m``: parent cell of the estimate, if the model was graded."""
+    def __init__(
+        self,
+        estimation_parent_m: tuple[float, float, float] | None = None,
+        mine_grid_ref: dict[str, object] | None = None,
+    ) -> None:
+        """``estimation_parent_m``: parent cell of the estimate, if the model was graded.
+
+        ``mine_grid_ref``: reference to the published mine-grid definition (AC90).
+        """
         self._parent = estimation_parent_m
+        self._mine_grid_ref = mine_grid_ref
 
     def export(self, bundle: InteropBundle, directory: Path) -> list[Path]:
         """Write ``<project>_blocks.csv`` (nothing if the bundle has no block model)."""
@@ -143,7 +155,11 @@ class BlockCsvExporter:
         write_block_csv(bundle.blocks, path)
         sidecar = path.with_suffix(".json")
         sidecar.write_text(
-            json.dumps(block_metadata(bundle.blocks, path.name, self._parent), indent=2) + "\n",
+            json.dumps(
+                block_metadata(bundle.blocks, path.name, self._parent, self._mine_grid_ref),
+                indent=2,
+            )
+            + "\n",
             encoding="utf-8",
             newline="\n",
         )

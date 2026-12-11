@@ -13,6 +13,7 @@ import numpy as np
 from porphyry_geomodel.domain.crs import MineGridTransform
 from porphyry_geomodel.domain.geomagnetic import GeomagneticReference
 from porphyry_geomodel.domain.helmert import ControlPoint, HelmertFit, fit_helmert_2d
+from porphyry_geomodel.domain.mine_grid_definition import MineGridDefinition
 from porphyry_geomodel.infrastructure.crs_chain import LegacyDatumConfig, PyprojCrsChain
 from porphyry_geomodel.infrastructure.csv_repository import CsvDrillholeRepository
 from porphyry_geomodel.infrastructure.geoid import ProjGeoid
@@ -36,6 +37,22 @@ def build_transform(settings: Settings) -> MineGridTransform:
     """Mine grid <-> UTM similarity transform: the fitted result, anchored at the deposit centre."""
     g = settings.synth.mine_grid
     return build_fit(settings).to_transform(g.centre_e, g.centre_n, g.rl_offset)
+
+
+def build_mine_grid_definition(settings: Settings) -> MineGridDefinition:
+    """The fitted mine grid as a publishable definition (WKT2, PROJ pipeline, JSON)."""
+    crs = settings.gis.crs
+    return MineGridDefinition(
+        name=settings.gis.mine_grid.name,
+        fit=build_fit(settings),
+        control_points=tuple(
+            ControlPoint(p.point_id, p.mine_x, p.mine_y, p.utm_e, p.utm_n)
+            for p in crs.control_points
+        ),
+        transform=build_transform(settings),
+        utm_epsg=crs.utm_epsg,
+        utm_name="SRGI2013 / UTM zone 50S",
+    )
 
 
 def build_crs_chain(settings: Settings) -> PyprojCrsChain:
