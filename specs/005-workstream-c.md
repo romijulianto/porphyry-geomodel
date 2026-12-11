@@ -1,6 +1,6 @@
 # Spec 005, workstream C: variogram axes and classification by range and kriging efficiency
 
-Status: Draft (2026-12-11) · Workstream C of the phase-4 iteration (branch `phase4/geostats-class`)
+Status: Implemented on the branch (2026-12-11), awaiting integration · Workstream C of the phase-4 iteration (branch `phase4/geostats-class`)
 · Integration merges these criteria into spec 005 · Extends specs 001 to 004 (AC1–AC83 still
 apply) · Owner: Romi Julianto · Reserved: ADR-0031, ADR-0032, TD-031, TD-032
 

@@ -23,9 +23,10 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   primary sulphide without a sequential-copper assay. The
   densities are the mean of the synthetic core measurements per estimation domain (a domain with
   fewer than 30 measurements would keep an assumed density; on the default data every domain has
-  enough, ADR-0017). Classification uses drill spacing and slope of regression, smoothed into
-  contiguous volumes, and is capped at Inferred within 70 m of the two holes without a downhole
-  survey. Figures are rounded to two significant figures (tonnes, NSR, contained metal) and two
+  enough, ADR-0017). Classification uses the hole count, the distance to the nearest composite
+  against the first-structure variogram ellipsoid, the kriging efficiency and the slope of
+  regression (ADR-0031), smoothed into contiguous volumes, and is capped at Inferred within 70 m of
+  the two holes without a downhole survey. Figures are rounded to two significant figures (tonnes, NSR, contained metal) and two
   decimals (grades). Do not use any figure for an investment or reporting decision.
 - **Public regional data** (USGS OFR 2008-1155, Natural Earth) are context only and come with
   their own accuracy limits; see `data/external/SOURCES.md`.
@@ -76,16 +77,23 @@ work is tracked in `tech-debt.md` (the TD numbers below).
   ranges-inside-bounds criterion of ADR-0008; cross-validation chose them over a stock fan model
   that passes and cross-validates worse (ADR-0022). The plunge of the stock's continuity is
   undetermined between 60 degrees and vertical.
-- **No grade below the drilling; Inferred stock still biased high (TD-023, ADR-0026).** Blocks more
-  than 45 m below the deepest composite of their domain are not estimated. Within that reach the
-  deep stock was still overestimated: on the integrated run the Inferred stock blocks were 57 %
-  above the true grade (Indicated 4 %). Stock blocks with no stock composite within 45 m (half the
-  90 m drill spacing) now keep their grade but carry no class (ADR-0026), which takes 9,275
-  estimated sub-blocks out of the statement. The Inferred stock bias falls to +33 % (Indicated
-  +3 %) and Inferred no longer grades above Indicated, but +33 % is still a large bias: the stock
-  Inferred tonnage is small (a third of the 1.4 Mt Inferred) and should be read as a grade
-  indication, not an estimate. The 45 m limit is a drill-spacing rule, not a value fitted to
-  the truth; the comparison of candidate rules is in ADR-0026.
+- **No grade below the drilling; the Inferred stock is the less certain grade (TD-023, ADR-0026,
+  ADR-0031).** Blocks more than 45 m below the deepest composite of their domain are not estimated,
+  and stock blocks with no stock composite within 45 m (half the 90 m drill spacing) keep their
+  grade but carry no class (ADR-0026, 9,275 estimated sub-blocks). Under the spacing rule the
+  remaining Inferred stock was the deepest stock, +33 % against the truth. Since ADR-0031 Inferred
+  is decided by the variogram and the kriging efficiency: 9.1 Mt of the 57 Mt statement, 99 % of it
+  stock between the holes with a mean Cu kriging efficiency of 0.14, overestimated by 7 % (Indicated
+  +2 %). It grades above Indicated (0.36 against 0.23 % Cu) because the stock carries both the grade
+  and the shortest continuity; read it as a less certain grade that needs infill drilling, not as
+  a better one. The thresholds are set from the variograms and the KNA, not fitted to the truth
+  (TD-032).
+- **Variogram axes and the package export (ADR-0031, TD-031).** Each structure is reported with
+  its ranges ordered major >= semi-major >= minor and its axes as trend / plunge; a zonal axis
+  carries a declared 10 km cap (4.5 % below a true zonal model at the 300 m search reach). The
+  Datamine form of `variogram_export.csv` follows the vendor's documented fields and rotation
+  convention; the Leapfrog Edge pitch and the Isatis convention could not be verified from
+  official pages and are given generically. Nothing was typed into a licensed package.
 - **Borrowed variogram models (ADR-0017).** A domain too sparse to fit its own model (the
   supergene blanket on the default data) borrows the model of the best-drilled domain of the same
   geometry, with its sill rescaled to its own variance. The borrowed model was accepted on the
@@ -93,7 +101,7 @@ work is tracked in `tech-debt.md` (the TD numbers below).
 - **Supergene mean gate on fragile ground (TD-017).** On the spec-004 data the supergene estimate
   passes the 5 % gate (-1.4 % Cu, -1.2 % Au against the NN mean); on the spec-003 data it missed
   (-6.2 %, -7.2 %) with the same model and search. It rests on 86 composites in 38 holes, so another
-  seed or a few holes could move it back outside. The secondary-sulphide class carries 0.79 Mt of the
+  seed or a few holes could move it back outside. The secondary-sulphide class carries 0.78 Mt of the
   57 Mt statement (integrated run, 2026-12-11).
 - **Two contacts are profiled.** The stock / proximal-halo contact is hard and the proximal /
   distal one soft on the evidence of their grade profiles (ADR-0009); the weathering boundaries and

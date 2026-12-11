@@ -11,6 +11,55 @@ Keep a Changelog. All data are synthetic and the location is fictional.
   assistants under the author's direction, and that the blind reviews behind specs 003 and 004 came
   from an AI reviewer, not a human geologist. Specs 003 and 004 now say so too.
 
+### Phase 4, workstream C: variogram axes and classification (spec 005, AC94-AC96)
+
+Numbers from the default run of 2026-12-11 on branch `phase4/geostats-class`; integration may
+refresh them. All data remain synthetic and the statement illustrative: not JORC 2012 or KCMI 2017
+compliant, no Competent Person.
+
+#### Added
+
+- **Principal form of every variogram structure (AC94, ADR-0031).** `variogram_models.csv` lists
+  ranges ordered major >= semi-major >= minor with the trend / plunge of each axis, the structure's
+  own azimuth / plunge / rotation and the dip, dip azimuth and pitch of its plane; the fitting
+  frame stays in `frame_*` columns. The stock Cu model reads 84 / 67 / 25 m (major vertical) where
+  it read 67 / 25 / 84 m.
+- **Package export (AC94).** `variogram_export.csv` / `.md` write each model in the fields of a
+  Datamine variogram model file (VANGLE1-3, VAXIS 3, 1, 2, NUGGET, STn, STnPAR1-4), one rotation
+  per model on the dominant structure's axes, with the convention checked against the Datamine
+  help (URLs and date in the file); Leapfrog Edge (pitch reference) and Isatis are described
+  generically and marked unverified (TD-031).
+- **Classification evidence per block (AC95).** `cu_ke` (kriging efficiency), `nearest_m` and
+  `range_ratio` in the block model; mean efficiency and nearest distance per class in the report.
+
+#### Changed
+
+- **Zonal ranges are finite (AC94).** A zonal axis carries the declared cap
+  `estimation.variography.zonal_range_m` = 10,000 m (4.5 % below a true zonal model at the 300 m
+  search reach), not `inf`, and is not tested against the range bound.
+- **Classification by first-structure range and kriging efficiency (AC95, ADR-0031).** Indicated:
+  two holes, nearest composite inside the domain's first-structure Cu ellipsoid (2/3 of a single
+  structure), Cu kriging efficiency >= 0.30 and slope >= 0.60; Inferred: two holes and a composite
+  within 90 m; thresholds from the variograms and the KNA, not the truth. The ADR-0026 support
+  rule, the low-confidence cap and the smoothing are kept. The settings keys
+  `indicated_max_distance_m`, `inferred_max_distance_m` and `measured_max_distance_m` are replaced
+  (an old key is refused); see `configs/default.yaml`.
+
+#### Fixed
+
+- Swath slices now reach past the last block: a block exactly on the upper slice edge was dropped.
+- The report no longer blames projection below the drilling for an Inferred grade above Indicated
+  when the Inferred blocks are not below it; it names the low kriging efficiency the profiles show.
+
+#### Results (default run)
+
+- Statement: Indicated 48 Mt at 0.23 % Cu and 0.23 g/t Au, Inferred 9.1 Mt at 0.36 % Cu and
+  0.33 g/t Au, total 57 Mt at 0.25 % Cu (before: 56 Mt Indicated, 1.4 Mt Inferred at 0.18 % Cu).
+  Inferred is 99 % stock between the holes with a mean kriging efficiency of 0.14.
+- Bias against the truth per class (Cu): stock Indicated +2 %, Inferred +7 % (+3 % and +33 %
+  before); all domains +3 % and +4 % (+2 % and +6 % before). Error of the estimate unchanged
+  (Cu RMSE OK 0.0454, NN 0.0669).
+
 ### Phase 3: second-review remediation (spec 004, AC57-AC82)
 
 Four workstreams (WS-D database, WS-E geodesy and data path, WS-F resource geology, WS-G GIS

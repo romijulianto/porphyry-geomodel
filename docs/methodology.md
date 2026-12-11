@@ -421,8 +421,13 @@ coordinates are unfolded, `z' = z - base(x, y)`, with the base of the sheet inte
 each hole, so the vertical axis measures the position in the sheet; the
 orientation is flat (a horizontal fan only), and the across-sheet range is bounded by the
 90th-percentile thickness. Where the across-sheet variogram does not reach the sill within the
-sheet, the structure is zonal (range shown as `inf`): the grade is continuous across the sheet and
-the model claims no physical range there.
+sheet, the structure is zonal: the grade is continuous across the sheet and the model claims no
+physical range there. A zonal axis carries a **finite declared cap** of 10,000 m
+(`estimation.variography.zonal_range_m`, spec 005 AC94, ADR-0031), shown as `cap` in the table
+below and named in `zonal_axes`: at the 300 m search reach a spherical structure with that range
+keeps 95.5 % of its covariance (a 4.5 % departure from a true zonal model), 10,000 m is also the
+value of the zonal example in the Datamine variogram help, and a package can type it. The cap is
+not tested against the range bound.
 
 **Small domains borrow a model (ADR-0017).** A domain with fewer than 150 composites borrows the
 model of the fitted domain of the same geometry (sheet or body) drilled by the most holes: the
@@ -433,30 +438,41 @@ borrows the oxide model (107 holes, against 75 for the leached cap). `variogram_
 the acceptance of a borrowed model as the donor's.
 
 **Model and acceptance.** Nugget plus one or two nested spherical structures, with zonal candidates
-along the major, semi-major or minor axis, fitted by weighted least squares (weights pairs /
+along any of the three frame axes, fitted by weighted least squares (weights pairs /
 model^2, Cressie 1985) over the three principal directions; the simplest model that meets the
 acceptance criteria is kept. A fit is accepted when the total sill is in 0.8-1.2, the pair-weighted
-mean |model - experimental| is at most 0.10 in every direction, and no range lies within 2 % of its
-bound. If no model passes, the experimental variograms are recomputed with the next (angle
+mean |model - experimental| is at most 0.10 in every direction, and no fitted range lies within 2 % of
+its bound (a zonal axis carries the declared cap and is not tested). If no model passes, the
+experimental variograms are recomputed with the next (angle
 tolerance, largest lag spacing) pair of a fixed schedule, (22.5 degrees, 20 m), (22.5, 40), (30, 30),
 (45, 20), and the first passing fit is kept. Every figure shows the used and the skipped lags,
 the model, the nugget, the misfit per direction, the fans, and the acceptance result in its
 title. The models that estimate:
 
-| Domain | Element | Orientation (az / plunge / rot) | Nugget (std.) | Nugget from | Structures (std. sill, ranges major / semi / minor m) | Worst misfit | Acceptance |
-|---|---|---|---:|---|---|---:|:--:|
-| POR_HYP | Cu | 315 / 0 / 0 | 0.207 | downhole | 0.64 (67 / 25 / 84) + 0.21 (103 / inf / 412) | 0.081 | fail: range at bound |
-| POR_HYP | Au | 315 / 0 / 0 | 0.227 | downhole | 0.58 (75 / 27 / 80) + 0.23 (102 / 227 / inf) | 0.049 | fail: range at bound |
-| HALO_PROX | Cu | 315 / 0 / 0 | 0.122 | downhole | 0.51 (118 / 69 / 135) + 0.43 (455 / 59 / 487) | 0.049 | fail: range at bound |
-| HALO_PROX | Au | 315 / 0 / 0 | 0.125 | downhole | 0.62 (177 / 44 / 427) + 0.29 (200 / 164 / 77) | 0.084 | pass |
-| HALO_HYP | Cu | 150 / 30 / 90 | 0.289 | downhole | 0.70 (168 / 151 / 92) | 0.054 | pass |
-| HALO_HYP | Au | 150 / 30 / 90 | 0.268 | downhole | 0.75 (157 / 176 / 90) | 0.054 | pass |
-| SUPERGENE | Cu | 120 (unfolded) | 0.522 | downhole | 0.68 (395 / 303 / inf) | 0.100 | borrowed (OXIDE) |
-| SUPERGENE | Au | 120 (unfolded) | 0.126 | downhole | 0.54 (221 / inf / inf) + 0.54 (489 / 66 / inf) | 0.079 | borrowed (OXIDE) |
-| OXIDE | Cu | 120 (unfolded) | 0.522 | downhole | 0.69 (395 / 303 / inf) | 0.100 | pass |
-| OXIDE | Au | 120 (unfolded) | 0.126 | downhole | 0.54 (221 / inf / inf) + 0.53 (489 / 66 / inf) | 0.079 | pass |
-| LEACHED | Cu | 150 (unfolded) | 0.897 | downhole | 0.25 (334 / 151 / inf) | 0.036 | pass |
-| LEACHED | Au | 150 (unfolded) | 0.248 | downhole | 0.33 (41 / 63 / inf) + 0.23 (325 / 63 / inf) | 0.096 | pass |
+| Domain | Element | Fitting frame (az / plunge / rot) | Nugget (std.) | Structures: std. sill (ranges major / semi-major / minor m; major and minor axis trend/plunge) | Worst misfit | Acceptance |
+|---|---|---|---:|---|---:|:--:|
+| POR_HYP | Cu | 315 / 0 / 0 | 0.207 | 0.63 (84 / 67 / 25; 000/90, 045/00) + 0.21 (cap / 412 / 103; 045/00, 315/00) | 0.081 | fail: range at bound |
+| POR_HYP | Au | 315 / 0 / 0 | 0.227 | 0.58 (79 / 75 / 26; 000/90, 045/00) + 0.24 (cap / 227 / 102; 000/90, 315/00) | 0.049 | fail: range at bound |
+| HALO_PROX | Cu | 315 / 0 / 0 | 0.122 | 0.51 (135 / 118 / 69; 000/90, 045/00) + 0.43 (487 / 455 / 59; 000/90, 045/00) | 0.049 | fail: range at bound |
+| HALO_PROX | Au | 315 / 0 / 0 | 0.125 | 0.62 (427 / 177 / 44; 000/90, 045/00) + 0.29 (200 / 164 / 77; 315/00, 000/90) | 0.084 | pass |
+| HALO_HYP | Cu | 150 / 30 / 90 | 0.289 | 0.70 (168 / 151 / 92; 150/30, 060/00) | 0.054 | pass |
+| HALO_HYP | Au | 150 / 30 / 90 | 0.268 | 0.75 (176 / 157 / 90; 330/60, 060/00) | 0.054 | pass |
+| SUPERGENE | Cu | 120 / 0 / 0 (unfolded) | 0.522 | 0.68 (cap / 395 / 303; 000/90, 210/00) | 0.100 | borrowed (OXIDE) |
+| SUPERGENE | Au | 120 / 0 / 0 (unfolded) | 0.126 | 0.54 (cap / cap / 221; 210/00, 120/00) + 0.53 (cap / 493 / 66; 000/90, 210/00) | 0.080 | borrowed (OXIDE) |
+| OXIDE | Cu | 120 / 0 / 0 (unfolded) | 0.522 | 0.69 (cap / 395 / 303; 000/90, 210/00) | 0.100 | pass |
+| OXIDE | Au | 120 / 0 / 0 (unfolded) | 0.126 | 0.54 (cap / cap / 221; 210/00, 120/00) + 0.52 (cap / 493 / 66; 000/90, 210/00) | 0.080 | pass |
+| LEACHED | Cu | 150 / 0 / 0 (unfolded) | 0.897 | 0.25 (cap / 334 / 151; 000/90, 240/00) | 0.036 | pass |
+| LEACHED | Au | 150 / 0 / 0 (unfolded) | 0.248 | 0.33 (cap / 63 / 41; 000/90, 150/00) + 0.23 (cap / 325 / 63; 000/90, 240/00) | 0.096 | pass |
+
+`cap`: a zonal axis at the declared 10,000 m. For the unfolded sheets the vertical axis is the
+position in the sheet, so a zonal vertical axis is the sheet's major axis. Against the table of
+spec 004 (frame order, `inf` for zonal), only the order and the labels change, except for three
+fits that moved slightly because a 10 km range replaced an infinite one: the stock Au first
+structure 80 / 75 / 27 m became 79 / 75 / 26 m (standardised sills 0.583 / 0.234 became
+0.579 / 0.237), the stock Cu sills 0.637 / 0.209 became 0.635 / 0.212 at the same ranges, and the
+oxide Au long structure (borrowed by the supergene) 489 m became 493 m, its sill 0.534 became
+0.524 and the worst misfit 0.079 became 0.080. The estimate's error against the
+truth is unchanged at the reported precision (Section 8).
 
 **Three of the models that estimate fail one criterion**, the range bound: in the stock (Cu and Au)
 and in proximal copper, a long structure does not reach the sill within the lags across the stock
@@ -465,6 +481,38 @@ cross-validation chose these geological-frame models over a stock fan model that
 criterion and cross-validates 0.7 % worse; with search radii clipped at 300 m, how far beyond its
 bound a long range really reaches hardly changes the kriging weights. The failure is reported in
 the figure titles and `variogram_models.csv`, not waived (ADR-0022).
+
+**Axes, ranges and the package export (spec 005 AC94, ADR-0031).** All structures of a model are
+fitted in one frame, the orientation of the test above (axis 1 along the azimuth and plunge, axis
+2 the horizontal axis across it turned by the rotation, axis 3 normal to both). Until spec 005 the
+table listed each structure's ranges in that frame order under the names major / semi-major /
+minor, so the stock's longest ranges (84 m and 412 m, vertical) sat in the "minor" column. Each
+structure is now written in its **principal form**: ranges sorted major >= semi-major >= minor,
+each axis as trend / plunge (pointing down; a vertical axis reads `000/90`), the azimuth / plunge
+/ rotation that puts the major axis on the longest range, and the dip, dip azimuth and pitch of
+the plane of the major and semi-major axes (pitch measured from the strike, dip azimuth - 90,
+toward down-dip). This is a re-labelling, not a re-fit: a test rebuilds every principal form and
+checks it gives the same covariance. `variogram_models.csv` keeps the fitting frame in its
+`frame_*` columns.
+
+`variogram_export.csv` and `variogram_export.md` (in `outputs/estimation/variograms/`) write each
+model in the fields of a Datamine variogram model file: `VREFNUM`, `VANGLE1-3`, `VAXIS1-3`,
+`NUGGET`, and per structure `STn` (1 spherical) and `STnPAR1-4` (ranges along the rotated X, Y
+and Z, then the sill). One rotation per model: the axes of the **dominant structure** (largest
+sill) become Y (major), X (semi-major) and Z (minor), and every structure's ranges are written
+along them. VAXIS is 3, 1, 2: rotate about Z (the azimuth of Y), then about the new X (its
+plunge), then about the new Y; each rotation is clockwise when viewed along the positive axis
+towards the origin, as the Datamine help states it
+([variograms](https://docs.dataminesoftware.com/StudioRM/Latest/STUDIO_RM/Grade%20Estimation%20Variograms.htm),
+[rotation convention](https://docs.dataminesoftware.com/StudioRM/2.0/STUDIO_RM/Grade%20Estimation%20Search%20Volume%20Introduction.htm),
+both read 2026-12-11). A test rebuilds the axes from the exported angles with an independent
+implementation of that convention. Where another structure ranks the same axes differently (the
+stock Cu long structure), the row says so (`own_order_differs`); the values are still exact. For
+**Leapfrog Edge** the help pages reached (help.seequent.com, Geo 5.1 variograms, Geo 6.0 ellipsoid
+widget) name dip, dip azimuth and pitch and major / semi-major / minor ranges but do not define the
+pitch reference or sense: the export gives the generic dip / dip azimuth / pitch above and marks it
+**unverified for Leapfrog Edge**. No official Isatis documentation was reached: **unverified for
+Isatis**. Nothing was typed into a licensed package (TD-031).
 
 **Kriging neighbourhood analysis (AC29, spec 004 AC74).** The parent block, the neighbourhood and
 the discretisation are chosen by ordinary kriging of test positions in the stock and both halo
@@ -489,8 +537,9 @@ The rule takes the smallest parent whose efficiency is within 0.005 of the best:
 (efficiency 0.578, the best of the candidates). At typical positions the efficiency is only 0.11
 to 0.14 whatever the parent: away from the holes a 20 m block is poorly estimated, and the same rule there
 would choose 50 x 50 x 10 m. The estimate keeps the 20 m parent, because the classification, not the
-block size, takes care of the poorly informed blocks (the Indicated test requires a slope of 0.5 or
-more and three holes within 70 m). At most **24** composites (slope 0.858, as with 32; 0.768 with 8).
+block size, takes care of the poorly informed blocks: since spec 005 the Indicated test requires a
+kriging efficiency of at least 0.30 (half the well-informed 0.578) and a slope of at least 0.60 (the
+typical-position slope), Section 9. At most **24** composites (slope 0.858, as with 32; 0.768 with 8).
 The smallest neighbourhood is tried only above the four composites allowed per hole, so **at least
 two holes inform every block**: **8** composites estimates 980 of the 988 test blocks that the most
 permissive minimum (5) estimates, above the 95 % floor. Discretisation **5 x 5 x 2**: the block
@@ -519,7 +568,10 @@ port):
 - The whole estimate step (variography, orientation test, neighbourhood analysis, kriging and
   validation) takes about 5 minutes on a developer laptop.
 - Outputs per block: Cu_ok, Au_ok, kriging variance, slope of regression (Vann et al., 2003), number
-  of samples and holes, mean distance to the nearest composite, distance below the data. The nugget
+  of samples and holes, mean distance to the nearest composite, distance below the data, and since
+  spec 005 the Cu kriging efficiency (`cu_ke`), the 3D distance from the parent cell to the nearest
+  composite (`nearest_m`) and the distance to the nearest composite in the metric of the
+  first-structure Cu ellipsoid (`range_ratio`, 1 on its surface). The nugget
   is on the diagonal only; the covariance to the block excludes it. Negative estimates would be set
   to zero and counted: none occurred.
 - NN and IDW estimators are run with the same search for validation only. The OK implementation is
@@ -615,23 +667,28 @@ the slope of regression and the kriging efficiency per block, which drive the cl
 (Section 9), and weights that account for the clustering and redundancy of the composites. IDW is a
 check, not the estimator.
 
-**By class (spec 004 AC69).** The same comparison per resource class shows where the error sits:
+**By class (spec 004 AC69, spec 005 AC95).** The same comparison per resource class shows where
+the error sits, for the classes of ADR-0031 (Section 9) and, in brackets, for the earlier spacing
+rule on the run before spec 005 (parent cells, OK against the truth averaged over each cell):
 
-| Scope | Class | True Cu mean (%) | OK bias | OK bias (relative) | OK r |
-|---|---|---:|---:|---:|---:|
-| All domains | Indicated | 0.064 | +0.0015 | +2 % | 0.91 |
-| All domains | Inferred | 0.023 | +0.0013 | +6 % | 0.81 |
-| Stock (POR_HYP) | Indicated | 0.314 | +0.0089 | +3 % | 0.64 |
-| Stock (POR_HYP) | Inferred | 0.223 | +0.0730 | +33 % | 0.65 |
+| Scope | Class | Parent cells | True Cu mean (%) | OK bias | OK bias (relative) | OK r |
+|---|---|---:|---:|---:|---:|---:|
+| All domains | Indicated | 50,643 (44,256) | 0.049 (0.064) | +0.0013 (+0.0015) | +3 % (+2 %) | 0.91 (0.91) |
+| All domains | Inferred | 52,519 (63,869) | 0.036 (0.023) | +0.0015 (+0.0013) | +4 % (+6 %) | 0.89 (0.81) |
+| Stock (POR_HYP) | Indicated | 2,930 (4,782) | 0.327 (0.314) | +0.0073 (+0.0089) | +2 % (+3 %) | 0.68 (0.64) |
+| Stock (POR_HYP) | Inferred | 2,957 (548) | 0.292 (0.223) | +0.0200 (+0.0730) | +7 % (+33 %) | 0.56 (0.65) |
 
-Indicated is nearly unbiased. **The Inferred stock is still overestimated by a third.** Before the
-intercept-support rule (Section 9, ADR-0026) it was overestimated by +57 % on the same run (true
-mean 0.188 % Cu, all-domain Inferred +19 %, stock Indicated +4 %). Measured against the truth
-afterwards, never used as an input, 31 % of those Inferred stock sub-blocks lay outside the true
-stock and carried +316 %: the modelled stock outline ran beyond the drilled intercepts. The rule
-takes such blocks out of the classes; the remaining bias sits in the deepest stock, where the grade
-falls with depth and the stock is still too wide (TD-023, TD-007). Inferred now grades below
-Indicated in the statement (Section 9).
+Gold follows: all domains Indicated +2.1 % and Inferred +4.7 % (+2.7 % and +4.1 % before); stock
+Indicated +2.8 % and Inferred +9.9 % (+4.5 % and +35.7 % before). **The Inferred stock bias falls
+from +33 % to +7 % (Cu).** Under the spacing rule the Inferred stock was the deepest stock beyond
+the drilled intercepts, 548 parent cells overestimated by a third; under the new rule it is mostly
+stock between the holes whose kriging efficiency is low, 2,957 cells overestimated by 7 %. Its
+correlation is lower (0.56), as expected of blocks the variogram says are poorly estimated. The
+thresholds were set before the truth was read (Section 9, ADR-0031); this table only measures them.
+Earlier history: before the intercept-support rule (ADR-0026) the Inferred stock was overestimated
+by +57 %, and 31 % of its sub-blocks lay outside the true stock (measured afterwards, never used as
+an input); the remaining deep-stock bias sits where the grade falls with depth and the stock is
+still too wide (TD-023, TD-007).
 
 **Leave-one-hole-out cross-validation (AC31).** Each hole is removed in turn and its composites are
 re-estimated by OK at point support from the other holes of the domain, with the same model and
@@ -668,16 +725,36 @@ stock volume far from any contact (TD-007, TD-011, TD-023).
 
 ## 9. Classification and resource report (AC10)
 
-Classification is illustrative and based on three quantities per block: the number of holes found
-in the search, the mean distance from the block to the nearest sample of each of its three nearest
-holes, and the slope of regression of Cu.
+Classification is illustrative. Since spec 005 (AC95, ADR-0031) it reads what the variogram and
+the kriging say about each block, on Cu at the support of the estimate: the number of holes in the
+neighbourhood, the distance from the parent cell to its nearest composite (in metres, and in the
+metric of the domain's first-structure Cu variogram ellipsoid), the kriging efficiency
+(BV - KV) / BV and the slope of regression.
 
-| Class | Rule |
-|---|---|
-| Indicated | at least 3 holes with mean nearest-sample distance <= 70 m, and slope of regression >= 0.5 |
-| Inferred | at least 2 holes within 140 m |
-| Unclassified | everything else; not reported |
-| Measured | not assigned: about 90 m pads do not justify it |
+| Class | Rule (all must hold) | Why this value (variogram and KNA, not the truth) |
+|---|---|---|
+| Inferred | at least 2 holes; nearest composite within **90 m** (3D) | one nominal drill spacing; beyond the longest stock first-structure range (84 m) only the long structure links a block to the data |
+| Indicated | Inferred, and the nearest composite **inside the first-structure Cu ellipsoid** of the domain (reduced distance <= 1) | the structure that carries most of the short-scale continuity; a single-structure model takes 2/3 of its ranges, where a spherical structure has reached about 85 % of its sill; a zonal axis keeps its cap |
+| | Cu kriging efficiency **>= 0.30** | half the KNA efficiency of a well-informed 20 x 20 x 10 m parent (0.578 / 2 = 0.29, Section 7) |
+| | Cu slope of regression **>= 0.60** | the KNA slope at typical positions between the holes (0.604, Section 7) |
+| Unclassified | everything else; not reported | |
+| Measured | not assigned: about 90 m pads, no grade-control drilling, no reconciliation | |
+
+The rule was written and its thresholds set before the truth was read; the true field only
+measures the bias of each class afterwards (Section 8). The earlier rule (three holes within 70 m
+on average and a slope of 0.5) used neither the variogram nor the efficiency. The estimate writes
+`cu_ke`, `nearest_m` and `range_ratio` per block, and the resource report gives the mean
+efficiency and nearest distance per class.
+
+**What the rule changes (default run, 2026-12-11).** Over every estimated block (no cut-off, no
+shell) the classes hold 460 Mt Indicated, 481 Mt Inferred and 125 Mt Unclassified, against 405,
+624 and 37 Mt under the spacing rule. The stock moves most: 32 % of its estimated tonnes are
+Indicated, 33 % Inferred and 36 % Unclassified (59 %, 4 % and 37 % before; most of the
+Unclassified stock is the ADR-0026 support rule). Stock blocks fail the efficiency test even near
+a hole: the stock carries the shortest continuity (first structure 84 / 67 / 25 m, 25 m across
+the stock) and a nugget of 0.21, so between 90 m holes its kriging efficiency is low. The halo,
+estimated with longer ranges, gains Indicated tonnes. In the statement (below) Indicated falls from
+98 % to 84 % of the tonnes.
 
 The block-by-block classes are then **smoothed into contiguous volumes** (AC33): a majority filter,
 bench by bench, over a window that reaches the width of a parent cell on each side (5 x 5
@@ -737,8 +814,8 @@ secondary sulphide blocks. Oxide copper and the leached cap get no flotation rec
 |---|---|---:|---:|---:|---:|---:|
 | POR_HYP, HALO_PROX | none: hypogene is not assayed, assumed primary sulphide | 0 | 0.00 | 0.00 | 88 % | 70 % |
 | HALO_HYP | 5 samples at the base of the blanket, fewer than 20: assumed primary sulphide | 5 | 0.00 | 0.00 | 88 % | 70 % |
-| SUPERGENE | interpolated; domain mean beyond 100 m | 67 | 0.08 | 0.60 | 76 % | 60 % |
-| OXIDE | interpolated; domain mean beyond 100 m | 66 | 0.62 | 0.09 | 3 % | 4 % |
+| SUPERGENE | interpolated; domain mean beyond 100 m | 67 | 0.08 | 0.61 | 76 % | 60 % |
+| OXIDE | interpolated; domain mean beyond 100 m | 66 | 0.62 | 0.09 | 4 % | 5 % |
 | LEACHED | not processed: copper depleted | 0 | n/a | n/a | 0 % | 0 % |
 
 (Tonnage-weighted means over the classified blocks.) A hypogene domain with fewer than 20
@@ -766,30 +843,33 @@ above the NSR cut-off, rounded to two significant figures (tonnes, NSR, metal) a
 
 | Metallurgical class | Class | Tonnes (Mt) | Cu (%) | Au (g/t) | CuEq (%) | NSR (US$/t) | Cu (kt) | Au (koz) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| primary sulphide | Indicated | 55 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
-| primary sulphide | Inferred | 1.2 | 0.19 | 0.18 | 0.31 | 22 | 2.3 | 6.8 |
-| primary sulphide | Total | 56 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
-| secondary sulphide | Indicated | 0.55 | 0.18 | 0.09 | 0.24 | 15 | 0.97 | 1.6 |
-| secondary sulphide | Inferred | 0.24 | 0.13 | 0.11 | 0.21 | 11 | 0.31 | 0.85 |
-| secondary sulphide | Total | 0.79 | 0.16 | 0.10 | 0.23 | 14 | 1.3 | 2.5 |
-| All | Indicated | 56 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
-| All | Inferred | 1.4 | 0.18 | 0.17 | 0.29 | 20 | 2.6 | 7.7 |
-| All | Total | 57 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
+| primary sulphide | Indicated | 48 | 0.23 | 0.23 | 0.38 | 27 | 110 | 360 |
+| primary sulphide | Inferred | 9.1 | 0.36 | 0.33 | 0.58 | 41 | 33 | 98 |
+| primary sulphide | Total | 57 | 0.25 | 0.25 | 0.41 | 29 | 140 | 450 |
+| secondary sulphide | Indicated | 0.78 | 0.16 | 0.10 | 0.23 | 14 | 1.3 | 2.5 |
+| secondary sulphide | Total | 0.78 | 0.16 | 0.10 | 0.23 | 14 | 1.3 | 2.5 |
+| All | Indicated | 48 | 0.23 | 0.23 | 0.38 | 27 | 110 | 360 |
+| All | Inferred | 9.1 | 0.36 | 0.33 | 0.58 | 41 | 33 | 98 |
+| All | Total | 57 | 0.25 | 0.25 | 0.41 | 29 | 140 | 460 |
 
-The shell holds about 330 Mt in the ground (21,433 cells), of which 57 Mt is reported (strip ratio
-4.7); its undiscounted value is about US$500 M under the illustrative economics. Before the
+Under the spacing rule of spec 004 the same shell reported 56 Mt Indicated at 0.25 % Cu and 1.4 Mt
+Inferred at 0.18 % Cu (57 Mt at 0.25 % Cu in total). The total hardly moves (57.2 to 57.5 Mt,
+0.247 % Cu both): the classification moves tonnes between Indicated and Inferred, and only the
+blocks it leaves unclassified become waste to the shell. The shell holds about 330 Mt in the ground
+(21,529 cells), of which 57 Mt is reported (strip ratio 4.7); its undiscounted value is about
+US$500 M under the illustrative economics. Before the
 intercept-support rule the resource workstream's run reported about 80 Mt, 9.2 Mt of it Inferred,
 mostly stock carried beyond the drilled intercepts: the shell and the statement shrink because
 unclassified material is waste to the shell. The NSR cut-off of
 US$9/t reaches lower-grade hypogene material than a 0.2 % Cu cut-off would, so the reported grade
 is lower than in the unconstrained table below. The secondary-sulphide blanket, thin and patchy,
-contributes 0.79 Mt of the 57 Mt.
+contributes 0.78 Mt of the 57 Mt, all of it Indicated.
 
 **Grade-tonnage on the statement basis.** `grade_tonnage_nsr.png` (and `grade_tonnage_nsr.csv`)
 plots tonnes and mean Cu, Au and CuEq above an NSR cut-off from US$0 to US$40/t, over the
 classified blocks inside the shell with the recovery of each block, the basis of the statement; the
 dashed line is the statement cut-off. At US$9/t it gives the statement (57 Mt at 0.25 % Cu, 0.41 %
-CuEq); at US$20/t, 34 Mt at 0.34 % Cu and 0.56 % CuEq. The Cu cut-off curve
+CuEq); at US$20/t, 34 Mt at 0.34 % Cu and 0.55 % CuEq. The Cu cut-off curve
 (`grade_tonnage_curve.png`) is the unconstrained sensitivity below.
 
 **By elevation band (spec 004 AC69).** The statement split into 100 m elevation bands
@@ -797,41 +877,44 @@ CuEq); at US$20/t, 34 Mt at 0.34 % Cu and 0.56 % CuEq. The Cu cut-off curve
 
 | Elevation band | Class | Tonnes (Mt) | Cu (%) | Au (g/t) | NSR (US$/t) | Mean distance below data (m) |
 |---|---|---:|---:|---:|---:|---:|
-| RL 1400-1500 | Indicated | 0.66 | 0.16 | 0.11 | 15 | 0.0 |
-| RL 1400-1500 | Inferred | 0.20 | 0.13 | 0.11 | 11 | 0.0 |
-| RL 1300-1400 | Indicated | 11 | 0.17 | 0.19 | 21 | 0.0 |
-| RL 1300-1400 | Inferred | 0.054 | 0.13 | 0.11 | 11 | 3.7 |
-| RL 1200-1300 | Indicated | 18 | 0.23 | 0.23 | 27 | 0.0 |
-| RL 1200-1300 | Inferred | 0.076 | 0.10 | 0.09 | 12 | 0.0 |
-| RL 1100-1200 | Indicated | 19 | 0.28 | 0.27 | 32 | 0.0 |
-| RL 1100-1200 | Inferred | 0.99 | 0.20 | 0.18 | 22 | 0.0 |
-| RL 1000-1100 | Indicated | 7.0 | 0.35 | 0.34 | 40 | 0.0 |
-| RL 1000-1100 | Inferred | 0.11 | 0.21 | 0.23 | 26 | 0.0 |
-| RL 900-1000 | Indicated | 0.10 | 0.27 | 0.23 | 30 | 0.0 |
+| RL 1400-1500 | Indicated | 0.85 | 0.15 | 0.11 | 14 | 0.0 |
+| RL 1300-1400 | Indicated | 11 | 0.16 | 0.19 | 20 | 0.0 |
+| RL 1300-1400 | Inferred | 0.33 | 0.39 | 0.36 | 44 | 0.0 |
+| RL 1200-1300 | Indicated | 17 | 0.22 | 0.22 | 26 | 0.0 |
+| RL 1200-1300 | Inferred | 1.6 | 0.40 | 0.37 | 46 | 0.0 |
+| RL 1100-1200 | Indicated | 16 | 0.25 | 0.25 | 30 | 0.0 |
+| RL 1100-1200 | Inferred | 4.0 | 0.35 | 0.31 | 40 | 0.0 |
+| RL 1000-1100 | Indicated | 4.2 | 0.33 | 0.34 | 40 | 0.0 |
+| RL 1000-1100 | Inferred | 3.1 | 0.36 | 0.33 | 41 | 0.0 |
+| RL 900-1000 | Indicated | 0.036 | 0.18 | 0.14 | 19 | 0.0 |
+| RL 900-1000 | Inferred | 0.071 | 0.32 | 0.28 | 36 | 0.0 |
 
-**Inferred and Indicated.** Inferred is 1.4 Mt at 0.18 % Cu against 56 Mt at 0.25 % for Indicated:
-33 % of its tonnes lie in the stock (51 % for Indicated), at a mean RL of 1192 m (1213 m), 78 m
-from the holes (42 m). Before the intercept-support rule Inferred was 9.2 Mt at 0.30 % Cu on the
-resource workstream's run, graded above Indicated, and lay mostly in deep stock beyond the drilled
-intercepts; on the integrated run, before the rule, its stock blocks were overestimated by 57 %
-against the truth. With the rule the remaining Inferred stock is
-still overestimated by 33 % (Section 8), so Inferred stays the least reliable number in the
-statement and would need infill drilling before any use.
+**Inferred and Indicated.** Inferred is 9.1 Mt at 0.36 % Cu against 48 Mt at 0.23 % for
+Indicated: 99 % of its tonnes lie in the stock (41 % for Indicated), at a mean RL of 1136 m
+(1226 m), with the nearest composite 28 m away (22 m) but a mean Cu kriging efficiency of 0.14
+(0.59), and no block below the data. **Inferred now grades above Indicated, for a reason the rule
+makes explicit:** the stock carries both the grade and the shortest continuity, so its blocks
+between the holes are estimated with low efficiency even near a hole, while the halo, of lower
+grade and longer ranges, is estimated well and is Indicated. Against the truth the Inferred stock is
+overestimated by 7 % (33 % under the spacing rule, Section 8): its grade is less certain, not
+biased the way the deep Inferred stock was. It is still the less certain number in the statement
+and would need infill drilling across the stock (closer than the 25 m first-structure range across
+it) before any use.
 
 **Unconstrained sensitivity** (every classified block, without the shell or the NSR cut-off; a
 sensitivity, not the statement):
 
 | Cu cut-off | Tonnes (Mt) | Cu (%) | Au (g/t) | Contained Cu (kt) | Contained Au (koz) |
 |---:|---:|---:|---:|---:|---:|
-| 0.2 % | 43.1 | 0.35 | 0.33 | 149 | 452 |
-| 0.3 % | 23.0 | 0.43 | 0.40 | 99.3 | 296 |
-| 0.4 % | 12.0 | 0.51 | 0.46 | 60.9 | 175 |
+| 0.2 % | 43.7 | 0.35 | 0.33 | 151 | 458 |
+| 0.3 % | 23.3 | 0.43 | 0.40 | 100 | 299 |
+| 0.4 % | 12.2 | 0.51 | 0.45 | 61.9 | 178 |
 
-At 0.2 % Cu the Indicated part is 40.4 Mt at 0.35 % Cu and 0.33 g/t Au; the stock holds
-40.1 Mt (Indicated + Inferred) at 0.35 % Cu. The comparison with the 422 USGS porphyry deposits of
-OFR 2008-1155 (tonnage against Cu grade, public data from `data/external/`) is in
-`grade_tonnage_vs_ofr.png`: the synthetic deposit falls inside the cloud of real porphyry deposits,
-which only shows that its size and grade are plausible.
+At 0.2 % Cu the Indicated part is 23.3 Mt at 0.35 % Cu and 0.35 g/t Au (40.4 Mt under the spacing
+rule); the stock holds 40.8 Mt (Indicated + Inferred) at 0.35 % Cu. The comparison with the 422 USGS
+porphyry deposits of OFR 2008-1155 (tonnage against Cu grade, public data from `data/external/`) is
+in `grade_tonnage_vs_ofr.png`: the synthetic deposit falls inside the cloud of real porphyry
+deposits, which only shows that its size and grade are plausible.
 
 Report disclaimer, repeated at the top of the report: synthetic and fictional, illustrative only,
 not JORC 2012 / KCMI 2017 compliant, no Competent Person.
@@ -845,11 +928,12 @@ not JORC 2012 / KCMI 2017 compliant, no Competent Person.
   the domain model, so the stock passes the gate while sitting 20 % above the true mean.
   Cell declustering is sensitive to the clustering direction and to thin domains and is kept only as a
   diagnostic (ADR-0007).
-- **The Inferred stock is biased high** (+33 % against the truth, Indicated +3 %; Section 8).
-  The intercept-support rule (ADR-0026) took out the stock outline that no intercept supports
-  (+57 % before it); what remains is the deepest stock, where the grade falls with depth. The
-  below-data limit stops the projection 45 m under the holes but not the bias within that reach
-  (TD-023).
+- **The Inferred stock is the less certain number** (+7 % against the truth, Indicated +2 %;
+  Section 8). Since ADR-0031 it is mostly stock between the holes with a low kriging efficiency
+  (0.14 in the statement) and grades above Indicated (0.36 against 0.23 % Cu). Under the spacing
+  rule it was the deepest stock, +33 % (+57 % before ADR-0026). The stock as a whole is still
+  overestimated (OK 0.315 against a true 0.262 % Cu, TD-007), and the below-data limit stops the
+  projection 45 m under the holes but not the bias within that reach (TD-023).
 - **The supergene passes the mean gate on fragile ground** (Section 8, TD-017): 86 composites in
   38 holes and a borrowed model; it missed on the spec-003 data.
 - **Part of the halo continuity is still a trend.** The proximal split leaves the distal halo nearly
@@ -880,8 +964,14 @@ not JORC 2012 / KCMI 2017 compliant, no Competent Person.
 - **The pit shell is a test of reasonable prospects, not mine planning.** One shell, illustrative
   economics, an overall 45 degree slope, no discounting, no nested shells, no schedule, and no
   dilution or ore loss.
-- **Classification is illustrative.** It uses spacing and slope of regression, smoothed into
-  contiguous volumes and capped at Inferred near the two holes without a survey; no geological
-  continuity assessment, no QA/QC confidence and no metallurgical test work, so it is not a
-  reporting-code classification. The density threshold (30 measurements per domain) is a judgement.
+- **Classification is illustrative.** It uses the hole count, the distance to the nearest
+  composite against the first-structure Cu variogram ellipsoid, the kriging efficiency and the
+  slope of regression (ADR-0031), smoothed into contiguous volumes and capped at Inferred near the
+  two holes without a survey; the thresholds are judgement anchored on the KNA (TD-032), and there
+  is no geological continuity assessment, no QA/QC confidence and no metallurgical test work, so it
+  is not a reporting-code classification. The density threshold (30 measurements per domain) is a
+  judgement.
+- **The variogram export is checked against documentation only** (TD-031): the Datamine fields and
+  rotation convention were verified from its help; Leapfrog Edge (pitch reference) and Isatis are
+  described generically and marked unverified; nothing was typed into a licensed package.
 - **AC5**: no published numeric desurvey example was verified (Section 3).
