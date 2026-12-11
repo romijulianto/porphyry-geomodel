@@ -103,3 +103,39 @@ regenerates every committed artefact and updates the shared documents.
 
 Same as spec 003: real or proprietary data, validation in licensed commercial software, mine
 scheduling, and any claim of software proficiency.
+
+## 5. Status at integration (2026-12-11)
+
+Checked on `main` after the four merges and the integration fixes (ADR-0026), on the default
+configuration unless stated. Numbers: `docs/methodology.md`, `docs/data-quality.md`,
+`docs/targeting.md`, `docs/geodesy.md`.
+
+| AC | Status | Evidence or open point |
+|---|---|---|
+| AC57 | Met | `sql/postgis/views.sql` and `functions.sql`: permit overlap in ha on geography, collars outside the permit, composites near the stock TIN, QC failures by batch; each compared with the Python result in the `postgis` CI job |
+| AC58 | Met | QC, CRM, query-register, extract and extract-table tables; every GeoPackage layer loaded or in `SKIPPED_LAYERS` with a reason; `UnknownLayerError` on an unknown layer |
+| AC59 | Met | `geodb_reader` and `geodb_editor` roles and an audit trigger, both tested live in CI |
+| AC60 | Met | Collars in `dh_collar_pt3d` as `PointZ` with the orthometric elevation in Z (`ck_collar_z`, ADR-0026); 14 code tables and CHECK constraints; assay detection limit, unit and laboratory; 5 exclusion constraints, density included; EPSG:9490 with an explicit null datum step |
+| AC61 | Met | Plausibility rules (`validation.*`); the survey rules compare mine-grid azimuths, so readings in different north references are never mixed (ADR-0026) |
+| AC62 | Met | Independent injector on the delivered schema: 61 of 87 defects found (70 %), 0 false positives, baseline 0; seed 91 gives the same split; the 7 types without a rule are never found (TD-018) |
+| AC63 | Met | Actions pinned by SHA; infrastructure coverage reported, not gated; executed notebooks published by `pgm notebooks` in `pages.yml` (`continue-on-error`) |
+| AC64 | Met | `instrument`, `north_ref`, `survey_date`, `declination_applied` and the magnetic field in `survey.csv`; `AzimuthChain` on load; 47 magnetite-disturbed stations, 44 interpolated with a curation query each |
+| AC65 | Met | SRGI2013 / UTM 50S fix, ellipsoidal height, epoch, method and accuracy in `collar.csv`; mine grid by the fitted Helmert, RL by h - N on load (`GeoreferenceMissingError` without them) |
+| AC66 | Met | Null-step PROJ route (0.183 m, route accuracy 1.2 m); Sunda plate motion 0.469 m from a cited velocity; Helmert scale 1.0001765 +/- 4.1 ppm; round trips called consistency checks; independent Kruger TM check. The ID74 29.96 m (grid shift) against 29.04 m (datum shift) is explained (geodesy Section 7, ADR-0026) |
+| AC67 | Met | WMM-2025 inclination -18.999 deg and total field 42080 nT drive the forward model; targeting uses the analytic signal of that field |
+| AC68 | Met | `OPEN_PIT_PROHIBITED` for protection forest with UU 41/1999 Pasal 38 ayat (4); real-layer sources table and the geological implausibility in `docs/indonesian-data-sources.md` |
+| AC69 | Met | `below_data_m` with a 45 m limit; grade by class and depth band; the intercept-support rule (ADR-0026) leaves 9,275 stock sub-blocks unclassified and Inferred no longer grades above Indicated. Open: Inferred stock still +33 % against the truth (TD-023) |
+| AC70 | Met | `HALO_PROX` split at 90 m from the contact profile; halo trend reduction shown (`halo_report.md`) |
+| AC71 | Met | Fan and geological orientations compared by leave-one-hole-out cross-validation per domain; the choice follows it (ADR-0022) |
+| AC72 | Met | Copper recovery per block from sequential copper; statement and NSR on that basis |
+| AC73 | Met | Fault interpreted from the data (dip 70.5 deg toward N45, throw 34.4 m) with a sensitivity table (ADR-0024); the stock TIN comes from that model |
+| AC74 | Met | `min_samples` 5 above `max_per_hole` 4; KNA at typical positions; stock F1 0.849 against the 0.80 gate (ci-small 0.517 against 0.48); OK, NN and IDW compared |
+| AC75 | Met, range assumed | Generator nugget raised (`grade.nugget_sd` 0.35); the 10-35 % range is an assumption, no published range verified (`docs/limitations.md`) |
+| AC76 | Met | Pages builds from `configs/default.yaml`; every page and both notebook pages name their run; NSR grade-tonnage curve; wax by weathering; figures regenerated; ADR-0023 points to stale figures |
+| AC77 | Met | `gis/qgis/porphyry_geomodel.qgz` rebuilt headless with QGIS 4.2.3 on `dh_collar_pt3d`; renders committed; stdlib CI test |
+| AC78 | Met | `permit_overlap_ha.model3`; largest difference with the pipeline 0.0005 ha; ArcGIS Pro equivalents without a claim of use |
+| AC79 | Met | Datamine positive down and Micromine, Leapfrog negative down, with sources and dates; Surpac stated as unverified; 6 formats plus 4 header profiles |
+| AC80 | Met | Scale bar, north arrow, mine-grid axes and log grade classes on the 3D figures |
+| AC81 | Met | Soil gridded alone, rock chips posted; AUC 0.983, block-bootstrap 95 % interval 0.969 to 0.996, 18 positive cells |
+| AC82 | Met | Four `--no-ff` merges (af72b53, 31b40b6, 3a81b75, 7cb975a) and the integration fixes (ADR-0026); `data/raw` regenerated (byte-identical); every `pgm` step of the default and ci-small runs exits 0; standards check 0 violations (38 layers); figures, QGIS outputs and documents regenerated. ruff, format, mypy, import-linter pass; locally 872 tests pass (2 PostGIS skipped without a database), coverage of domain and application 98 % (gate 85 %). CI run 48678155720 on 52ee498 (`phase3/integration`) green: 870 passed with the coverage gate at 98 %, and 20 live PostGIS tests passed, none skipped. No new runtime dependency |
+| AC83 | Not done | The blind re-review by a new reviewer is outside the integration and has not been run |
