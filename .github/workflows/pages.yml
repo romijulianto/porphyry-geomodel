@@ -35,6 +35,9 @@ jobs:
       # and the methodology (spec 004 AC76; run time and size in docs/publish.md)
       - name: Run the pipeline
         run: xvfb-run -a uv run pgm all --config configs/default.yaml
+      # the blind defect set of the same configuration: the home page quotes its recall (AC91)
+      - name: Run the blind defect set
+        run: uv run pgm blind --config configs/default.yaml
       - name: Build the static site
         run: xvfb-run -a uv run pgm site --config configs/default.yaml --out site
       # The notebooks are stored without outputs (TD-004): execute them here and publish the pages.

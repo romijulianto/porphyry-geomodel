@@ -56,8 +56,8 @@
      layers: [{type: "circle", paint: {"circle-radius": 4, "circle-color": "#8c510a", "circle-stroke-color": "#fff", "circle-stroke-width": 1}}]},
     {id: "geol_stock_footprint_pl", label: "Stock footprint (imported back from GOCAD TSurf)", colour: "#c0392b", visible: true,
      layers: [{type: "fill", paint: {"fill-color": "#c0392b", "fill-opacity": 0.2}}, {type: "line", paint: {"line-color": "#c0392b", "line-width": 1.5}}]},
-    {id: "bm_cu_contour_ln", label: "Cu grade contours (0.2 / 0.3 / 0.4 %, kriged blocks)", colour: "#f03b20", visible: true,
-     layers: [{type: "line", paint: {"line-width": 1.2, "line-color": ["match", ["get", "level_pct"], 0.2, "#fe9929", 0.3, "#e31a1c", "#800026"]}}]},
+    {id: "bm_cu_contour_ln", label: "Cu grade contours (kriged blocks)", levels: "level_pct", colour: "#f03b20", visible: true,
+     layers: [{type: "line", paint: {"line-width": 1.2, "line-color": ["interpolate", ["linear"], ["get", "level_pct"], 0.2, "#fe9929", 0.3, "#e31a1c", 0.4, "#800026"]}}]},
     {id: "dh_trace_ln3d", label: "Drillhole traces (plan)", colour: "#222", visible: true,
      layers: [{type: "line", paint: {"line-color": "#333", "line-width": 1.1}}]},
     {id: "dh_collar_pt3d", label: "Drillhole collars", colour: "#111", visible: true,
@@ -83,7 +83,13 @@
       cb.addEventListener("change", function () {
         d.layers.forEach(function (l, i) { map.setLayoutProperty(d.id + "-" + i, "visibility", cb.checked ? "visible" : "none"); });
       });
-      row.appendChild(cb); row.appendChild(sw); row.appendChild(document.createTextNode(d.label));
+      row.appendChild(cb); row.appendChild(sw); var label = d.label;
+      if (d.levels) {  // the contour levels are those of the run, read from the data
+        var seen = {};
+        DATA[d.id].features.forEach(function (f) { seen[f.properties[d.levels]] = true; });
+        label += " at " + Object.keys(seen).map(Number).sort(function (a, b) { return a - b; }).join(" / ") + " %";
+      }
+      row.appendChild(document.createTextNode(label));
       layersDiv.appendChild(row);
     });
     map.on("click", function (e) {
